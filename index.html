@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#07080c" />
+<title>Hollow Vigil</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --btn: clamp(48px, 11vmin, 66px);
+    --edge: max(10px, env(safe-area-inset-bottom));
+    --side: max(10px, env(safe-area-inset-left));
+    --top: max(8px, env(safe-area-inset-top));
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    position: fixed;
+    inset: 0;
+    overscroll-behavior: none;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    background: #05060a;
+    color: #c3cad8;
+    font-family: "Courier New", monospace;
+  }
+
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 18%, #191a24 0%, #05060a 66%);
+  }
+
+  #frame {
+    position: relative;
+    width: min(100vw, calc(100dvh * 16 / 9));
+    aspect-ratio: 16 / 9;
+    max-height: 100dvh;
+    box-shadow: 0 0 0 1px #0b0d13, 0 20px 60px rgba(0, 0, 0, 0.8);
+    overflow: hidden;
+  }
+
+  #game {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    background: #0a0b10;
+    touch-action: none;
+    cursor: crosshair;
+  }
+
+  /* ---------- overlay controls ---------- */
+  .pad {
+    position: absolute;
+    inset: 0;
+    display: none;
+    pointer-events: none;
+    z-index: 12;
+  }
+  body.has-touch[data-mode="play"] .pad { display: block; }
+
+  .cluster {
+    position: absolute;
+    bottom: var(--edge);
+    display: grid;
+    gap: 9px;
+    pointer-events: none;
+  }
+  .cluster.left {
+    left: var(--side);
+    grid-auto-flow: column;
+  }
+  .cluster.right {
+    right: max(10px, env(safe-area-inset-right));
+    grid-template-columns: repeat(3, var(--btn));
+  }
+
+  .pad button, .hud-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid rgba(200, 215, 240, 0.22);
+    background: rgba(9, 12, 19, 0.55);
+    color: #dfe6f5;
+    font-family: inherit;
+    font-weight: bold;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    pointer-events: auto;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+  }
+
+  .pad button {
+    width: var(--btn);
+    height: var(--btn);
+    font-size: calc(var(--btn) * 0.21);
+    letter-spacing: 0.5px;
+    line-height: 1;
+  }
+  .pad button.arrow { font-size: calc(var(--btn) * 0.4); }
+  .pad button.primary {
+    border-color: rgba(232, 189, 99, 0.45);
+    background: rgba(60, 44, 20, 0.55);
+    color: #ffe6b0;
+  }
+  .pad button.pressed,
+  .hud-btn.pressed {
+    background: rgba(232, 189, 99, 0.3);
+    border-color: rgba(232, 189, 99, 0.8);
+    transform: scale(0.94);
+  }
+
+  .hud-btn {
+    position: absolute;
+    top: var(--top);
+    height: 34px;
+    padding: 0 12px;
+    font-size: 11px;
+    display: none;
+    z-index: 14;
+    border-radius: 10px;
+  }
+  .hud-btn.pause { right: max(8px, env(safe-area-inset-right)); }
+  .hud-btn.menu { right: calc(max(8px, env(safe-area-inset-right)) + 54px); }
+  .hud-btn.spell { right: calc(max(8px, env(safe-area-inset-right)) + 128px); }
+
+  body.has-touch[data-mode="play"] .hud-btn.spell,
+  body.has-touch[data-mode="play"] .hud-btn.menu,
+  body.has-touch[data-mode="play"] .hud-btn.pause { display: flex; }
+  body.has-touch[data-mode="build"] .hud-btn.menu { display: flex; }
+  body.has-touch[data-mode="paused"] .hud-btn.pause { display: flex; }
+
+  #rotate {
+    position: absolute;
+    top: var(--top);
+    left: 50%;
+    transform: translateX(-50%);
+    display: none;
+    padding: 6px 12px;
+    font-size: 11px;
+    letter-spacing: 1px;
+    color: #8b93a6;
+    background: rgba(8, 10, 16, 0.75);
+    border: 1px solid #232838;
+    border-radius: 999px;
+    z-index: 16;
+    pointer-events: none;
+  }
+  body.has-touch[data-mode="play"] #rotate { display: block; }
+  @media (orientation: landscape) {
+    #rotate { display: none !important; }
+  }
+
+</style>
+</head>
+<body>
+  <div id="frame">
+    <canvas id="game" width="640" height="360" tabindex="0"></canvas>
+
+    <button class="hud-btn spell" id="btn-spell" aria-label="Cycle spell">SPELL</button>
+    <button class="hud-btn menu" id="btn-menu" aria-label="Armaments">MENU</button>
+    <button class="hud-btn pause" id="btn-pause" aria-label="Pause">II</button>
+
+    <div class="pad" aria-hidden="true">
+      <div class="cluster left">
+        <button class="arrow" id="btn-left" aria-label="Move left">&#9664;</button>
+        <button class="arrow" id="btn-right" aria-label="Move right">&#9654;</button>
+      </div>
+      <div class="cluster right">
+        <button id="btn-roll" aria-label="Dodge roll">ROLL</button>
+        <button id="btn-cast" aria-label="Cast spell">CAST</button>
+        <button id="btn-flask" aria-label="Drink flask">FLASK</button>
+        <button id="btn-jump" aria-label="Jump">JUMP</button>
+        <button class="primary" id="btn-attack" aria-label="Attack">ATTACK</button>
+        <button id="btn-use" aria-label="Interact">USE</button>
+      </div>
+    </div>
+
+    <div id="rotate">&#8635; rotate to landscape</div>
+  </div>
+
+  <script src="js/core.js"></script>
+  <script src="js/items.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/entities.js"></script>
+  <script src="js/main.js"></script>
+  <script src="js/touch.js"></script>
+</body>
+</html>
