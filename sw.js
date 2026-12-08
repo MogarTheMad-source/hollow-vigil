@@ -1,5 +1,5 @@
 /* Hollow Vigil service worker: makes the game installable and playable offline. */
-const VERSION = 'hv-v3';
+const VERSION = 'hv-v4';
 const CACHE = 'hollow-vigil-' + VERSION;
 
 const ASSETS = [
@@ -23,7 +23,8 @@ const ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE)
-      .then((cache) => cache.addAll(ASSETS))
+      // reload: take the fresh build, not a stale copy from the browser cache
+      .then((cache) => cache.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' }))))
       .then(() => self.skipWaiting())
   );
 });
@@ -62,7 +63,7 @@ self.addEventListener('fetch', (event) => {
   // Game files: instant from cache, refreshed quietly in the background.
   event.respondWith(
     caches.match(request).then((hit) => {
-      const network = fetch(request)
+      const network = fetch(request, { cache: 'no-cache' })
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone();
