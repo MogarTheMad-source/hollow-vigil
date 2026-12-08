@@ -39,7 +39,7 @@ sandbox.performance = { now: () => Date.now() };
 sandbox.setTimeout = setTimeout;
 vm.createContext(sandbox);
 
-const files = ['core.js', 'items.js', 'world.js', 'entities.js', 'main.js'];
+const files = ['core.js', 'items.js', 'world.js', 'entities.js', 'main.js', 'art.js', 'art2.js', 'art3.js'];
 for (const f of files) {
   const p = path.join(__dirname, '..', 'js', f);
   vm.runInContext(fs.readFileSync(p, 'utf8'), sandbox, { filename: f });
