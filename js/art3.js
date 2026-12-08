@@ -67,7 +67,7 @@ function drawTitle(g) {
   ctx.globalAlpha = 1;
 
   // moon
-  const mx = 470, my = 74;
+  const mx = 566, my = 56;
   hvGlow(mx, my, 150, '#e8bd63', 0.10);
   ctx.globalAlpha = 0.85;
   ctx.fillStyle = '#e9d9a8';
