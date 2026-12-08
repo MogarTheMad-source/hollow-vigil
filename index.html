@@ -204,6 +204,8 @@
   }
   #install.show { display: flex; }
   #install:active { transform: scale(0.95); }
+  /* never sit on top of the health bar while playing */
+  body[data-mode="play"] #install { display: none !important; }
 
   #hint {
     position: absolute;
