@@ -157,9 +157,10 @@
   body.has-touch[data-mode="build"] .hud-btn.menu { display: flex; }
   body.has-touch[data-mode="paused"] .hud-btn.pause { display: flex; }
 
+  /* sits in the empty band around the game, so it never covers a control */
   #rotate {
-    position: absolute;
-    top: var(--top);
+    position: fixed;
+    top: calc(env(safe-area-inset-top) + 10px);
     left: 50%;
     transform: translateX(-50%);
     display: none;
@@ -252,11 +253,11 @@
       </div>
     </div>
 
-    <div id="rotate">&#8635; rotate to landscape</div>
-
     <button id="install" type="button" aria-label="Install Hollow Vigil">&#8681; INSTALL</button>
     <div id="hint" role="button" tabindex="0">Install: tap Share, then &#8220;Add to Home Screen&#8221;</div>
   </div>
+
+  <div id="rotate">&#8635; rotate to landscape</div>
 
   <script src="js/core.js"></script>
   <script src="js/items.js"></script>
