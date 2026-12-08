@@ -25,7 +25,7 @@ const LEVELS = [
   {
     name: 'The Frozen Cloister',
     sky: ['#0e1722', '#2b4560'], far: '#16263a', mid: '#20374f',
-    stone: '#4a5f75', stoneDark: '#2b3b4a', top: '#9fc4dc', accent: '#a8ecff',
+    stone: ['#4a5f75'][0], stoneDark: '#2b3b4a', top: '#9fc4dc', accent: '#a8ecff',
     enemies: ['husk', 'bat', 'cultist'],
     boss: { name: 'The Frost Revenant', ai: 'brute', color: '#a9dcf5', hp: 470, dmg: 20 }
   },
@@ -153,12 +153,27 @@ function buildLevel(i) {
   const fcount = 5 + Math.floor(i / 2);
   for (let k = 0; k < fcount; k++) {
     const pw = 76 + Math.floor(rng() * 70);
-    const px = 200 + rng() * Math.max(200, arenaStart - 520);
-    const py = 172 + Math.floor(rng() * 70);
-    plats.push({ x: px, y: py, w: pw, h: 14, oneway: true });
+    // low enough to land on: a jump lifts the feet ~49px above the floor,
+    // so a ledge top between 258 and 272 leaves 7-22px of clearance.
+    const py = 258 + Math.floor(rng() * 15);
+    let placed = null;
+    for (let attempt = 0; attempt < 8 && !placed; attempt++) {
+      let px = 200 + rng() * Math.max(200, arenaStart - 520);
+      // keep it over solid floor so there is somewhere to jump from
+      let best = null, bestD = Infinity;
+      for (const g of grounds) {
+        const d = Math.max(g.x + 10 - px, px + pw - (g.x + g.w - 10), 0);
+        if (d < bestD) { bestD = d; best = g; }
+      }
+      if (best) px = clamp(px, best.x + 10, best.x + best.w - 10 - pw);
+      // no ledge directly over another one, or it covers the lower one
+      const clash = plats.some(q => q.oneway && px < q.x + q.w + 16 && px + pw + 16 > q.x);
+      if (!clash) placed = { x: px, y: py, w: pw, h: 14, oneway: true };
+    }
+    if (placed) plats.push(placed);
   }
-  plats.push({ x: arenaStart + 30, y: 206, w: 104, h: 14, oneway: true });
-  plats.push({ x: arenaStart + 330, y: 206, w: 104, h: 14, oneway: true });
+  plats.push({ x: arenaStart + 30, y: 262, w: 104, h: 14, oneway: true });
+  plats.push({ x: arenaStart + 380, y: 262, w: 104, h: 14, oneway: true });
 
   // right wall past the exit gate
   plats.push({ x: width + 40, y: -400, w: 80, h: H + 800, wall: true });
