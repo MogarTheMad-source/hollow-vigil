@@ -133,7 +133,8 @@ function buildLevel(i) {
       x = arenaStart - 40;
     }
     if (x >= arenaStart - 40) break;
-    const gap = 54 + Math.floor(rng() * (26 + i * 3));
+    // keep every pit inside a full running jump (worst case ~65px with heavy armor)
+    const gap = 26 + Math.floor(rng() * (8 + Math.min(i, 3) * 4));
     if (x + gap > arenaStart - 240) break;
     x += gap;
   }
