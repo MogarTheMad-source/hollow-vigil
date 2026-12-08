@@ -259,7 +259,7 @@ function drawBuild(g) {
   for (const [cx, cy] of [[px, py], [px + pw - 3, py], [px, py + ph - 3], [px + pw - 3, py + ph - 3]]) rect(cx, cy, 3, 3, 'rgba(232,189,99,0.6)');
 
   text('ARMAMENTS', px + 18, py + 12, 28, '#f0cd7c');
-  text(TOUCH_UI ? 'TAP A ROW TO EQUIP' : 'CLICK OR 1-9 TO EQUIP  ·  TAB / ESC CLOSE', px + pw - 18, py + 20, 7, '#7b8497', 'right');
+  text(TOUCH_UI ? 'TAP A ROW TO EQUIP' : 'CLICK OR 1-9 TO EQUIP  ·  TAB / ESC CLOSE', px + pw - 18, py + 34, 7, '#7b8497', 'right');
   rect(px + 16, py + 46, pw - 32, 1, 'rgba(120,132,156,0.22)');
 
   // equipped cards
