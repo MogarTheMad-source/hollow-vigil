@@ -4,7 +4,14 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="Hollow Vigil" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="theme-color" content="#07080c" />
+<meta name="description" content="Hollow Vigil - a hard souls-like side-scroller. 13 levels, a boss at the end of each. Your gear is never lost." />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
 <title>Hollow Vigil</title>
 <style>
   :root {
@@ -171,6 +178,53 @@
     #rotate { display: none !important; }
   }
 
+  /* ---------- home screen app ---------- */
+  #install {
+    position: absolute;
+    top: var(--top);
+    left: var(--side);
+    z-index: 15;
+    height: 34px;
+    padding: 0 13px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    color: #ffe6b0;
+    background: rgba(60, 44, 20, 0.62);
+    border: 1px solid rgba(232, 189, 99, 0.55);
+    border-radius: 10px;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    touch-action: manipulation;
+  }
+  #install.show { display: flex; }
+  #install:active { transform: scale(0.95); }
+
+  #hint {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--edge) + 4px);
+    transform: translateX(-50%);
+    max-width: 88%;
+    padding: 7px 12px;
+    font-size: 11px;
+    line-height: 1.4;
+    letter-spacing: 0.5px;
+    text-align: center;
+    color: #cfd6e6;
+    background: rgba(8, 10, 16, 0.88);
+    border: 1px solid #232838;
+    border-radius: 10px;
+    z-index: 17;
+    display: none;
+  }
+  #hint.show { display: block; }
+
 </style>
 </head>
 <body>
@@ -197,6 +251,9 @@
     </div>
 
     <div id="rotate">&#8635; rotate to landscape</div>
+
+    <button id="install" type="button" aria-label="Install Hollow Vigil">&#8681; INSTALL</button>
+    <div id="hint" role="button" tabindex="0">Install: tap Share, then &#8220;Add to Home Screen&#8221;</div>
   </div>
 
   <script src="js/core.js"></script>
@@ -208,5 +265,63 @@
   <script src="js/art2.js"></script>
   <script src="js/art3.js"></script>
   <script src="js/touch.js"></script>
+
+  <script>
+    // Home screen app: install button, iPhone hint, offline cache.
+    (function () {
+      var installBtn = document.getElementById('install');
+      var hint = document.getElementById('hint');
+      var installPrompt = null;
+
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        installPrompt = e;
+        if (installBtn) installBtn.classList.add('show');
+      });
+
+      window.addEventListener('appinstalled', function () {
+        installPrompt = null;
+        if (installBtn) installBtn.classList.remove('show');
+        if (hint) hint.classList.remove('show');
+      });
+
+      if (installBtn) {
+        installBtn.addEventListener('click', function () {
+          if (!installPrompt) return;
+          installPrompt.prompt();
+          installPrompt.userChoice.then(function () {
+            installPrompt = null;
+            installBtn.classList.remove('show');
+          }).catch(function () {});
+        });
+      }
+
+      function installed() {
+        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+          || window.navigator.standalone === true;
+      }
+
+      // iPhone and iPad have no install prompt: point at the Share sheet, once.
+      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
+      if (hint && ios && !installed()) {
+        var seen = true;
+        try { seen = localStorage.getItem('hv-install-hint') === '1'; } catch (err) {}
+        if (!seen) {
+          setTimeout(function () { hint.classList.add('show'); }, 2500);
+          setTimeout(function () { hint.classList.remove('show'); }, 16000);
+          hint.addEventListener('click', function () {
+            hint.classList.remove('show');
+            try { localStorage.setItem('hv-install-hint', '1'); } catch (err) {}
+          });
+        }
+      }
+
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('sw.js').catch(function () {});
+        });
+      }
+    })();
+  </script>
 </body>
 </html>
