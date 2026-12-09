@@ -25,7 +25,7 @@ const LEVELS = [
   {
     name: 'The Frozen Cloister',
     sky: ['#0e1722', '#2b4560'], far: '#16263a', mid: '#20374f',
-    stone: ['#4a5f75', '#2b3b4a', '#9fc4dc', '#a8ecff'],
+    stone: '#4a5f75', stoneDark: '#2b3b4a', top: '#9fc4dc', accent: '#a8ecff',
     enemies: ['husk', 'bat', 'cultist'],
     boss: { name: 'The Frost Revenant', ai: 'brute', color: '#a9dcf5', hp: 470, dmg: 20 }
   },
