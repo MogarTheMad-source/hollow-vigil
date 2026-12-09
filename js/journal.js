@@ -282,6 +282,38 @@
       id: 'bride-done', cat: 'strange', title: 'FIVE NAMES',
       text: 'Five names, five fights, one long night. I got a sword, a friend, and a story nobody will believe.',
       check: g => { const b = seam('__bride'); return !!(b && b.done); }
+    },
+
+    // ---- the leprechaun king (secret event)
+    {
+      id: 'clover-rainbow', cat: 'events', title: 'THE END OF THE RAINBOW',
+      text: 'Found the end of a rainbow. Naturally, there was gold. Naturally, nobody was guarding it. I had a bad feeling and no manners, so I went for it.',
+      check: g => { const c = seam('__clover'); return !!(c && c.active); }
+    },
+    {
+      id: 'clover-ambush', cat: 'events', title: 'LITTLE GREEN BASTARDS',
+      text: 'Tried to take a pot of gold. Six small men in green took offence. They hit like wasps and shouted like drunks. I am still finding coins in my boots.',
+      check: g => { const c = seam('__clover'); return !!(c && c.active && c.stage === 'ambush'); }
+    },
+    {
+      id: 'clover-king', cat: 'bosses', title: 'KING CLOVER',
+      text: 'Killed their king. He threw the pot at me, then the coins, then his dignity. Lord of the Crooked Gold. He was furious, greedy, and very loud about both.',
+      check: g => { const c = seam('__clover'); return !!(c && c.king); }
+    },
+    {
+      id: 'clover-blade', cat: 'rewards', title: 'CROOKED GOLD',
+      text: 'A golden sword with a crooked edge. It cuts well enough. It also feels like stolen money, because it is.',
+      check: g => !!(g && g.run && g.run.inventory && g.run.inventory.some(it => it && it.clover))
+    },
+    {
+      id: 'clover-charm', cat: 'rewards', title: 'THE LUCKY CHARM',
+      text: 'A small four-leaf clover on a string. Supposedly it brings luck. Supposedly the last owner was a king. He is dead, so I have doubts.',
+      check: g => { const c = seam('__clover'); return !!(c && c.charm); }
+    },
+    {
+      id: 'clover-pal', cat: 'companions', title: 'THE SMALL THIEF',
+      text: 'One of the little green men follows me now. He does not fight. He steals. Coins find their way out of dead men\'s pockets and into mine. I have decided not to ask.',
+      check: g => { const c = seam('__clover'); return !!(c && c.pal); }
     }
   ];
 
