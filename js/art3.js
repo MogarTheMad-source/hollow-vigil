@@ -151,48 +151,7 @@ function drawTitle(g) {
   text('A 64-BIT SOULS-LIKE SIDE-SCROLLER', W / 2, 116, 14, '#aeb8cc', 'center');
   text('13 LEVELS · 13 BOSSES · EVERY DEATH LEAVES YOUR GEAR BEHIND', W / 2, 136, 7, '#6f7a90', 'center');
 
-  // controls tablet
-  const rows = TOUCH_UI ? [
-    ['LEFT PAD', 'MOVE'],
-    ['JUMP', 'LEAP'],
-    ['ATTACK', 'STRIKE'],
-    ['ROLL', 'DODGE'],
-    ['CAST', 'SPELL'],
-    ['FLASK / USE', 'HEAL'],
-    ['MENU', 'ARMAMENTS']
-  ] : [
-    ['A / D', 'MOVE'],
-    ['SPACE', 'JUMP'],
-    ['SHIFT', 'ROLL'],
-    ['J / K', 'ATTACK'],
-    ['F', 'CAST SPELL'],
-    ['Q / E', 'FLASK / USE'],
-    ['TAB / ESC', 'MENU / PAUSE']
-  ];
-  const px = 54, py = 170, rowH = 20;
-  const pw = 286, ph = rows.length * rowH + 16;
-  const top = py - 16;
-  rect(px - 12, top, pw + 24, ph, 'rgba(5,7,12,0.88)');
-  rect(px - 12, top, pw + 24, 1, 'rgba(232,189,99,0.45)');
-  rect(px - 12, top, 1, ph, 'rgba(232,189,99,0.18)');
-  rect(px + pw + 11, top, 1, ph, 'rgba(232,189,99,0.18)');
-  rect(px - 12, top + ph - 1, pw + 24, 1, 'rgba(0,0,0,0.7)');
-  for (const [cx, cy] of [[px - 12, top], [px + pw + 9, top], [px - 12, top + ph - 3], [px + pw + 9, top + ph - 3]]) {
-    rect(cx, cy, 3, 3, 'rgba(232,189,99,0.5)');
-  }
-  for (let i = 0; i < rows.length; i++) {
-    const ry = py + i * rowH;
-    text(rows[i][0], px + 2, ry, 14, '#e8bd63');
-    text(rows[i][1], px + pw - 2, ry, 14, '#98a2b8', 'right');
-    if (i < rows.length - 1) rect(px + 2, ry + 17, pw - 4, 1, 'rgba(255,255,255,0.05)');
-  }
-
-  // prompt
-  const pulse = Math.floor(t * 2) % 2 === 0;
-  if (pulse) {
-    text(TOUCH_UI ? 'TAP TO BEGIN' : 'PRESS ENTER', W / 2, 320, 21, '#ffe6a8', 'center');
-  }
-  rect(W / 2 - 78, 350, 156, 1, 'rgba(232,189,99,0.22)');
+  // the menu (js/menu.js) fills the lower left of this screen
 }
 
 // ---------------------------------------------------------------- pause
