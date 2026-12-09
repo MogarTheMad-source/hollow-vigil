@@ -9,6 +9,9 @@
 
   const MENU = [
     { id: 'play', label: 'PLAY' },
+    { id: 'continue', label: 'CONTINUE' },
+    { id: 'knight', label: 'KNIGHT' },
+    { id: 'unlocks', label: 'UNLOCKS' },
     { id: 'weapons', label: 'WEAPONS' },
     { id: 'enemies', label: 'ENEMIES' },
     { id: 'bosses', label: 'BOSSES' },
@@ -17,7 +20,7 @@
   ];
 
   // main menu panel (sits where the old controls tablet was)
-  const MX = 40, MY = 146, MW = 300, MH = 182, RY = 178, RH = 21;
+  const MX = 40, MY = 132, MW = 300, MH = 194, RY = 164, RH = 16;
   // index page panel
   const PX = 20, PY = 14, PW = 600, PH = 332;
 
@@ -32,6 +35,9 @@
 
   let sel = 0;
   let page = null;
+  let knightSel = 0;
+  let notice = '';
+  let noticeT = 0;
 
   function say(s) {
     try { sfx(s); } catch (e) { /* no audio */ }
@@ -69,6 +75,25 @@
       say('level');
       return;
     }
+    if (id === 'continue') {
+      const ok = !!(window.__save && window.__save.load());
+      page = null;
+      if (ok) { sel = 0; say('level'); }
+      else {
+        notice = 'NO SAVED GAME YET  ·  SAVE ON THE PAUSE SCREEN';
+        noticeT = 3.5;
+        say('miss');
+      }
+      return;
+    }
+    if (id === 'knight') {
+      const list = helmetList();
+      const helm = window.__helmets;
+      if (helm && list.length) {
+        knightSel = 0;
+        for (let i = 0; i < list.length; i++) if (list[i].id === helm.equipped) knightSel = i;
+      }
+    }
     page = id;
     say('cast');
   }
@@ -79,7 +104,7 @@
   }
 
   function nextPage(dir) {
-    const pages = MENU.filter(r => r.id !== 'play').map(r => r.id);
+    const pages = ['knight', 'unlocks', 'weapons', 'enemies', 'bosses', 'friends', 'controls'];
     let i = pages.indexOf(page);
     if (i < 0) return;
     i = (i + dir + pages.length) % pages.length;
@@ -91,6 +116,7 @@
   function handleInput() {
     const g = GAME;
     if (page) {
+      if (page === 'knight' && knightInput()) return;
       if (just.ArrowLeft) { nextPage(-1); return; }
       if (just.ArrowRight) { nextPage(1); return; }
       if (just.Escape || just.Backspace) { closePage(); return; }
@@ -122,22 +148,154 @@
     text('13 LEVELS · 13 BOSSES', MX + MW - 16, MY + 13, 7, '#6f7a90', 'right');
     rect(MX + 16, MY + 30, MW - 32, 1, 'rgba(120,132,156,0.22)');
 
+    const hasSave = !!(window.__save && window.__save.has());
     for (let i = 0; i < MENU.length; i++) {
       const ry = RY + i * RH;
       const on = i === sel;
       if (on) {
-        rect(MX + 12, ry - 4, MW - 24, 19, 'rgba(232,189,99,0.14)');
-        rect(MX + 12, ry - 4, 2, 19, '#e8bd63');
+        rect(MX + 12, ry - 4, MW - 24, 15, 'rgba(232,189,99,0.14)');
+        rect(MX + 12, ry - 4, 2, 15, '#e8bd63');
       }
-      text(on ? '>' : '', MX + 20, ry, 12, '#e8bd63');
-      text(MENU[i].label, MX + 38, ry, 12, on ? '#ffe6a8' : '#c3cad8');
-      if (MENU[i].id === 'play') text('START', MX + MW - 18, ry + 2, 7, on ? '#e8bd63' : '#5f6879', 'right');
-      else if (MENU[i].id !== 'controls') text('INDEX', MX + MW - 18, ry + 2, 7, '#4a5266', 'right');
+      text(on ? '>' : '', MX + 20, ry - 1, 9, '#e8bd63');
+      text(MENU[i].label, MX + 34, ry - 1, 9, on ? '#ffe6a8' : '#c3cad8');
+      let tag = 'INDEX';
+      let tagColor = '#4a5266';
+      if (MENU[i].id === 'play') tag = 'START';
+      else if (MENU[i].id === 'continue') { tag = hasSave ? 'LOAD' : 'NO SAVE'; tagColor = hasSave ? '#7fd2a0' : '#4a5266'; }
+      else if (MENU[i].id === 'knight') tag = 'CUSTOM';
+      else if (MENU[i].id === 'controls') tag = '';
+      if (tag) text(tag, MX + MW - 18, ry + 1, 6, on && tagColor === '#4a5266' ? '#8b93a6' : tagColor, 'right');
     }
 
     text(TOUCH ? 'TAP A ROW TO OPEN' : 'UP / DOWN PICK  ·  ENTER OPEN',
       MX + MW / 2, MY + MH - 20, 7, '#7b8497', 'center');
-    if (!TOUCH) text('W / S AND THE PAD WORK TOO', MX + MW / 2, MY + MH - 9, 7, '#4a5266', 'center');
+    if (noticeT > 0) text(notice, MX + MW / 2, MY + MH - 9, 6, '#ffd76a', 'center');
+    else if (!TOUCH) text('W / S AND THE PAD WORK TOO', MX + MW / 2, MY + MH - 9, 7, '#4a5266', 'center');
+  }
+
+  // ---------------------------------------------------------------- knight
+  function helmetList() {
+    return (window.__helmets && window.__helmets.list) ? window.__helmets.list : [];
+  }
+
+  function knightCell(i) {
+    const col = i % 3, row = Math.floor(i / 3);
+    return { x: PX + 176 + col * 132, y: PY + 50 + row * 88, w: 128, h: 82 };
+  }
+
+  function knightInput() {
+    const list = helmetList();
+    const helm = window.__helmets;
+    if (!helm || !list.length) return false;
+    if (just.ArrowRight) { knightSel = (knightSel + 1) % list.length; say('swing'); return true; }
+    if (just.ArrowLeft) { knightSel = (knightSel + list.length - 1) % list.length; say('swing'); return true; }
+    if (just.Enter || just.Space) {
+      const it = list[knightSel];
+      if (it && it.owned) { helm.equip(it.id); say('pickup'); } else say('miss');
+      return true;
+    }
+    for (let i = 1; i <= 9; i++) {
+      if (just['Digit' + i]) {
+        const it = list[i - 1];
+        if (it) { knightSel = i - 1; if (it.owned) helm.equip(it.id); }
+        return true;
+      }
+    }
+    if (just.Escape) { closePage(); return true; }
+    if (mouse.justDown) {
+      if (backHit(mouse.x, mouse.y)) { closePage(); return true; }
+      for (let i = 0; i < list.length; i++) {
+        const b = knightCell(i);
+        if (mouse.x >= b.x && mouse.x <= b.x + b.w && mouse.y >= b.y && mouse.y <= b.y + b.h) {
+          knightSel = i;
+          if (list[i].owned) { helm.equip(list[i].id); say('pickup'); } else say('miss');
+          return true;
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function drawKnight() {
+    pageHead('YOUR KNIGHT', 'PICK THE HELMET YOUR KNIGHT WEARS · KEPT IN THIS BROWSER');
+    const list = helmetList();
+    const helm = window.__helmets;
+    if (!helm || !list.length) {
+      text('HELMET DATA IS MISSING', PX + 18, PY + 70, 8, '#ff9a6a');
+      return;
+    }
+    if (knightSel >= list.length) knightSel = 0;
+    const sel = list[knightSel];
+
+    text('HELMET', PX + 16, PY + 48, 7, '#7b8497');
+    helm.drawHead(PX + 50, PY + 66, 6, sel.id);
+    text(sel.name, PX + 16, PY + 130, 11, sel.owned ? '#f0cd7c' : '#8b93a6');
+    text(sel.note, PX + 16, PY + 148, 7, '#9aa3b2');
+    text(sel.owned ? (helm.equipped === sel.id ? 'EQUIPPED' : 'OWNED') : 'LOCKED',
+      PX + 16, PY + 164, 7, sel.owned ? '#7fd2a0' : '#6f7a90');
+    text(sel.owned ? (TOUCH ? 'TAP IT TO WEAR IT' : 'ENTER OR CLICK TO WEAR IT') : sel.note2.toUpperCase(),
+      PX + 16, PY + 178, 6, sel.owned ? '#5f6879' : '#ffd76a');
+    text('THE HELMET IS WORN IN EVERY RUN AND EVERY EVENT.', PX + 16, PY + 204, 6, '#5f6879');
+
+    for (let i = 0; i < list.length; i++) {
+      const b = knightCell(i);
+      const it = list[i];
+      const on = i === knightSel;
+      const worn = helm.equipped === it.id;
+      rect(b.x, b.y, b.w, b.h, on ? 'rgba(232,189,99,0.16)' : 'rgba(255,255,255,0.03)');
+      rect(b.x, b.y, b.w, 1, on ? '#e8bd63' : 'rgba(255,255,255,0.08)');
+      helm.drawHead(b.x + 10, b.y + 24, 2.3, it.id);
+      text(it.name, b.x + 56, b.y + 10, 7, it.owned ? '#e8edf7' : '#6f7a90');
+      text(worn ? 'WORN' : it.owned ? 'OWNED' : 'LOCKED', b.x + 56, b.y + 24, 6,
+        worn ? '#e8bd63' : it.owned ? '#7fd2a0' : '#5f6879');
+      if (it.id === 'thorns' && !it.owned) {
+        text(helm.bosses.length + ' / ' + helm.totalBosses + ' BOSSES', b.x + 10, b.y + 60, 6, '#ffd76a');
+      }
+    }
+  }
+
+  function drawUnlocks() {
+    pageHead('UNLOCKS', 'WHAT THIS BROWSER HAS EARNED · KEPT BETWEEN VISITS');
+    const helm = window.__helmets;
+    const list = helmetList();
+    const runs = (window.__runs && window.__runs.count) || 0;
+    const save = window.__save ? window.__save.info() : null;
+    const bosses = helm ? helm.bosses.length : 0;
+    const total = helm ? helm.totalBosses : LEVELS.length;
+    const owned = helm ? helm.owned.length : 0;
+
+    text('HELMETS', PX + 18, PY + 58, 8, '#f0cd7c');
+    let y = PY + 78;
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      rect(PX + 16, y - 6, 352, 24, i % 2 ? 'rgba(255,255,255,0.02)' : 'rgba(255,255,255,0.05)');
+      if (helm) helm.drawHead(PX + 24, y - 4, 1.5, it.id);
+      text(it.name, PX + 62, y, 8, it.owned ? '#e8edf7' : '#6f7a90');
+      text(it.owned ? 'OWNED' : 'LOCKED', PX + 192, y + 1, 6, it.owned ? '#7fd2a0' : '#5f6879');
+      text(it.owned ? it.note : it.note2, PX + 236, y + 1, 6, it.owned ? '#8b93a6' : '#6f7a90');
+      y += 25;
+    }
+
+    const rx = PX + 392;
+    text('THE RECORD', rx, PY + 58, 8, '#f0cd7c');
+    const rows = [
+      ['HELMETS OWNED', owned + ' / ' + list.length],
+      ['BOSSES BEATEN', bosses + ' / ' + total],
+      ['RUNS STARTED', String(runs)],
+      ['CROWN OF THORNS', bosses >= total ? 'UNLOCKED' : (total - bosses) + ' TO GO'],
+      ['SAVED GAME', save ? 'LEVEL ' + (save.level + 1) + '  ·  ' + save.gold + ' GOLD' : 'NONE']
+    ];
+    let ry = PY + 78;
+    for (const r of rows) {
+      text(r[0], rx, ry, 7, '#8b93a6');
+      text(r[1], PX + PW - 18, ry, 6, '#e8edf7', 'right');
+      rect(rx, ry + 12, PX + PW - 18 - rx, 1, 'rgba(120,132,156,0.14)');
+      ry += 22;
+    }
+    text('SAVES AT EACH LEVEL AND AT AN EMBER · S ON THE PAUSE SCREEN', PX + 18, PY + PH - 42, 7, '#7b8497');
+    text('EVENT HELMETS COME FROM THE RIFT, THE PAST, THE HUNTER AND VALHALLA.',
+      PX + 18, PY + PH - 30, 7, '#8b93a6');
   }
 
   // ---------------------------------------------------------------- pages
@@ -266,7 +424,9 @@
   }
 
   function drawPage() {
-    if (page === 'weapons') drawWeapons();
+    if (page === 'knight') drawKnight();
+    else if (page === 'unlocks') drawUnlocks();
+    else if (page === 'weapons') drawWeapons();
     else if (page === 'enemies') drawEnemies();
     else if (page === 'bosses') drawBosses();
     else if (page === 'friends') drawFriends();
@@ -282,8 +442,16 @@
     const g = GAME;
     if (g.mode === 'title') {
       handleInput();
+      // a row can start a run or load a save: let the next frame play it
+      if (g.mode !== 'title') {
+        const el = document.body;
+        if (el && el.dataset) el.dataset.mode = g.mode;
+        endFrameInput();
+        return;
+      }
       // the base loop would start the game on Enter, so run only its clock here
       g.time += dt;
+      if (noticeT > 0) { noticeT -= dt; if (noticeT < 0) noticeT = 0; }
       if (g.banner) { g.banner.t -= dt; if (g.banner.t <= 0) g.banner = null; }
       endFrameInput();
       const bodyEl = document.body;
