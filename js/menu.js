@@ -228,8 +228,7 @@
     if (knightSel >= list.length) knightSel = 0;
     const sel = list[knightSel];
 
-    text('HELMET', PX + 16, PY + 48, 7, '#7b8497');
-    helm.drawHead(PX + 50, PY + 66, 6, sel.id);
+    helm.drawHead(PX + 56, PY + 66, 5, sel.id);
     text(sel.name, PX + 16, PY + 130, 11, sel.owned ? '#f0cd7c' : '#8b93a6');
     text(sel.note, PX + 16, PY + 148, 7, '#9aa3b2');
     text(sel.owned ? (helm.equipped === sel.id ? 'EQUIPPED' : 'OWNED') : 'LOCKED',
