@@ -232,9 +232,19 @@
   const baseUpdate = update;
   const baseRender = render;
 
+  // the game loop only syncs the page mode while it updates, so do it here too
+  function syncMode(g) {
+    try {
+      if (typeof document !== 'undefined' && document.body && document.body.dataset) {
+        document.body.dataset.mode = g.mode;
+      }
+    } catch (e) { /* ignore */ }
+  }
+
   update = function (dt) {
     const g = GAME;
     if (g.mode === 'keys') {
+      syncMode(g);
       if (!TOUCH_UI) updateKeys(g);
       endFrameInput();
       return;
@@ -243,6 +253,7 @@
       g.mode = 'keys';
       sel = 0;
       waiting = false;
+      syncMode(g);
       endFrameInput();
       return;
     }
