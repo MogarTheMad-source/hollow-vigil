@@ -155,26 +155,31 @@
   }
 
   function drawWeapons() {
-    pageHead('WEAPONS', 'SIX WEAPON TYPES · FIVE RARITIES');
-    let y = PY + 60;
+    pageHead('WEAPONS', WEAPON_BASE.length + ' MELEE TYPES  ·  FIVE RARITIES  ·  GUNS COME FROM EVENTS ONLY');
+    const rows = Math.ceil(WEAPON_BASE.length / 2);
+    const colW = 286;
     for (let i = 0; i < WEAPON_BASE.length; i++) {
       const w = WEAPON_BASE[i];
-      rect(PX + 18, y - 4, PW - 36, 22, i % 2 ? 'rgba(255,255,255,0.02)' : 'rgba(255,255,255,0.05)');
-      text(w.name.toUpperCase(), PX + 26, y, 12, '#e8edf7');
-      text('DAMAGE ' + w.dmg, PX + 230, y + 2, 8, '#ffd76a');
-      text('SPEED ' + w.spd.toFixed(2), PX + 340, y + 2, 8, '#9aa3b2');
-      text('REACH ' + w.reach.toFixed(2), PX + 450, y + 2, 8, '#9aa3b2');
-      y += 24;
+      const col = Math.floor(i / rows);
+      const row = i % rows;
+      const x = PX + 16 + col * (colW + 12);
+      const y = PY + 58 + row * 20;
+      rect(x, y - 4, colW, 18, row % 2 ? 'rgba(255,255,255,0.02)' : 'rgba(255,255,255,0.05)');
+      text(w.name.toUpperCase(), x + 8, y, 9, '#e8edf7');
+      text('DMG ' + w.dmg, x + 150, y + 1, 7, '#ffd76a');
+      text('SPD ' + w.spd.toFixed(2), x + 190, y + 1, 7, '#9aa3b2');
+      text('RCH ' + w.reach.toFixed(2), x + 232, y + 1, 7, '#9aa3b2');
     }
-    rect(PX + 16, y + 2, PW - 32, 1, 'rgba(120,132,156,0.18)');
-    text('RARITY MULTIPLIES DAMAGE', PX + 18, y + 16, 8, '#7b8497');
+    const y = PY + 58 + rows * 20 + 8;
+    rect(PX + 16, y, PW - 32, 1, 'rgba(120,132,156,0.18)');
+    text('RARITY MULTIPLIES DAMAGE', PX + 18, y + 14, 8, '#7b8497');
     for (let i = 0; i < RARITY.length; i++) {
       const rx = PX + 18 + i * 112;
-      rect(rx, y + 26, 3, 3, RARITY[i].color);
-      text(RARITY[i].name.toUpperCase() + ' ×' + RARITY[i].mult.toFixed(2), rx + 9, y + 24, 8, RARITY[i].color);
+      rect(rx, y + 24, 3, 3, RARITY[i].color);
+      text(RARITY[i].name.toUpperCase() + ' ×' + RARITY[i].mult.toFixed(2), rx + 9, y + 22, 8, RARITY[i].color);
     }
-    text('YOU START WITH THE CHIPPED BLADE: DAMAGE 6.', PX + 18, y + 46, 7, '#8b93a6');
-    text('A DROP IS ONE TYPE AT ONE RARITY. GEAR IS NEVER LOST ON DEATH.', PX + 18, y + 56, 7, '#8b93a6');
+    text('YOU START WITH THE CHIPPED BLADE: DAMAGE 6.', PX + 18, y + 44, 7, '#8b93a6');
+    text('A DROP IS ONE TYPE AT ONE RARITY. GEAR IS NEVER LOST ON DEATH.', PX + 18, y + 54, 7, '#8b93a6');
   }
 
   function drawEnemies() {
