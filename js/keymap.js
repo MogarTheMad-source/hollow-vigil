@@ -36,6 +36,9 @@
     Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/'
   };
 
+  // keys the browser or Windows keeps for itself
+  const BLOCKED = ['F1', 'F3', 'F5', 'F11', 'F12', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight', 'ContextMenu'];
+
   function keyName(code) {
     if (!code) return '—';
     if (NAMES[code]) return NAMES[code];
@@ -124,7 +127,7 @@
   }
 
   // ---- controls screen
-  let sel = 0, waiting = false;
+  let sel = 0, waiting = false, deny = 0;
   const PX = 52, PY = 34, PW = 536, PH = 268, TOP = PY + 72, ROWH = 24;
 
   function rowAt(x, y) {
@@ -174,7 +177,7 @@
       }
       text(ACTIONS[i].label, lx, ry + 1, 8, on ? '#ffe6a8' : '#9aa3b2');
       const live = on && waiting;
-      const txt = live ? 'PRESS A KEY' : keyName(BINDS[ACTIONS[i].id]);
+      const txt = live ? (deny > 0 ? 'NOT ALLOWED' : 'PRESS A KEY') : keyName(BINDS[ACTIONS[i].id]);
       const cw = live ? 98 : 66;
       rect(kx - cw, ry - 3, cw, 16, live ? 'rgba(232,189,99,0.22)' : 'rgba(255,255,255,0.05)');
       rect(kx - cw, ry - 3, cw, 1, live ? '#e8bd63' : 'rgba(255,255,255,0.10)');
@@ -193,10 +196,12 @@
 
   function updateKeys(g) {
     const n = ACTIONS.length;
+    if (deny > 0) deny = Math.max(0, deny - 1 / 60);
     if (waiting) {
       if (just.Escape) { waiting = false; sfx('miss'); return; }
       const code = Object.keys(just).filter(c => c !== 'MouseLeft')[0];
       if (code) {
+        if (BLOCKED.indexOf(code) >= 0) { deny = 1.4; sfx('miss'); return; }
         bind(ACTIONS[sel].id, code);
         waiting = false;
         sfx('pickup');
