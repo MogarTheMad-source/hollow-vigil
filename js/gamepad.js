@@ -7,7 +7,9 @@
    Default Xbox map:
      A jump · X attack · B roll · Y cast · LT item · RT heavy attack
      LB interact · VIEW armaments · MENU pause
-     Left stick / D-pad move · D-pad, LB, RB, A and B drive the menus. */
+     Left stick / D-pad move · D-pad, LB, RB, A and B drive the menus.
+     In play: D-pad down swaps the spell, D-pad up swaps the summon,
+     Y+X together calls the summon. */
 (function () {
   if (typeof navigator === 'undefined' || !navigator.getGamepads) return;
 
@@ -75,6 +77,7 @@
   let buildSel = -1;          // armaments row picked with the pad; -1 = not used
   let pauseSel = 0;           // pause screen: 0 = resume, 1 = main menu
   let lastGp = null;          // the pad read this frame, for the mapping screen
+  let bothHeld = false;       // Y+X together: call the summon
 
   function clear() {
     for (const k in pad) {
@@ -126,6 +129,7 @@
   }
 
   function poll() {
+    const g0 = (typeof GAME === 'object' && GAME) ? GAME : null;
     const gp = firstPad();
     lastGp = gp;
     if (!!gp !== connected) {
@@ -180,10 +184,22 @@
     pad.prevTab = edge(4);
     pad.nextTab = edge(5);
 
+    // in play: D-pad down swaps the spell, D-pad up swaps the summon,
+    // and Y+X together calls the summon (the cast is dropped that frame)
+    const inPlay = !!(g0 && g0.mode === 'play');
+    const both = btn(MAP.cast) && btn(MAP.light);
+    if (inPlay && tap.down && typeof mouse !== 'undefined') mouse.wheel = 1;
+    if (inPlay && tap.up && window.__summon) window.__summon.cycle(1);
+    if (inPlay && both && !bothHeld && window.__summon) {
+      pad.cast = false;
+      window.__summon.call();
+    }
+    bothHeld = both;
+
     for (let i = 0; i < 16; i++) prev[i] = btn(i);
 
     // menus read these key edges directly
-    const g = (typeof GAME === 'object' && GAME) ? GAME : null;
+    const g = g0;
     const mode = g ? g.mode : '';
     const playing = mode === 'play';
     const padmap = mode === 'padmap';
