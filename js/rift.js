@@ -6,7 +6,7 @@
   'use strict';
   if (typeof GAME === 'undefined' || typeof rect !== 'function') return;
 
-  const CHANCE = 0.15;          // one roll each time a level starts
+  const CHANCE = 0.15;          // one roll for the whole run
   const RIFT_TIME = 90;         // the tear closes after this long, with no gun
   const SHOT_COST = 20;
 
@@ -174,18 +174,27 @@
     say('boss');
   };
 
-  // roll the event when a level begins
+  // one roll per run: 15% of runs get a single tear, on one level
   const baseLoadLevel = loadLevel;
   loadLevel = function (i, fresh) {
     rift = null;                       // a new level abandons any open tear
     baseLoadLevel(i, fresh);
     const g = GAME;
     if (!g.run || !g.player) return;
-    if (!g.run.rifts) g.run.rifts = {};
-    if (g.run.rifts[i]) return;          // rolled this level already
-    g.run.rifts[i] = true;
+    const run = g.run;
+    if (!run.riftPlan) {
+      // a new run: pick if it happens and on which level (never the first)
+      run.riftPlan = {
+        hit: Math.random() < CHANCE,
+        at: 1 + Math.floor(Math.random() * 12),
+        fired: false
+      };
+    }
+    const plan = run.riftPlan;
+    if (!plan.hit || plan.fired || i !== plan.at) return;
     if (g.mode !== 'play') return;
-    if (Math.random() < CHANCE) startRift(g);
+    plan.fired = true;
+    startRift(g);
   };
 
   // clock the tear and check the horde
@@ -233,6 +242,7 @@
 
   window.__rift = {
     get active() { return !!rift; },
+    get plan() { return GAME.run && GAME.run.riftPlan; },
     get state() { return rift; },
     get left() { return rift ? rift.total : 0; },
     start: () => startRift(GAME),
