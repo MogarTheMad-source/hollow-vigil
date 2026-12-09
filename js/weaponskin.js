@@ -208,6 +208,16 @@
         ctx.restore();
         break;
       }
+      case 'revolver': {
+        rect(-2, 0, 4, 3, '#5a3a20');
+        rect(2, -3, 4, 6, '#8a94a8');
+        rect(2, -3, 4, 1, '#b9c3d4');
+        rect(4, -1, 4, 4, '#6a7385');
+        rect(5, 0, 2, 2, '#c8d2e2');
+        rect(6, -2, Math.round(L * 0.55), 2, '#b9c3d4');
+        rect(6, -2, Math.round(L * 0.55), 1, lit);
+        break;
+      }
       case 'shotgun': {
         rect(-3, 0, 5, 3, '#5f4826');
         rect(2, -2, 7, 5, '#8a94a8');
@@ -237,6 +247,7 @@
       }
     }
   }
+
 
   function drawKnight(g, p) {
     if (!p || p.dead) return;
@@ -335,7 +346,7 @@
         ctx.globalAlpha = 1;
       } else {
         // resting weapon, tip up
-        const gun = wbase === 'shotgun' || wbase === 'sawedoff';
+        const gun = wbase === 'shotgun' || wbase === 'sawedoff' || wbase === 'revolver';
         ctx.save();
         ctx.translate(11, 12);
         ctx.rotate(gun ? -0.9 : -1.35);
