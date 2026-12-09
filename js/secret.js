@@ -101,9 +101,10 @@
     const door = g.level.secretDoor;
     if (door.used) return false;
     door.used = true;
+    // come out exactly where you stepped in, not at the crack
     back = {
       level: g.level, index: g.levelIndex, boss: g.boss, bossDefeated: g.bossDefeated,
-      enemies: g.enemies, corpses: g.corpses, x: door.x, y: g.level.groundY - 22, cam: g.cam.x
+      enemies: g.enemies, corpses: g.corpses, x: p.x, y: p.y, cam: g.cam.x
     };
     const lv = roomLevel(g);
     g.level = lv;
@@ -164,7 +165,7 @@
       g.projectiles = [];
       g.particles = [];
       p.dead = false;
-      p.x = s.x + 14;
+      p.x = s.x;
       p.y = s.y;
       p.vx = 0;
       p.vy = 0;
