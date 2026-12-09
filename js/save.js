@@ -41,11 +41,13 @@
     const g = GAME;
     if (!g || !g.run || !g.level || !g.player) return null;
     if (g.mode !== 'play' && g.mode !== 'paused' && g.mode !== 'build') return null;
+    // on a pirate ship the save keeps the level you were taken from
+    const guard = (window.__pirates && window.__pirates.active && window.__pirates.back) ? window.__pirates.back : null;
     return {
       v: 1,
       savedAt: Date.now(),
-      level: g.levelIndex,
-      pos: { x: Math.round(g.player.x), y: Math.round(g.player.y) },
+      level: guard ? guard.index : g.levelIndex,
+      pos: guard ? { x: Math.round(guard.x), y: Math.round(guard.y) } : { x: Math.round(g.player.x), y: Math.round(g.player.y) },
       hp: Math.round(g.player.hp),
       mp: Math.round(g.player.mp),
       run: JSON.parse(JSON.stringify(g.run)),
@@ -212,4 +214,15 @@
       return { level: d.level, gold: (d.run && d.run.gold) || 0, savedAt: d.savedAt || 0 };
     }
   };
+
+  // the pirate event ships in its own file: load it here so the page stays as it is
+  try {
+    if (typeof document !== 'undefined' && document.body && document.body.appendChild) {
+      if (!document.querySelector || !document.querySelector('script[src="js/pirates.js"]')) {
+        const tag = document.createElement('script');
+        tag.src = 'js/pirates.js';
+        document.body.appendChild(tag);
+      }
+    }
+  } catch (e) { /* no page to attach to */ }
 })();
