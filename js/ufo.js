@@ -356,7 +356,7 @@
 
   const baseDrawBoss = drawBoss;
   drawBoss = function (g, b) {
-    if (b && b.queen) { drawQueen(g, b); return; }
+    if (b && b.queen) { if (!b.dead) drawQueen(g, b); return; }
     baseDrawBoss(g, b);
   };
 
