@@ -230,6 +230,58 @@
       id: 't1000', cat: 'strange', title: 'THE THING THAT FOLLOWS',
       text: 'It came through a tear and it has not stopped since. Bullets annoy it. Swords annoy it. I am running out of ideas.',
       check: g => { const h = seam('__hunter'); return !!(h && h.active); }
+    },
+
+    // ---- the bride (secret questline)
+    {
+      id: 'bride-meet', cat: 'events', title: 'THE BRIDE',
+      text: 'A woman in a yellow tracksuit asked me to help her kill five people. She did not say please. I said yes anyway.',
+      check: g => { const b = seam('__bride'); return !!(b && b.met); }
+    },
+    {
+      id: 'bride-road', cat: 'events', title: 'THE ROAD HOME',
+      text: 'Left the hunt for a while. She understood. She is waiting somewhere with a sword and no patience.',
+      check: g => { const b = seam('__bride'); return !!(b && b.met && !b.done && b.stage > 0); }
+    },
+    {
+      id: 'bride-vernita', cat: 'bosses', title: 'VERNITA GREEN',
+      text: 'Killed a housewife in her own kitchen. She started it. The cereal was already on the table.',
+      check: g => { const b = seam('__bride'); return !!(b && b.stage >= 1); }
+    },
+    {
+      id: 'bride-oren', cat: 'bosses', title: 'O-REN ISHII',
+      text: 'Fought a woman with a sword in a garden of blue leaves. She was very polite about the whole thing. I was not.',
+      check: g => { const b = seam('__bride'); return !!(b && b.stage >= 2); }
+    },
+    {
+      id: 'bride-budd', cat: 'bosses', title: 'BUDD',
+      text: 'A man in a trailer with a shotgun and no manners. He is dead now. The trailer is quiet.',
+      check: g => { const b = seam('__bride'); return !!(b && b.stage >= 3); }
+    },
+    {
+      id: 'bride-elle', cat: 'bosses', title: 'ELLE DRIVER',
+      text: 'A one-eyed woman with a bad temper and a taste for poison. She tried it on me. I objected with a sword.',
+      check: g => { const b = seam('__bride'); return !!(b && b.stage >= 4); }
+    },
+    {
+      id: 'bride-bill', cat: 'bosses', title: 'BILL',
+      text: 'The last one. He talked for a while, then he stopped talking. The house is very quiet now.',
+      check: g => { const b = seam('__bride'); return !!(b && b.done); }
+    },
+    {
+      id: 'bride-companion', cat: 'companions', title: 'BEATRIX',
+      text: 'She fights beside me now. She does not talk much. She does not miss.',
+      check: g => { const b = seam('__bride'); return !!(b && b.companion); }
+    },
+    {
+      id: 'bride-katana', cat: 'rewards', title: "THE BRIDE'S KATANA",
+      text: 'Her katana. Sharp, light, and very rude to armour. It cuts better than it talks.',
+      check: g => !!(g && g.run && g.run.inventory && g.run.inventory.some(it => it && it.beatrix))
+    },
+    {
+      id: 'bride-done', cat: 'strange', title: 'FIVE NAMES',
+      text: 'Five names, five fights, one long night. I got a sword, a friend, and a story nobody will believe.',
+      check: g => { const b = seam('__bride'); return !!(b && b.done); }
     }
   ];
 
