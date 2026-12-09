@@ -45,8 +45,9 @@
         .slice(0, 3);
       if (g.boss && !g.boss.dead && Math.abs((g.boss.x + g.boss.w / 2) - cx) < range) targets.push(g.boss);
       if (!targets.length) floatText(g, cx, p.y - 10, 'NO TARGET', sp.color, 7);
-      const dmg = Math.round(sp.dmg + st.dmg * 0.7);
+      const dmg = Math.round(sp.dmg + sp.dmg * 0);
       let fx = cx, fy = cy;
+      const hit = Math.round(sp.dmg + st.dmg * 0.7);
       for (const t of targets) {
         const tx = t.x + t.w / 2, ty = t.y + t.h / 2;
         for (let k = 0; k < 7; k++) {
@@ -57,10 +58,11 @@
             life: 0.3, max: 0.3, color: sp.color, size: 2, grav: 0
           });
         }
-        if (t === g.boss) damageBoss(g, t, dmg, cx, false);
-        else damageEnemy(g, t, dmg, cx, false);
+        if (t === g.boss) damageBoss(g, t, hit, cx, false);
+        else damageEnemy(g, t, hit, cx, false);
         fx = tx; fy = ty;
       }
+      void dmg;
       g.shake = Math.max(g.shake, 4);
     } else {
       // siphon: drain all that is close, and drink it
@@ -115,7 +117,7 @@
     baseUpdatePlayer(g, dt);
   };
 
-  // ---- 4. the chip in the HUD: a spell, or the gun in the weapon slot
+  // ---- 4. the chip in the HUD: the gun when a firearm is in hand
   const baseDrawHUD = drawHUD;
   drawHUD = function (g) {
     baseDrawHUD(g);
@@ -142,7 +144,7 @@
 
     if (gun) {
       text(gun.name.toUpperCase(), bx + 28, by + 3, 11, col);
-      text((TOUCH_UI ? 'TAP CAST' : 'F') + ' TO SHOOT · ' + (gun.base === 'sawedoff' ? '10' : '6') + ' PELLETS', bx + 28, by + 18, 7, '#8c929e');
+      text((TOUCH_UI ? 'TAP ATTACK TO SHOOT' : 'J / CLICK TO SHOOT') + ' · ' + (gun.base === 'sawedoff' ? '10' : '6') + ' PELLETS', bx + 28, by + 18, 7, '#8c929e');
     } else {
       text(sp.name.toUpperCase(), bx + 28, by + 3, 12, col);
       text(sp.cost + ' MP · ' + (TOUCH_UI ? 'SWAP SPELL' : '1-6 / D↓ SWAP · F CAST'), bx + 28, by + 18, 7, '#7b8497');
