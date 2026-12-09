@@ -1,0 +1,248 @@
+/* Hollow Vigil: computer controls.
+   Players can map their own keys from the pause screen.
+   Bindings are saved in this browser. */
+(function () {
+  const STORE = 'hv-keys-v1';
+
+  const DEFAULTS = {
+    left: 'KeyA', right: 'KeyD', jump: 'Space', light: 'KeyJ', heavy: 'KeyK',
+    roll: 'ShiftLeft', cast: 'KeyF', flask: 'KeyQ', interact: 'KeyE',
+    build: 'Tab', pause: 'Escape'
+  };
+
+  const ACTIONS = [
+    { id: 'left', label: 'MOVE LEFT' },
+    { id: 'right', label: 'MOVE RIGHT' },
+    { id: 'jump', label: 'JUMP' },
+    { id: 'light', label: 'LIGHT ATTACK' },
+    { id: 'heavy', label: 'HEAVY ATTACK' },
+    { id: 'roll', label: 'DODGE ROLL' },
+    { id: 'cast', label: 'CAST SPELL' },
+    { id: 'flask', label: 'DRINK FLASK' },
+    { id: 'interact', label: 'INTERACT' },
+    { id: 'build', label: 'ARMAMENTS' },
+    { id: 'pause', label: 'PAUSE' }
+  ];
+
+  const LABELS = {};
+  for (const a of ACTIONS) LABELS[a.id] = a.label;
+
+  const NAMES = {
+    Space: 'SPACE', Escape: 'ESC', Enter: 'ENTER', Tab: 'TAB', Backspace: 'BKSP',
+    ShiftLeft: 'SHIFT', ShiftRight: 'RSHIFT', ControlLeft: 'CTRL', ControlRight: 'RCTRL',
+    AltLeft: 'ALT', AltRight: 'RALT', CapsLock: 'CAPS',
+    ArrowUp: 'UP', ArrowDown: 'DOWN', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT',
+    Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
+    Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/'
+  };
+
+  function keyName(code) {
+    if (!code) return '—';
+    if (NAMES[code]) return NAMES[code];
+    if (code.indexOf('Key') === 0) return code.slice(3);
+    if (code.indexOf('Digit') === 0) return code.slice(5);
+    if (code.indexOf('Numpad') === 0) return 'NUM ' + code.slice(6);
+    return code.toUpperCase();
+  }
+
+  function store() {
+    try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; }
+  }
+
+  const BINDS = Object.assign({}, DEFAULTS);
+  (function load() {
+    const s = store();
+    if (!s) return;
+    try {
+      const raw = s.getItem(STORE);
+      if (!raw) return;
+      const o = JSON.parse(raw);
+      for (const k in DEFAULTS) if (typeof o[k] === 'string' && o[k]) BINDS[k] = o[k];
+    } catch (e) { /* bad save: keep defaults */ }
+  })();
+
+  function save() {
+    const s = store();
+    if (!s) return;
+    try { s.setItem(STORE, JSON.stringify(BINDS)); } catch (e) { /* private mode */ }
+  }
+
+  // ---- bind the game's input helpers to the saved keys
+  const pressed = code => !!code && !!just[code];
+  const held = code => !!code && !!keys[code];
+
+  K.left = () => held(BINDS.left) || held('ArrowLeft');
+  K.right = () => held(BINDS.right) || held('ArrowRight');
+  K.jumpHeld = () => held(BINDS.jump);
+  K.jump = () => pressed(BINDS.jump);
+  K.light = () => pressed(BINDS.light) || !!just.MouseLeft;
+  K.heavy = () => pressed(BINDS.heavy);
+  K.roll = () => pressed(BINDS.roll);
+  K.cast = () => pressed(BINDS.cast);
+  K.flask = () => pressed(BINDS.flask);
+  K.interact = () => pressed(BINDS.interact);
+  K.build = () => pressed(BINDS.build);
+  K.pause = () => pressed(BINDS.pause);
+
+  // ---- pause screen: live key list and hints
+  function drawPauseKeys(g) {
+    rect(74, 94, 492, 74, 'rgba(9,11,17,1)');
+    const order = ['left', 'right', 'jump', 'light', 'heavy', 'roll', 'cast', 'flask', 'interact', 'build'];
+    for (let i = 0; i < 5; i++) {
+      const ry = 100 + i * 15;
+      const a = order[i * 2], b = order[i * 2 + 1];
+      text(keyName(BINDS[a]), 86, ry, 7, '#e8bd63');
+      text(LABELS[a], 140, ry, 7, '#98a2b8');
+      text(keyName(BINDS[b]), 284, ry, 7, '#e8bd63');
+      text(LABELS[b], 338, ry, 7, '#98a2b8');
+    }
+    text('PRESS C FOR CONTROLS', W / 2, 276, 8, '#8b93a6', 'center');
+    rect(W / 2 - 110, 286, 220, 18, 'rgba(9,11,17,1)');
+    if (Math.floor(g.time * 2) % 2 === 0) {
+      text('PRESS ' + keyName(BINDS.pause) + ' TO RESUME', W / 2, 293, 7, '#e8bd63', 'center');
+    }
+  }
+
+  // ---- controls screen
+  let sel = 0, waiting = false;
+  const PX = 52, PY = 34, PW = 536, PH = 268, TOP = PY + 72, ROWH = 24;
+
+  function rowAt(x, y) {
+    for (let i = 0; i < ACTIONS.length; i++) {
+      const col = i < 6 ? 0 : 1;
+      const r = i < 6 ? i : i - 6;
+      const lx = col ? PX + 284 : PX + 24;
+      const ry = TOP + r * ROWH;
+      if (x >= lx - 10 && x <= lx + 220 && y >= ry - 4 && y <= ry + 16) return i;
+    }
+    return -1;
+  }
+
+  function bind(id, code) {
+    const old = BINDS[id] || null;
+    for (const k in BINDS) {
+      if (k !== id && BINDS[k] === code) BINDS[k] = old;
+    }
+    BINDS[id] = code;
+    save();
+  }
+
+  function drawKeys(g) {
+    rect(0, 0, W, H, 'rgba(4,5,9,0.86)');
+    panel(PX, PY, PW, PH);
+    rect(PX, PY, PW, 1, 'rgba(232,189,99,0.55)');
+    rect(PX, PY, 1, PH, 'rgba(232,189,99,0.2)');
+    rect(PX + PW - 1, PY, 1, PH, 'rgba(232,189,99,0.2)');
+    for (const [cx, cy] of [[PX, PY], [PX + PW - 3, PY], [PX, PY + PH - 3], [PX + PW - 3, PY + PH - 3]]) {
+      rect(cx, cy, 3, 3, 'rgba(232,189,99,0.6)');
+    }
+
+    text('CONTROLS', W / 2, PY + 10, 22, '#f0cd7c', 'center');
+    rect(PX + 20, PY + 40, PW - 40, 1, 'rgba(232,189,99,0.3)');
+    text('CLICK A CONTROL, THEN PRESS A KEY', W / 2, PY + 46, 7, '#8b93a6', 'center');
+
+    for (let i = 0; i < ACTIONS.length; i++) {
+      const col = i < 6 ? 0 : 1;
+      const r = i < 6 ? i : i - 6;
+      const lx = col ? PX + 284 : PX + 24;
+      const kx = col ? PX + 512 : PX + 252;
+      const ry = TOP + r * ROWH;
+      const on = i === sel;
+      if (on) {
+        rect(lx - 8, ry - 3, kx - lx + 16, 18, 'rgba(232,189,99,0.10)');
+        rect(lx - 8, ry - 3, 2, 18, '#e8bd63');
+      }
+      text(ACTIONS[i].label, lx, ry + 1, 8, on ? '#ffe6a8' : '#9aa3b2');
+      const live = on && waiting;
+      const txt = live ? 'PRESS A KEY' : keyName(BINDS[ACTIONS[i].id]);
+      const cw = live ? 98 : 66;
+      rect(kx - cw, ry - 3, cw, 16, live ? 'rgba(232,189,99,0.22)' : 'rgba(255,255,255,0.05)');
+      rect(kx - cw, ry - 3, cw, 1, live ? '#e8bd63' : 'rgba(255,255,255,0.10)');
+      text(txt, kx - 5, ry + 1, live ? 7 : 8, live ? '#ffe6a8' : '#e8edf7', 'right');
+    }
+
+    const fy = PY + PH - 44;
+    rect(PX + 20, fy - 12, PW - 40, 1, 'rgba(120,132,156,0.2)');
+    text('R', PX + 24, fy, 8, '#e8bd63');
+    text('RESET TO DEFAULT', PX + 42, fy + 1, 7, '#98a2b8');
+    text('ESC', PX + 186, fy, 8, '#e8bd63');
+    text('BACK', PX + 214, fy + 1, 7, '#98a2b8');
+    text('ARROW KEYS ALSO MOVE', PX + PW - 24, fy + 1, 7, '#6f7a90', 'right');
+    text('YOUR KEYS ARE SAVED ON THIS COMPUTER', W / 2, PY + PH - 26, 7, '#5f6879', 'center');
+  }
+
+  function updateKeys(g) {
+    const n = ACTIONS.length;
+    if (waiting) {
+      if (just.Escape) { waiting = false; sfx('miss'); return; }
+      const code = Object.keys(just).filter(c => c !== 'MouseLeft')[0];
+      if (code) {
+        bind(ACTIONS[sel].id, code);
+        waiting = false;
+        sfx('pickup');
+      }
+      return;
+    }
+    if (just.ArrowUp) sel = (sel + n - 1) % n;
+    if (just.ArrowDown) sel = (sel + 1) % n;
+    if (just.ArrowLeft) sel = Math.max(0, sel - 6);
+    if (just.ArrowRight) sel = Math.min(n - 1, sel + 6);
+    if (mouse.justDown) {
+      const i = rowAt(mouse.x, mouse.y);
+      if (i >= 0) {
+        if (i === sel) { waiting = true; sfx('cast'); }
+        else { sel = i; sfx('swing'); }
+        return;
+      }
+    }
+    if (just.Enter || just.Space) { waiting = true; sfx('cast'); return; }
+    if (just.KeyR) {
+      Object.assign(BINDS, DEFAULTS);
+      save();
+      sfx('flask');
+      return;
+    }
+    if (just.Escape || just.Backspace) {
+      g.mode = 'paused';
+      sfx('miss');
+    }
+  }
+
+  // ---- hook the game loop
+  const baseUpdate = update;
+  const baseRender = render;
+
+  update = function (dt) {
+    const g = GAME;
+    if (g.mode === 'keys') {
+      if (!TOUCH_UI) updateKeys(g);
+      endFrameInput();
+      return;
+    }
+    if (g.mode === 'paused' && !TOUCH_UI && just.KeyC) {
+      g.mode = 'keys';
+      sel = 0;
+      waiting = false;
+      endFrameInput();
+      return;
+    }
+    baseUpdate(dt);
+  };
+
+  render = function () {
+    baseRender();
+    const g = GAME;
+    if (!TOUCH_UI && g.mode === 'paused' && g.level) drawPauseKeys(g);
+    if (g.mode === 'keys' && g.level) drawKeys(g);
+    // bottom hint: show the keys the player picked, not the old defaults
+    if (!TOUCH_UI && g.mode === 'play' && g.level && !(g.boss && !g.boss.dead)) {
+      const s = '[' + keyName(BINDS.build) + '] ARMAMENTS   [' + keyName(BINDS.pause) + '] PAUSE';
+      const tw = textWidth(s, 7);
+      rect(W - 19 - tw, H - 15, tw + 9, 14, 'rgba(7,9,14,0.9)');
+      text(s, W - 14, H - 12, 7, 'rgba(190,202,224,0.7)', 'right');
+    }
+  };
+
+  // let the test harness reach the bindings
+  window.__keys = { binds: BINDS, defaults: DEFAULTS, name: keyName };
+})();
