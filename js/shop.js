@@ -266,6 +266,12 @@
   bossDie = function (g, b) {
     baseBossDie(g, b);
     if (!b || !b.dead || !g || !g.level) return;
+    // the special arenas keep their own boss: no keeper, and no level slot used
+    if (b.blackbeard || b.dragon) return;
+    if (window.__pirates && window.__pirates.active) return;
+    if (window.__valhalla && window.__valhalla.stage) return;
+    const defName = g.level.def && g.level.def.name;
+    if (defName === 'The Black Tide' || defName === 'Valhalla' || defName === 'The Hall of the Slain' || defName === 'Hell' || defName === 'The Hoard') return;
     if (keepersByLevel[g.levelIndex]) return;       // one keeper per level
     if (Math.random() >= CHANCE) return;
     const k = spawnKeeper(g);
@@ -333,6 +339,14 @@
     baseRender();
     const g = GAME;
     if (g && g.mode === 'shop' && g.level) drawShop(g);
+  };
+
+  // a new run gets fresh keepers: stock and sold flags do not leak between lives
+  const baseStartNewGame = startNewGame;
+  startNewGame = function () {
+    for (const key in keepersByLevel) delete keepersByLevel[key];
+    keeper = null;
+    baseStartNewGame();
   };
 
   window.__shop = {
