@@ -271,6 +271,13 @@
     baseOpenChest(g, c);
     if (!g || !g.player || g.mode !== 'play' || inHoard || !g.level) return;
     if (window.__dragon && window.__dragon.disabled) return;
+    // one event at a time: never leave another world open behind you
+    if (window.__pirates && window.__pirates.active) return;
+    if (window.__hell && window.__hell.active) return;
+    if (window.__rift && window.__rift.active) return;
+    if (window.__past && window.__past.active) return;
+    if (window.__hunter && window.__hunter.active) return;
+    if (window.__valhalla && window.__valhalla.stage) return;
     if (Math.random() >= CHANCE) return;
     enterHoard(g);
   };
@@ -284,6 +291,24 @@
       return;
     }
     basePlayerDie(game);
+  };
+
+  // a hit that would kill the dragon only brings the throw-out closer
+  const baseBossDie = bossDie;
+  bossDie = function (g, b) {
+    if (b && b.dragon && !b.dead) {
+      b.hp = Math.max(1, Math.round(b.maxHp * SWAP_AT));
+      if (inHoard && !eject && g && g.player) {
+        eject = { t: 0, boss: b };
+        g.bossIntro = 0;
+        g.shake = 10;
+        g.player.iframes = Math.max(g.player.iframes, EJECT_WAIT + 0.5);
+        banner('THE DRAGON ROARS', 'IT HAS HAD ENOUGH OF YOU', '#ff5c2b');
+        say('bossdie');
+      }
+      return;
+    }
+    baseBossDie(g, b);
   };
 
   const baseLoadLevel = loadLevel;
