@@ -133,8 +133,9 @@ function buildLevel(i) {
       x = arenaStart - 40;
     }
     if (x >= arenaStart - 40) break;
-    // keep every pit inside a full running jump (worst case ~65px with heavy armor)
-    const gap = 26 + Math.floor(rng() * (8 + Math.min(i, 3) * 4));
+    // keep every pit inside a full running jump: plate armour (speed 0.93)
+    // clears 44px, so never make a pit wider than 34px
+    const gap = Math.min(34, 26 + Math.floor(rng() * (8 + Math.min(i, 3) * 4)));
     if (x + gap > arenaStart - 240) break;
     x += gap;
   }
@@ -217,18 +218,16 @@ function buildLevel(i) {
   }
 
   const boss = def.boss;
-  const size = BOSS_SIZE[boss.ai] || BOSS_SIZE.brute;
-
   return {
-    index: i, def, width, arenaStart, arenaW, groundY, plats, grounds, deco,
+    def, index: i, width, groundY, arenaStart, arenaW,
+    plats, grounds, chestSpots, enemySpawns,
+    ember: { x: emberX, y: groundY - 18, lit: false },
+    deco,
     spawn: { x: 44, y: groundY - 40 },
-    ember: { x: emberX, y: groundY - 24, used: false },
-    chestSpots, enemySpawns,
-    gate: { x: width - 96, y: groundY - 78 },
     boss: {
       name: boss.name, ai: boss.ai, color: boss.color,
-      hp: boss.hp, dmg: boss.dmg, w: size.w, h: size.h,
-      x: arenaStart + 300, y: groundY - size.h
+      hp: boss.hp, dmg: boss.dmg, w: BOSS_SIZE[boss.ai].w, h: BOSS_SIZE[boss.ai].h,
+      x: arenaStart + 300, y: groundY - BOSS_SIZE[boss.ai].h
     }
   };
 }
