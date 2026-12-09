@@ -1,5 +1,5 @@
 /* Hollow Vigil service worker: makes the game installable and playable offline. */
-const VERSION = 'hv-v48';
+const VERSION = 'hv-v50';
 const CACHE = 'hollow-vigil-' + VERSION;
 
 const ASSETS = [
@@ -53,6 +53,7 @@ const ASSETS = [
   './js/pausemenu.js',
   './js/tuning.js',
   './js/coop.js',
+  './js/hazards.js',
   './icons/icon-192.png',
   './icons/icon-512.png'
 ];
@@ -72,7 +73,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) => Promise.all(
         keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))
       ))
-      .then(() => self.clients.claim())
+      .then(() => clients.claim())
   );
 });
 
