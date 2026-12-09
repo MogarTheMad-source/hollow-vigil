@@ -66,7 +66,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) => Promise.all(
         keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))
       ))
-      .then(() => caches.delete(key))
+      .then(() => self.clients.claim())
   );
 });
 
