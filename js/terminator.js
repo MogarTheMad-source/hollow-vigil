@@ -306,6 +306,13 @@
     rect(bx, by, bw * clamp(hunter.hp / hunter.maxHp, 0, 1), 6, '#9fc6e0');
   };
 
+  // a new run forgets the machine: it must not follow into a fresh game
+  const baseStartNewGame = startNewGame;
+  startNewGame = function () {
+    hunter = null;
+    baseStartNewGame();
+  };
+
   window.__hunter = {
     get active() { return !!hunter; },
     get state() { return hunter; },
