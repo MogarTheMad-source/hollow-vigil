@@ -25,7 +25,7 @@ const LEVELS = [
   {
     name: 'The Frozen Cloister',
     sky: ['#0e1722', '#2b4560'], far: '#16263a', mid: '#20374f',
-    stone: '#4a5f75', stoneDark: '#2b3b4a', top: '#9fc4dc', accent: '#a8ecff',
+    stone: ['#4a5f75', '#2b3b4a', '#9fc4dc', '#a8ecff'],
     enemies: ['husk', 'bat', 'cultist'],
     boss: { name: 'The Frost Revenant', ai: 'brute', color: '#a9dcf5', hp: 470, dmg: 20 }
   },
@@ -218,16 +218,18 @@ function buildLevel(i) {
   }
 
   const boss = def.boss;
+  const size = BOSS_SIZE[boss.ai] || BOSS_SIZE.brute;
+
   return {
-    def, index: i, width, groundY, arenaStart, arenaW,
-    plats, grounds, chestSpots, enemySpawns,
-    ember: { x: emberX, y: groundY - 18, lit: false },
-    deco,
+    index: i, def, width, arenaStart, arenaW, groundY, plats, grounds, deco,
     spawn: { x: 44, y: groundY - 40 },
+    ember: { x: emberX, y: groundY - 24, used: false },
+    chestSpots, enemySpawns,
+    gate: { x: width - 96, y: groundY - 78 },
     boss: {
       name: boss.name, ai: boss.ai, color: boss.color,
-      hp: boss.hp, dmg: boss.dmg, w: BOSS_SIZE[boss.ai].w, h: BOSS_SIZE[boss.ai].h,
-      x: arenaStart + 300, y: groundY - BOSS_SIZE[boss.ai].h
+      hp: boss.hp, dmg: boss.dmg, w: size.w, h: size.h,
+      x: arenaStart + 300, y: groundY - size.h
     }
   };
 }
