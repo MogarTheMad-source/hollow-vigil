@@ -13,11 +13,17 @@
   let idx = 0;             // picked row
   let feedback = '';       // 'NOT ENOUGH GOLD' and friends
   let feedbackT = 0;
+  let tab = 0;             // 0 buy, 1 sell
+  let sellIdx = 0;         // picked row on the sell tab
+  let sellPage = 0;
 
   // ---------------------------------------------------------------- layout
   const PX = 96, PY = 30, PW = 448, PH = 300;
   const RX = 110, RW = 420, RY = 76, RH = 40;
   const LEAVE = { x: 398, y: 248, w: 122, h: 24 };
+  const TAB_Y = PY + 28, TAB_W = 84, TAB_H = 18;
+  const TAB_X = [PX + PW - 186, PX + PW - 98];
+  const PER_SELL = 4;
 
   function say(s) {
     try { sfx(s); } catch (e) { /* no audio */ }
@@ -59,6 +65,44 @@
 
   function priceOf(it, level) {
     return clamp(20 + it.rarity * 16 + level * 5, 24, 140);
+  }
+
+  // ---------------------------------------------------------------- selling
+  function sellPrice(it) {
+    return clamp(Math.round(priceOf(it, GAME.levelIndex) * 0.4), 8, 64);
+  }
+
+  // what the keeper will buy: anything in the pack except what you carry and
+  // the one-off pieces from events
+  function sellables(g) {
+    if (!g || !g.run) return [];
+    const eq = g.run.equipped || {};
+    const keeps = typeof itemKeepsake === 'function' ? itemKeepsake : () => false;
+    return (g.run.inventory || []).filter(it =>
+      it && it !== eq.weapon && it !== eq.armor && it !== eq.relic && !keeps(it));
+  }
+
+  function sell(g) {
+    const list = sellables(g);
+    if (!list.length) { feedback = 'NOTHING TO SELL'; feedbackT = 1.6; say('miss'); return; }
+    if (sellIdx >= list.length) sellIdx = list.length - 1;
+    const it = list[sellIdx];
+    const gold = sellPrice(it);
+    g.run.gold += gold;
+    const left = (typeof itemCount === 'function' ? itemCount(it) : (it.n || 1)) - 1;
+    if (left <= 0) {
+      const at = g.run.inventory.indexOf(it);
+      if (at >= 0) g.run.inventory.splice(at, 1);
+    } else {
+      it.n = left;
+    }
+    feedback = 'SOLD ' + it.name.toUpperCase() + '  +' + gold + ' GOLD';
+    feedbackT = 2.2;
+    say('pickup');
+    const after = sellables(g);
+    if (sellIdx >= after.length) sellIdx = Math.max(0, after.length - 1);
+    const pages = Math.max(1, Math.ceil(after.length / PER_SELL));
+    if (sellPage >= pages) sellPage = pages - 1;
   }
 
   function makeStock(g) {
@@ -133,6 +177,9 @@
     if (!keeperHere(g)) return false;
     g.mode = 'shop';
     idx = 0;
+    tab = 0;
+    sellIdx = 0;
+    sellPage = 0;
     feedback = '';
     feedbackT = 0;
     setBody('shop');
@@ -225,24 +272,69 @@
 
     text("WAYFARER'S WARES", PX + 18, PY + 12, 18, '#f0cd7c');
     text('LEVEL ' + (g.levelIndex + 1) + ' KEEPER', PX + 18, PY + 34, 7, '#8b93a6');
-    text(run.gold + ' GOLD', PX + PW - 18, PY + 14, 10, '#e8bd63', 'right');
-    rect(PX + 16, PY + 44, PW - 32, 1, 'rgba(232,189,99,0.28)');
+    text(run.gold + ' GOLD', PX + PW - 18, PY + 12, 10, '#e8bd63', 'right');
 
-    for (let i = 0; i < 4; i++) {
-      const o = k.stock[i];
-      const y = RY + i * RH;
-      if (!o) break;
-      const on = i === idx;
-      rect(RX, y - 2, RW, RH - 4, on ? 'rgba(232,189,99,0.13)' : 'rgba(255,255,255,0.03)');
-      if (on) rect(RX, y - 2, 2, RH - 4, '#e8bd63');
-      rect(RX + 8, y + 4, 3, 26, offerColor(o));
+    // buy / sell tabs
+    for (let i = 0; i < 2; i++) {
+      const tx = TAB_X[i], on = tab === i;
+      rect(tx, TAB_Y, TAB_W, TAB_H, on ? 'rgba(232,189,99,0.20)' : 'rgba(255,255,255,0.04)');
+      rect(tx, TAB_Y, TAB_W, 1, on ? '#e8bd63' : 'rgba(255,255,255,0.10)');
+      text(i ? 'SELL' : 'BUY', tx + TAB_W / 2, TAB_Y + 5, 8, on ? '#ffe6a8' : '#9aa3b2', 'center');
+    }
+    rect(PX + 16, PY + 48, PW - 32, 1, 'rgba(232,189,99,0.28)');
 
-      text((on ? '> ' : '') + offerName(o).toUpperCase(), RX + 18, y + 5, 10, o.sold ? '#5f6879' : offerColor(o));
-      text(offerDesc(o), RX + 18, y + 20, 7, o.sold ? '#4a5266' : '#8b93a6');
+    if (tab === 0) {
+      for (let i = 0; i < 4; i++) {
+        const o = k.stock[i];
+        const y = RY + i * RH;
+        if (!o) break;
+        const on = i === idx;
+        rect(RX, y - 2, RW, RH - 4, on ? 'rgba(232,189,99,0.13)' : 'rgba(255,255,255,0.03)');
+        if (on) rect(RX, y - 2, 2, RH - 4, '#e8bd63');
 
-      const price = o.sold ? 'SOLD' : o.price + ' GOLD';
-      const pc = o.sold ? '#5f6879' : run.gold >= o.price ? '#e8bd63' : '#b3543f';
-      text(price, RX + RW - 12, y + 9, 9, pc, 'right');
+        if (o.kind === 'flask') {
+          rect(RX + 13, y + 10, 8, 10, 'rgba(127,210,160,0.30)');
+          rect(RX + 13, y + 8, 8, 2, '#7fd2a0');
+          rect(RX + 14, y + 12, 6, 6, '#7fd2a0');
+          rect(RX + 15, y + 13, 2, 2, '#d6ffe9');
+        } else {
+          itemIcon(o.item, RX + 8, y + 8, 22);
+        }
+
+        text((on ? '> ' : '') + offerName(o).toUpperCase(), RX + 38, y + 5, 10, o.sold ? '#5f6879' : offerColor(o));
+        text(offerDesc(o), RX + 38, y + 20, 7, o.sold ? '#4a5266' : '#8b93a6');
+
+        const price = o.sold ? 'SOLD' : o.price + ' GOLD';
+        const pc = o.sold ? '#5f6879' : run.gold >= o.price ? '#e8bd63' : '#b3543f';
+        text(price, RX + RW - 12, y + 9, 9, pc, 'right');
+      }
+    } else {
+      const list = sellables(g);
+      const pages = Math.max(1, Math.ceil(list.length / PER_SELL));
+      sellPage = clamp(sellPage, 0, pages - 1);
+      if (!list.length) {
+        text('NOTHING IN THE PACK TO SELL', RX + RW / 2, RY + 10, 8, '#5f6879', 'center');
+      }
+      for (let i = 0; i < PER_SELL; i++) {
+        const it = list[sellPage * PER_SELL + i];
+        const y = RY + i * RH;
+        if (!it) continue;
+        const on = i === sellIdx;
+        rect(RX, y - 2, RW, RH - 4, on ? 'rgba(232,189,99,0.13)' : 'rgba(255,255,255,0.03)');
+        if (on) rect(RX, y - 2, 2, RH - 4, '#e8bd63');
+        itemIcon(it, RX + 8, y + 8, 22);
+        const many = typeof itemCount === 'function' ? itemCount(it) : (it.n || 1);
+        text((on ? '> ' : '') + it.name.toUpperCase() + (many > 1 ? '  x' + many : ''), RX + 38, y + 5, 10, itemColor(it));
+        text(itemDesc(it), RX + 38, y + 20, 7, '#8b93a6');
+        text(sellPrice(it) + ' GOLD', RX + RW - 12, y + 9, 9, '#e8bd63', 'right');
+      }
+
+      // page through the pack
+      rect(RX, LEAVE.y + 4, 20, 18, 'rgba(255,255,255,0.05)');
+      text('<', RX + 10, LEAVE.y + 8, 9, sellPage > 0 ? '#f0cd7c' : '#3b4152', 'center');
+      rect(RX + 24, LEAVE.y + 4, 20, 18, 'rgba(255,255,255,0.05)');
+      text('>', RX + 34, LEAVE.y + 8, 9, sellPage < pages - 1 ? '#f0cd7c' : '#3b4152', 'center');
+      text('PAGE ' + (sellPage + 1) + '/' + pages, RX + 50, LEAVE.y + 8, 7, '#7b8497');
     }
 
     // leave button
@@ -253,11 +345,12 @@
 
     if (feedbackT > 0) {
       ctx.globalAlpha = clamp(feedbackT, 0, 1);
-      text(feedback, RX, LEAVE.y + 8, 8, feedbackT > 1 && feedback === 'NOT ENOUGH GOLD' ? '#ff9a6a' : '#7fd2a0');
+      const bad = feedback === 'NOT ENOUGH GOLD' || feedback === 'NOTHING TO SELL';
+      text(feedback, RX + (tab === 1 ? 110 : 0), LEAVE.y + 8, 8, bad ? '#ff9a6a' : '#7fd2a0');
       ctx.globalAlpha = 1;
     }
 
-    text(TOUCH_UI ? 'TAP A ROW TO BUY  ·  TAP LEAVE' : 'UP / DOWN PICK  ·  E BUY  ·  ESC LEAVE',
+    text(TOUCH_UI ? 'TAP BUY OR SELL  ·  TAP A ROW' : tab === 0 ? 'UP / DOWN PICK  ·  E BUY  ·  LEFT / RIGHT TAB  ·  ESC LEAVE' : 'UP / DOWN PICK  ·  E SELL ONE  ·  LEFT / RIGHT TAB  ·  ESC LEAVE',
       PX + PW / 2, PY + PH - 14, 7, '#7b8497', 'center');
   }
 
@@ -297,20 +390,67 @@
     baseUpdate(dt);
   };
 
+  function tabAt(x, y) {
+    for (let i = 0; i < 2; i++) {
+      if (x >= TAB_X[i] && x <= TAB_X[i] + TAB_W && y >= TAB_Y && y <= TAB_Y + TAB_H) return i;
+    }
+    return -1;
+  }
+
   function shopInput(g) {
     const k = keeperHere(g);
     if (!k) { closeShop(g); endFrameInput(); return; }
-    const n = Math.max(1, k.stock.length);
     if (feedbackT > 0) feedbackT = Math.max(0, feedbackT - 1 / 60);
+    const list = sellables(g);
+    const nBuy = Math.max(1, k.stock.length);
+    const nSell = Math.max(1, list.length);
+    const pages = Math.max(1, Math.ceil(nSell / PER_SELL));
 
-    if (just.ArrowUp || just.KeyW) { idx = (idx + n - 1) % n; say('swing'); }
-    else if (just.ArrowDown || just.KeyS) { idx = (idx + 1) % n; say('swing'); }
-    else if (mouse.justDown) {
+    if (just.ArrowLeft || just.KeyA) {
+      if (tab !== 0) { tab = 0; say('swing'); }
+    } else if (just.ArrowRight || just.KeyD) {
+      if (tab !== 1) { tab = 1; sellIdx = Math.min(sellIdx, nSell - 1); say('swing'); }
+    } else if (just.ArrowUp || just.KeyW) {
+      if (tab === 0) idx = (idx + nBuy - 1) % nBuy;
+      else {
+        sellIdx = (sellIdx + nSell - 1) % nSell;
+        sellPage = Math.floor(sellIdx / PER_SELL);
+      }
+      say('swing');
+    } else if (just.ArrowDown || just.KeyS) {
+      if (tab === 0) idx = (idx + 1) % nBuy;
+      else {
+        sellIdx = (sellIdx + 1) % nSell;
+        sellPage = Math.floor(sellIdx / PER_SELL);
+      }
+      say('swing');
+    } else if (mouse.justDown) {
       if (overLeave(mouse.x, mouse.y)) { closeShop(g); endFrameInput(); return; }
+      const t = tabAt(mouse.x, mouse.y);
+      if (t >= 0) { tab = t; endFrameInput(); return; }
+      if (tab === 1) {
+        if (mouse.x > RX && mouse.x < RX + 20 && mouse.y > LEAVE.y + 4 && mouse.y < LEAVE.y + 22) {
+          sellPage = Math.max(0, sellPage - 1);
+          endFrameInput();
+          return;
+        }
+        if (mouse.x > RX + 24 && mouse.x < RX + 44 && mouse.y > LEAVE.y + 4 && mouse.y < LEAVE.y + 22) {
+          sellPage = Math.min(pages - 1, sellPage + 1);
+          endFrameInput();
+          return;
+        }
+      }
       const i = rowAt(mouse.x, mouse.y);
-      if (i >= 0 && k.stock[i]) { idx = i; buy(g, i); endFrameInput(); return; }
+      if (i >= 0) {
+        if (tab === 0 && k.stock[i]) { idx = i; buy(g, i); endFrameInput(); return; }
+        if (tab === 1) {
+          const at = sellPage * PER_SELL + i;
+          if (list[at]) { sellIdx = at; sell(g); endFrameInput(); return; }
+        }
+      }
     } else if (K.interact() || just.Enter) {
-      buy(g, idx);
+      if (tab === 0) buy(g, idx);
+      else sell(g);
     } else if (just.Escape || just.Backspace) {
       closeShop(g);
       endFrameInput();
@@ -353,6 +493,12 @@
     get keeper() { return keeper; },
     get stock() { return keeper ? keeper.stock : []; },
     get index() { return idx; },
+    get tab() { return tab; },
+    set tab(v) { tab = v ? 1 : 0; },
+    get sellIndex() { return sellIdx; },
+    sellables: g => sellables(g || GAME),
+    sellPrice: it => sellPrice(it),
+    sell: () => sell(GAME),
     spawn: g => spawnKeeper(g || GAME),
     open: () => openShop(GAME),
     close: () => closeShop(GAME),
