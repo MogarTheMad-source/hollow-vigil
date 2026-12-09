@@ -1,73 +1,117 @@
-/* Hollow Vigil: service worker.
-   Caches the shell so the game opens offline. Bump VERSION to push a new
-   build to players who already installed it. */
+/* Hollow Vigil service worker: makes the game installable and playable offline. */
 const VERSION = 'hv-v52';
+const CACHE = 'hollow-vigil-' + VERSION;
+
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './js/core.js',
-  './js/input.js',
-  './js/keymap.js',
-  './js/audio.js',
-  './js/art.js',
-  './js/weaponskin.js',
   './js/items.js',
+  './js/world.js',
   './js/entities.js',
-  './js/hazards.js',
-  './js/spells.js',
-  './js/summon.js',
-  './js/firearms.js',
-  './js/hell.js',
-  './js/pirates.js',
+  './js/pit.js',
+  './js/main.js',
+  './js/terrain.js',
+  './js/packs.js',
+  './js/art.js',
+  './js/art2.js',
+  './js/weaponskin.js',
+  './js/art3.js',
+  './js/itemart.js',
+  './js/shop.js',
+  './js/bosshud.js',
+  './js/touch.js',
+  './js/keymap.js',
+  './js/menu.js',
+  './js/runs.js',
+  './js/theme.js',
+  './js/pc.js',
+  './js/gamepad.js',
   './js/rift.js',
   './js/past.js',
-  './js/hunter.js',
+  './js/firearms.js',
+  './js/terminator.js',
+  './js/backdrops.js',
+  './js/spells.js',
   './js/valhalla.js',
-  './js/bride.js',
-  './js/dragon.js',
-  './js/leprechaun.js',
-  './js/hazardzone.js',
-  './js/gamepad.js',
-  './js/bosshud.js',
-  './js/journal.js',
+  './js/quips.js',
+  './js/helmets.js',
   './js/save.js',
-  './js/main.js'
+  './js/pirates.js',
+  './js/hell.js',
+  './js/chest.js',
+  './js/west.js',
+  './js/ufo.js',
+  './js/sea.js',
+  './js/padmap.js',
+  './js/gameboy.js',
+  './js/secret.js',
+  './js/journal.js',
+  './js/leprechaun.js',
+  './js/bride.js',
+  './js/pausemenu.js',
+  './js/tuning.js',
+  './js/coop.js',
+  './js/hazards.js',
+  './js/summon.js',
+  './icons/icon-192.png',
+  './icons/icon-512.png'
 ];
 
-self.addEventListener('install', e => {
-  self.skipWaiting();
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(ASSETS)).catch(() => {}));
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE)
+      // reload: take the fresh build, not a stale copy from the browser cache
+      .then((cache) => cache.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
+  );
 });
 
-self.addEventListener('activate', e => {
-  e.waitUntil((async () => {
-    const keys = await caches.keys();
-    await Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)));
-    await self.clients.claim();
-  })());
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(
+        keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))
+      ))
+      .then(() => clients.claim())
+  );
 });
 
-self.addEventListener('fetch', e => {
-  const req = e.request;
-  if (req.method !== 'GET') return;
-  const url = new URL(req.url);
-  if (url.origin !== location.origin) return;
-  e.respondWith((async () => {
-    const cache = await caches.open(VERSION);
-    const hit = await cache.match(req, { ignoreSearch: true });
-    if (hit) {
-      fetch(req).then(r => { if (r && r.ok) cache.put(req, r.clone()); }).catch(() => {});
-      return hit;
-    }
-    try {
-      const r = await fetch(req);
-      if (r && r.ok) cache.put(req, r.clone());
-      return r;
-    } catch (err) {
-      const shell = await cache.match('./index.html');
-      if (shell) return shell;
-      throw err;
-    }
-  })());
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Pages: prefer the network so a new build shows up, fall back to cache offline.
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          const copy = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
+          return response;
+        })
+        .catch(() => caches.match(request).then((hit) => hit || caches.match('./index.html')))
+    );
+    return;
+  }
+
+  // Game files: instant from cache, refreshed quietly in the background.
+  event.respondWith(
+    caches.match(request).then((hit) => {
+      const network = fetch(request, { cache: 'no-cache' })
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
+          }
+          return response;
+        })
+        .catch(() => hit);
+      return hit || network;
+    })
+  );
 });
