@@ -142,9 +142,9 @@
     e.kind2 = kind;
     e.w = 16; e.h = 26;
     e.y = lv.groundY - e.h;
-    e.hp = Math.round(40 + g.levelIndex * 4);
+    e.hp = Math.round(36 + g.levelIndex * 4);
     e.maxHp = e.hp;
-    e.dmg = 6 + g.levelIndex * 0.7;
+    e.dmg = 5.5 + g.levelIndex * 0.6;
     e.speed = 96 + g.levelIndex * 1.5;
     e.gold = 12 + g.levelIndex * 2;
     e.color = '#3f7a3a';
@@ -159,7 +159,7 @@
   }
 
   function pixies(lv, g) {
-    const spots = [330, 430, 560, 700, 840, 980];
+    const spots = [360, 470, 600, 740, 880];
     const list = [];
     for (let i = 0; i < spots.length; i++) list.push(makePixie(lv, g, spots[i], i % 3 === 2 ? 'caster' : 'melee'));
     return list;
@@ -202,7 +202,7 @@
     pal = null;
     quip = null;
     potFlash = 1.2;
-    banner("THAT'S ME GOLD!", 'SIX SMALL GREEN MEN TAKE OFFENCE', '#ffd34d');
+    banner("THAT'S ME GOLD!", 'FIVE SMALL GREEN MEN TAKE OFFENCE', '#ffd34d');
     say('boss');
     note('clover-rainbow');
     note('clover-ambush');
@@ -307,7 +307,7 @@
   function cloverDef(g, lv) {
     return {
       name: 'King Clover', ai: 'clover', color: '#6fbf5a',
-      hp: Math.round(380 + g.levelIndex * 40),
+      hp: Math.round(340 + g.levelIndex * 38),
       dmg: 13 + g.levelIndex,
       w: 56, h: 78,
       x: lv.width - 240, y: lv.groundY - 78
@@ -637,7 +637,7 @@
   loadLevel = function (i, fresh) {
     // leaving the level with the pot untouched means the chance is spent
     if (GAME && GAME.run && GAME.run.clover === 'rainbow' &&
-        typeof GAME.run.rainbowLevel === 'number' && GAME.run.rainbowLevel !== i) {
+        typeof GAME.run.rainbowLevel === 'number' && i > GAME.run.rainbowLevel) {
       GAME.run.clover = 'missed';
     }
     inEvent = false;
@@ -655,7 +655,9 @@
       g.run.clover = hit ? 'rainbow' : 'none';
       g.run.cloverRolls = (g.run.cloverRolls || 0) + 1;
       if (hit) {
-        g.run.rainbowLevel = g.levelIndex;
+        // the rainbow waits somewhere later in the run, not under your boots
+        const levels = Math.max(2, (typeof LEVEL_TOTAL === 'number' ? LEVEL_TOTAL : 13) - 1);
+        g.run.rainbowLevel = 1 + Math.floor(Math.random() * levels);
         g.run.cloverSeen = false;
       }
     }
