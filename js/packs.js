@@ -164,8 +164,10 @@
       rect(px + 16, cy, 2, 40, it ? itemColor(it) : '#33384a');
       text(slots[i][1], px + 26, cy + 4, 7, '#6f7a90');
       if (it) {
-        text(it.name.toUpperCase(), px + 26, cy + 13, 14, itemColor(it));
+        const many = itemCount(it);
+        text(it.name.toUpperCase() + (many > 1 ? '  x' + many : ''), px + 26, cy + 13, 14, itemColor(it));
         text(itemDesc(it), px + 26, cy + 29, 7, '#8b93a6');
+        itemIcon(it, px + 238, cy + 8, 24);
       } else {
         text('— EMPTY —', px + 26, cy + 15, 7, '#4a5266');
       }
@@ -238,11 +240,10 @@
       }
       if (!it) continue;
       const equipped = run.equipped[it.kind] === it;
-      const gx = ix + 3, gy = y + 6;
-      rect(gx, gy, 3, 3, itemColor(it));
-      rect(gx + 1, gy - 1, 1, 5, itemColor(it));
-      text(String(i + 1), ix + 12, y + 3, 7, '#5c6478');
-      text(it.name.toUpperCase(), ix + 24, y, 14, itemColor(it));
+      text(String(i + 1), ix + 2, y + 3, 7, '#5c6478');
+      itemIcon(it, ix + 14, y + 1, 16);
+      const many = itemCount(it);
+      text(it.name.toUpperCase() + (many > 1 ? '  x' + many : ''), ix + 36, y, 14, itemColor(it));
       if (equipped) text('EQUIPPED', 596, y + 4, 7, '#7fd2a0', 'right');
     }
 
