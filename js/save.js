@@ -218,7 +218,7 @@
   // the events ship in their own files: load them here so the page stays as it is
   try {
     if (typeof document !== 'undefined' && document.body && document.body.appendChild) {
-      for (const src of ['js/pirates.js', 'js/hell.js', 'js/chest.js', 'js/west.js', 'js/ufo.js', 'js/sea.js', 'js/padmap.js', 'js/gameboy.js', 'js/secret.js', 'js/journal.js']) {
+      for (const src of ['js/pirates.js', 'js/hell.js', 'js/chest.js', 'js/west.js', 'js/ufo.js', 'js/sea.js', 'js/padmap.js', 'js/gameboy.js', 'js/secret.js', 'js/journal.js', 'js/bride.js']) {
         if (document.querySelector && document.querySelector('script[src="' + src + '"]')) continue;
         const tag = document.createElement('script');
         tag.src = src;
