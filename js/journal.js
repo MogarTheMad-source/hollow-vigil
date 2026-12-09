@@ -381,6 +381,8 @@
     scroll = 0;
     GAME.mode = 'journal';
     try { document.body.dataset.mode = 'journal'; } catch (e) { /* ignore */ }
+    // the install button sits over the page corner: move it out of the way
+    try { const b = document.getElementById('install'); if (b) b.style.visibility = 'hidden'; } catch (e) { /* ignore */ }
     try { sfx('cast'); } catch (e) { /* no audio */ }
   }
 
@@ -389,6 +391,7 @@
     open = false;
     GAME.mode = returnMode;
     try { document.body.dataset.mode = returnMode; } catch (e) { /* ignore */ }
+    try { const b = document.getElementById('install'); if (b) b.style.visibility = 'visible'; } catch (e) { /* ignore */ }
     try { sfx('miss'); } catch (e) { /* no audio */ }
   }
 
