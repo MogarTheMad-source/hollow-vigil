@@ -87,7 +87,7 @@
     const p = g.player;
     back = {
       level: g.level, index: g.levelIndex, boss: g.boss, bossDefeated: g.bossDefeated,
-      enemies: g.enemies, corpses: g.corpses, x: p.safeX, y: p.safeY, cam: g.cam.x
+      enemies: g.enemies, corpses: g.corpses, x: p.x, y: p.y, cam: g.cam.x
     };
     const lv = seaLevel(g);
     g.level = lv;
