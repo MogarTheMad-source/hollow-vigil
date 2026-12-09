@@ -1,11 +1,40 @@
 /* Hollow Vigil: Xbox controller support.
    The same code runs on a computer, a phone and a tablet.
    The pad feeds the same input helpers the keyboard uses, so every
-   action keeps working when the player rebinds keys. */
+   action keeps working when the player rebinds keys.
+   Every pad button can be mapped from the pause screen (js/padmap.js). */
 (function () {
   if (typeof navigator === 'undefined' || !navigator.getGamepads) return;
 
   const DEAD = 0.35;
+  const STORE = 'hv-pad-v1';
+
+  // button indexes on a standard Xbox pad
+  // 0 A  1 B  2 X  3 Y  4 LB  5 RB  6 LT  7 RT  8 VIEW  9 MENU  10 LS  11 RS
+  const DEFAULTS = {
+    jump: 0, roll: 1, light: 2, heavy: 3, cast: 4, flask: 5, interact: 6, build: 8, pause: 9
+  };
+  const MAP = Object.assign({}, DEFAULTS);
+
+  function store() {
+    try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; }
+  }
+
+  function readMap() {
+    const s = store();
+    if (!s) return;
+    try {
+      const raw = s.getItem(STORE);
+      if (!raw) return;
+      const o = JSON.parse(raw);
+      for (const k in DEFAULTS) {
+        const v = o[k];
+        if (typeof v === 'number' && v >= 0 && v <= 15) MAP[k] = v;
+      }
+    } catch (e) { /* keep defaults */ }
+  }
+  readMap();
+
   const prev = {};
   const was = { up: false, down: false, left: false, right: false };
   const tap = { up: false, down: false, left: false, right: false };
@@ -17,6 +46,7 @@
   let connected = false;
   let polled = false;         // did this frame already read the pad?
   let buildSel = -1;          // armaments row picked with the pad; -1 = not used
+  let lastGp = null;          // the pad read this frame, for the mapping screen
 
   function clear() {
     for (const k in pad) pad[k] = false;
@@ -49,8 +79,16 @@
     document.head.appendChild(style);
   }
 
+  function held(i) {
+    const gp = lastGp;
+    if (!gp || !gp.buttons) return false;
+    const b = gp.buttons[i];
+    return !!(b && (b.pressed || b.value > 0.5));
+  }
+
   function poll() {
     const gp = firstPad();
+    lastGp = gp;
     if (!!gp !== connected) {
       connected = !!gp;
       markPad(connected);
@@ -82,29 +120,29 @@
     was.up = pad.up;
     was.down = pad.down;
 
-    pad.jumpHeld = btn(0);
-    pad.jump = edge(0);
-    pad.roll = edge(1);
-    pad.light = edge(2) || edge(7);
-    pad.heavy = edge(3);
-    pad.cast = edge(4);
-    pad.flask = edge(5);
-    pad.interact = edge(6);
-    pad.build = edge(8);
-    pad.pause = edge(9);
+    pad.jumpHeld = btn(MAP.jump);
+    pad.jump = edge(MAP.jump);
+    pad.roll = edge(MAP.roll);
+    pad.light = edge(MAP.light);
+    pad.heavy = edge(MAP.heavy);
+    pad.cast = edge(MAP.cast);
+    pad.flask = edge(MAP.flask);
+    pad.interact = edge(MAP.interact);
+    pad.build = edge(MAP.build);
+    pad.pause = edge(MAP.pause);
 
     for (let i = 0; i < 16; i++) prev[i] = btn(i);
 
     // menus read these key edges directly
     const g = (typeof GAME === 'object' && GAME) ? GAME : null;
     const mode = g ? g.mode : '';
-    if (mode !== 'play' && mode !== 'build') {
+    if (mode !== 'play' && mode !== 'build' && mode !== 'padmap') {
       if (tap.up) just.ArrowUp = true;
       if (tap.down) just.ArrowDown = true;
       if (tap.left) just.ArrowLeft = true;
       if (tap.right) just.ArrowRight = true;
     }
-    if (pad.jump) just.Enter = true;
+    if (pad.jump && mode !== 'padmap') just.Enter = true;
     if (pad.pause) just.Escape = true;
     if (pad.roll && (mode === 'keys' || mode === 'build')) just.Escape = true;
   }
@@ -190,6 +228,7 @@
 
   window.addEventListener('gamepaddisconnected', () => {
     connected = false;
+    lastGp = null;
     markPad(false);
     clear();
   });
@@ -198,6 +237,10 @@
   window.__pad = {
     state: pad,
     poll: poll,
+    map: MAP,
+    defaults: DEFAULTS,
+    btn: held,
+    reload: readMap,
     get connected() { return connected; },
     get buildSel() { return buildSel; },
     set buildSel(v) { buildSel = v; }
