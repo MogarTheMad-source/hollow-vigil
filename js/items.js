@@ -8,13 +8,22 @@ const RARITY = [
   { name: 'Relic', color: '#ffc94d', mult: 2.25, weight: 3 }
 ];
 
+// melee only: a gun is never a random drop (the rift and the hunter bring those)
 const WEAPON_BASE = [
   { id: 'longsword', name: 'Longsword', dmg: 9, spd: 1.00, reach: 1.00 },
   { id: 'cleaver', name: 'Cleaver', dmg: 14, spd: 0.78, reach: 0.94 },
   { id: 'rapier', name: 'Rapier', dmg: 7, spd: 1.38, reach: 1.12 },
   { id: 'hammer', name: 'Warhammer', dmg: 19, spd: 0.62, reach: 1.06 },
   { id: 'scythe', name: 'Scythe', dmg: 12, spd: 0.92, reach: 1.30 },
-  { id: 'spear', name: 'Spear', dmg: 10, spd: 1.08, reach: 1.42 }
+  { id: 'spear', name: 'Spear', dmg: 10, spd: 1.08, reach: 1.42 },
+  { id: 'axe', name: 'Axe', dmg: 12, spd: 0.86, reach: 1.02 },
+  { id: 'greataxe', name: 'Greataxe', dmg: 21, spd: 0.58, reach: 1.12 },
+  { id: 'mace', name: 'Mace', dmg: 15, spd: 0.72, reach: 0.98 },
+  { id: 'flail', name: 'Flail', dmg: 16, spd: 0.66, reach: 1.18 },
+  { id: 'katana', name: 'Katana', dmg: 11, spd: 1.20, reach: 1.08 },
+  { id: 'daggers', name: 'Twin Daggers', dmg: 6, spd: 1.55, reach: 0.88 },
+  { id: 'halberd', name: 'Halberd', dmg: 17, spd: 0.74, reach: 1.36 },
+  { id: 'greatsword', name: 'Greatsword', dmg: 20, spd: 0.68, reach: 1.18 }
 ];
 
 const ARMOR_BASE = [
