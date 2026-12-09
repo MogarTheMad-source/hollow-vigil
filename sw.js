@@ -1,5 +1,5 @@
 /* Hollow Vigil service worker: makes the game installable and playable offline. */
-const VERSION = 'hv-v10';
+const VERSION = 'hv-v11';
 const CACHE = 'hollow-vigil-' + VERSION;
 
 const ASSETS = [
