@@ -145,7 +145,7 @@
       text((TOUCH_UI ? 'TAP CAST' : 'F') + ' TO SHOOT · ' + (gun.base === 'sawedoff' ? '10' : '6') + ' PELLETS', bx + 28, by + 18, 7, '#8c929e');
     } else {
       text(sp.name.toUpperCase(), bx + 28, by + 3, 12, col);
-      text(sp.cost + ' MP · ' + (TOUCH_UI ? 'SWAP SPELL' : '1-6 SWAP · F CAST'), bx + 28, by + 18, 7, '#7b8497');
+      text(sp.cost + ' MP · ' + (TOUCH_UI ? 'SWAP SPELL' : '1-6 / D↓ SWAP · F CAST'), bx + 28, by + 18, 7, '#7b8497');
     }
   };
 
