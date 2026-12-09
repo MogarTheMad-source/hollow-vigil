@@ -127,7 +127,9 @@
     if (pad.cast) { g.buildPage = Math.max(0, g.buildPage - 1); return; }
     if (pad.flask) { g.buildPage = Math.min(pages - 1, g.buildPage + 1); return; }
     if (pad.jump && buildSel >= 0) {
-      const it = list[g.buildPage * 10 + buildSel];
+      // the open tab decides which rows the pad can pick
+      const rows = typeof hvBuildList === 'function' ? hvBuildList(g) : list.slice(0, 10);
+      const it = rows[buildSel];
       if (it && typeof equipItem === 'function') equipItem(g, it);
     }
   }
