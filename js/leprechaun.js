@@ -739,8 +739,10 @@
     rect(x + w / 2, y - h + 2, 3 * s, 5 * s, '#4a3a22');
   }
 
-  function drawBow(r) {
-    const cx = r.x, base = r.y + 4;
+  // sx lets the caller pass a screen position: the level art covers the
+  // background layer, so the bow is painted over the world
+  function drawBow(r, sx) {
+    const cx = (typeof sx === 'number' ? sx : r.x), base = r.y + 4;
     const cols = ['#ff5c4d', '#ff9a3d', '#ffd34d', '#6fbf5a', '#5aa8ff', '#b07cff'];
     ctx.save();
     ctx.globalAlpha = 0.45 + 0.1 * Math.sin(r.t * 2);
@@ -923,15 +925,7 @@
   const baseDrawBackground = drawBackground;
   drawBackground = function (g) {
     baseDrawBackground(g);
-    if (!inEvent) {
-      // the rainbow behind the world, where the camera can reach it
-      const rw = g && g.level ? g.level.rainbow : null;
-      if (rw && !rw.taken && g.mode === 'play') {
-        rw.t = (rw.t || 0) + 1 / 60;
-        drawBow(rw);
-      }
-      return;
-    }
+    if (!inEvent) return;
     // the rainbow behind the arena, for the mood
     const cx = 420, base = 300;
     const cols = ['#ff5c4d', '#ff9a3d', '#ffd34d', '#6fbf5a', '#5aa8ff', '#b07cff'];
@@ -956,11 +950,14 @@
     // the rainbow in a normal level
     const r = g.level.rainbow;
     if (r && !r.taken && !inEvent && g.mode === 'play') {
+      r.t = (r.t || 0) + 1 / 60;
+      const sx = r.x - g.cam.x;
+      if (sx > -170 && sx < W + 170) drawBow(r, sx);
       withCam(g, () => drawPot(r.x, r.y + 4, 1));
       const p = g.player;
       const d = p ? Math.abs((p.x + p.w / 2) - r.x) : 999;
       if (d < 110) {
-        text(TOUCH_UI ? 'TAKE THE GOLD' : 'E  TAKE THE GOLD', r.x - g.cam.x, r.y - 66, 7, '#ffe9a8', 'center');
+        text(TOUCH_UI ? 'TAKE THE GOLD' : 'E  TAKE THE GOLD', sx, r.y - 66, 7, '#ffe9a8', 'center');
       }
     }
 
