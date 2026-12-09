@@ -103,6 +103,26 @@
     }
   }
 
+  // ---- title screen: live keys on the controls tablet
+  function drawTitleKeys() {
+    const px = 54, py = 170, rowH = 20, pw = 286;
+    rect(50, 160, 140, 146, 'rgba(5,7,12,1)');
+    const keys = [
+      keyName(BINDS.left) + ' / ' + keyName(BINDS.right),
+      keyName(BINDS.jump),
+      keyName(BINDS.roll),
+      keyName(BINDS.light) + ' / ' + keyName(BINDS.heavy),
+      keyName(BINDS.cast),
+      keyName(BINDS.flask) + ' / ' + keyName(BINDS.interact),
+      keyName(BINDS.build) + ' / ' + keyName(BINDS.pause)
+    ];
+    for (let i = 0; i < 7; i++) {
+      const ry = py + i * rowH;
+      text(keys[i], px + 2, ry, 14, '#e8bd63');
+      if (i < 6) rect(px + 2, ry + 17, pw - 4, 1, 'rgba(255,255,255,0.05)');
+    }
+  }
+
   // ---- controls screen
   let sel = 0, waiting = false;
   const PX = 52, PY = 34, PW = 536, PH = 268, TOP = PY + 72, ROWH = 24;
@@ -232,6 +252,7 @@
   render = function () {
     baseRender();
     const g = GAME;
+    if (!TOUCH_UI && g.mode === 'title') drawTitleKeys();
     if (!TOUCH_UI && g.mode === 'paused' && g.level) drawPauseKeys(g);
     if (g.mode === 'keys' && g.level) drawKeys(g);
     // bottom hint: show the keys the player picked, not the old defaults
