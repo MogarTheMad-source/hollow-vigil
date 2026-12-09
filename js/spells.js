@@ -45,9 +45,8 @@
         .slice(0, 3);
       if (g.boss && !g.boss.dead && Math.abs((g.boss.x + g.boss.w / 2) - cx) < range) targets.push(g.boss);
       if (!targets.length) floatText(g, cx, p.y - 10, 'NO TARGET', sp.color, 7);
-      const dmg = Math.round(sp.dmg + sp.dmg * 0);
+      const dmg = Math.round(sp.dmg + st.dmg * 0.7);
       let fx = cx, fy = cy;
-      const hit = Math.round(sp.dmg + st.dmg * 0.7);
       for (const t of targets) {
         const tx = t.x + t.w / 2, ty = t.y + t.h / 2;
         for (let k = 0; k < 7; k++) {
@@ -58,11 +57,10 @@
             life: 0.3, max: 0.3, color: sp.color, size: 2, grav: 0
           });
         }
-        if (t === g.boss) damageBoss(g, t, hit, cx, false);
-        else damageEnemy(g, t, hit, cx, false);
+        if (t === g.boss) damageBoss(g, t, dmg, cx, false);
+        else damageEnemy(g, t, dmg, cx, false);
         fx = tx; fy = ty;
       }
-      void dmg;
       g.shake = Math.max(g.shake, 4);
     } else {
       // siphon: drain all that is close, and drink it
@@ -117,7 +115,7 @@
     baseUpdatePlayer(g, dt);
   };
 
-  // ---- 4. the chip in the HUD: the gun when a firearm is in hand
+  // ---- 4. the chip in the HUD: a spell, or the gun in the weapon slot
   const baseDrawHUD = drawHUD;
   drawHUD = function (g) {
     baseDrawHUD(g);
