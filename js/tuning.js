@@ -1,6 +1,7 @@
 /* Hollow Vigil: combat tuning.
    1. Bosses are a little tougher: more health, slightly more damage.
-   2. The hoard dragon has a tall hurtbox, so ground swings connect.
+   2. The hoard dragon's hurtbox matches its body, and it hovers low enough
+      for ground swings to reach it.
    3. Focus points (FP) no longer fill up on their own. A kill gives them back.
    Everything is a wrapper around the shipped functions, so no other system
    is rewritten. */
@@ -11,7 +12,9 @@
   const BOSS_HP = 1.25;
   const BOSS_DMG = 1.1;
   const FP_PER_KILL = 6;
-  const DRAGON_H = 110;
+  const DRAGON_H = 46;   // horns to claws: the visible body
+  const DRAGON_LOW = 244;
+  const DRAGON_HIGH = 250;
 
   // ---------------------------------------------------------------- bosses
   const baseCreateBoss = createBoss;
@@ -47,9 +50,9 @@
     baseUpdate(dt);
     const b = GAME && GAME.boss;
     if (b && b.dragon && !b.dead) {
-      // keep the wyrm low and give it a tall box, so a swing reaches the body
+      // the box is the body, so keep the body in sword range at ground level
       b.h = DRAGON_H;
-      b.y = clamp(b.y, 178, 240);
+      b.y = clamp(b.y, DRAGON_LOW, DRAGON_HIGH);
     }
   };
 
