@@ -7,9 +7,16 @@ canvas.width = W;
 canvas.height = H;
 ctx.imageSmoothingEnabled = false;
 
-const TOUCH_UI =
-  (typeof navigator !== 'undefined' && (navigator.maxTouchPoints || 0) > 0) ||
-  (typeof window !== 'undefined' && 'ontouchstart' in window);
+// A touchscreen laptop still has a mouse and a keyboard: treat it as a computer.
+const TOUCH_UI = (function () {
+  const touch = (typeof navigator !== 'undefined' && (navigator.maxTouchPoints || 0) > 0) ||
+    (typeof window !== 'undefined' && 'ontouchstart' in window);
+  if (!touch) return false;
+  if (typeof window === 'undefined' || !window.matchMedia) return true;
+  const coarse = window.matchMedia('(pointer: coarse)').matches;
+  const fine = window.matchMedia('(any-pointer: fine)').matches;
+  return coarse && !fine;
+})();
 
 // ---------------- math ----------------
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
