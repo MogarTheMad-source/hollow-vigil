@@ -214,10 +214,11 @@
   const baseBossDie = bossDie;
   bossDie = function (g, b) {
     baseBossDie(g, b);
-    // Valhalla has its own gods: they do not count as main bosses
+    // Valhalla and the pirate ship have their own bosses: not main bosses
     if (!b || !b.dead) return;
+    if (b.blackbeard) return;
     if (window.__valhalla && window.__valhalla.stage) return;
-    if (g && g.level && g.level.def && g.level.def.name === 'Valhalla') return;
+    if (g && g.level && g.level.def && (g.level.def.name === 'Valhalla' || g.level.def.name === 'The Black Tide')) return;
     recordBoss(g ? g.levelIndex : -1);
   };
 
