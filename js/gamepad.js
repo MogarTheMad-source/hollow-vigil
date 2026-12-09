@@ -22,8 +22,20 @@
   };
   const MAP = Object.assign({}, DEFAULTS);
 
+  // the map the first controller build saved. A player who never changed it
+  // gets the new Xbox layout; a custom map is kept.
+  const OLD_DEFAULTS = {
+    jump: 0, roll: 1, light: 2, heavy: 3, cast: 4, flask: 5, interact: 6, build: 8, pause: 9
+  };
+
   function store() {
     try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; }
+  }
+
+  function writeMap() {
+    const s = store();
+    if (!s) return;
+    try { s.setItem(STORE, JSON.stringify(MAP)); } catch (e) { /* private mode */ }
   }
 
   function readMap() {
@@ -33,6 +45,13 @@
       const raw = s.getItem(STORE);
       if (!raw) return;
       const o = JSON.parse(raw);
+      let old = true;
+      for (const k in OLD_DEFAULTS) if (o[k] !== OLD_DEFAULTS[k]) old = false;
+      if (old) {
+        for (const k in DEFAULTS) MAP[k] = DEFAULTS[k];
+        writeMap();
+        return;
+      }
       for (const k in DEFAULTS) {
         const v = o[k];
         if (typeof v === 'number' && v >= 0 && v <= 15) MAP[k] = v;
@@ -329,6 +348,7 @@
     poll: poll,
     map: MAP,
     defaults: DEFAULTS,
+    oldDefaults: OLD_DEFAULTS,
     btn: held,
     reload: readMap,
     get connected() { return connected; },
