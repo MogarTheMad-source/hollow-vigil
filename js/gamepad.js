@@ -2,17 +2,23 @@
    The same code runs on a computer, a phone and a tablet.
    The pad feeds the same input helpers the keyboard uses, so every
    action keeps working when the player rebinds keys.
-   Every pad button can be mapped from the pause screen (js/padmap.js). */
+   Every pad button can be mapped from the pause screen (js/padmap.js).
+
+   Default Xbox map:
+     A jump · X attack · B roll · Y cast · LT item · RT heavy attack
+     LB interact · VIEW armaments · MENU pause
+     Left stick / D-pad move · D-pad, LB, RB, A and B drive the menus. */
 (function () {
   if (typeof navigator === 'undefined' || !navigator.getGamepads) return;
 
-  const DEAD = 0.35;
+  const DEAD = 0.28;          // stick drift never moves the knight
   const STORE = 'hv-pad-v1';
 
   // button indexes on a standard Xbox pad
   // 0 A  1 B  2 X  3 Y  4 LB  5 RB  6 LT  7 RT  8 VIEW  9 MENU  10 LS  11 RS
   const DEFAULTS = {
-    jump: 0, roll: 1, light: 2, heavy: 3, cast: 4, flask: 5, interact: 6, build: 8, pause: 9
+    jump: 0, roll: 1, light: 2, heavy: 7, cast: 3,
+    flask: 6, interact: 4, build: 8, pause: 9
   };
   const MAP = Object.assign({}, DEFAULTS);
 
@@ -40,16 +46,22 @@
   const tap = { up: false, down: false, left: false, right: false };
   const pad = {
     left: false, right: false, up: false, down: false,
+    dpadLeft: false, dpadRight: false,
     jumpHeld: false, jump: false, light: false, heavy: false, roll: false,
-    cast: false, flask: false, interact: false, build: false, pause: false
+    cast: false, flask: false, interact: false, build: false, pause: false,
+    prevTab: false, nextTab: false, axisX: 0
   };
   let connected = false;
   let polled = false;         // did this frame already read the pad?
   let buildSel = -1;          // armaments row picked with the pad; -1 = not used
+  let pauseSel = 0;           // pause screen: 0 = resume, 1 = main menu
   let lastGp = null;          // the pad read this frame, for the mapping screen
 
   function clear() {
-    for (const k in pad) pad[k] = false;
+    for (const k in pad) {
+      if (k === 'axisX') pad[k] = 0;
+      else pad[k] = false;
+    }
   }
 
   function firstPad() {
@@ -86,6 +98,14 @@
     return !!(b && (b.pressed || b.value > 0.5));
   }
 
+  // the keyboard wins when a key is held, then the D-pad, then the stick
+  function keyboardX() {
+    const b = (window.__keys && window.__keys.binds) ? window.__keys.binds : null;
+    const l = (b && keys[b.left]) || keys.ArrowLeft || keys.KeyA;
+    const r = (b && keys[b.right]) || keys.ArrowRight || keys.KeyD;
+    return (r ? 1 : 0) - (l ? 1 : 0);
+  }
+
   function poll() {
     const gp = firstPad();
     lastGp = gp;
@@ -105,20 +125,28 @@
     const ax = gp.axes[0] || 0;
     const ay = gp.axes[1] || 0;
 
-    pad.left = btn(14) || ax < -DEAD;
-    pad.right = btn(15) || ax > DEAD;
-    pad.up = btn(12) || ay < -DEAD;
-    pad.down = btn(13) || ay > DEAD;
+    // smooth stick: nothing inside the deadzone, a gentle ramp after it
+    const mag = Math.abs(ax);
+    pad.axisX = mag <= DEAD ? 0 : (ax < 0 ? -1 : 1) * Math.min(1, (mag - DEAD) / (1 - DEAD));
 
-    // menus move one row per press, not one row per frame
-    tap.left = pad.left && !was.left;
-    tap.right = pad.right && !was.right;
-    tap.up = pad.up && !was.up;
-    tap.down = pad.down && !was.down;
-    was.left = pad.left;
-    was.right = pad.right;
-    was.up = pad.up;
-    was.down = pad.down;
+    const dUp = btn(12), dDown = btn(13), dLeft = btn(14), dRight = btn(15);
+    pad.dpadLeft = dLeft;
+    pad.dpadRight = dRight;
+    pad.left = dLeft || ax < -DEAD;
+    pad.right = dRight || ax > DEAD;
+    pad.up = dUp || ay < -DEAD;
+    pad.down = dDown || ay > DEAD;
+
+    // menus move one row per press, not one row per frame. The stick is left
+    // out of this on purpose, so drift cannot walk through a menu.
+    tap.left = dLeft && !was.left;
+    tap.right = dRight && !was.right;
+    tap.up = dUp && !was.up;
+    tap.down = dDown && !was.down;
+    was.left = dLeft;
+    was.right = dRight;
+    was.up = dUp;
+    was.down = dDown;
 
     pad.jumpHeld = btn(MAP.jump);
     pad.jump = edge(MAP.jump);
@@ -130,21 +158,38 @@
     pad.interact = edge(MAP.interact);
     pad.build = edge(MAP.build);
     pad.pause = edge(MAP.pause);
+    pad.prevTab = edge(4);
+    pad.nextTab = edge(5);
 
     for (let i = 0; i < 16; i++) prev[i] = btn(i);
 
     // menus read these key edges directly
     const g = (typeof GAME === 'object' && GAME) ? GAME : null;
     const mode = g ? g.mode : '';
-    if (mode !== 'play' && mode !== 'build' && mode !== 'padmap') {
-      if (tap.up) just.ArrowUp = true;
-      if (tap.down) just.ArrowDown = true;
+    const playing = mode === 'play';
+    const padmap = mode === 'padmap';
+    if (!playing && !padmap) {
+      // the armaments screen picks rows in buildPad, so it gets no up/down here
+      if (mode !== 'build') {
+        if (tap.up) just.ArrowUp = true;
+        if (tap.down) just.ArrowDown = true;
+      }
       if (tap.left) just.ArrowLeft = true;
       if (tap.right) just.ArrowRight = true;
+      if (pad.prevTab) just.ArrowLeft = true;
+      if (pad.nextTab) just.ArrowRight = true;
     }
-    if (pad.jump && mode !== 'padmap') just.Enter = true;
-    if (pad.pause) just.Escape = true;
-    if (pad.roll && (mode === 'keys' || mode === 'build')) just.Escape = true;
+    if (!playing && !padmap && mode !== 'paused') {
+      // A picks, B backs out of the open menu
+      if (pad.jump) just.Enter = true;
+      if (pad.roll) just.Escape = true;
+    }
+    if (mode === 'paused' && g && g.level) {
+      if (tap.up || tap.down) pauseSel = pauseSel === 1 ? 0 : 1;
+    }
+    if (mode === 'padmap') {
+      if (pad.pause) just.Escape = true;
+    }
   }
 
   // ---- armaments screen: pick a row and equip it without a mouse
@@ -155,15 +200,14 @@
     }
     if (!connected) return;
     const list = g.run.inventory;
-    const pages = Math.max(1, Math.ceil(list.length / 10));
-    if (g.buildPage >= pages) g.buildPage = pages - 1;
+    if (g.buildPage >= Math.max(1, Math.ceil(list.length / 10))) {
+      g.buildPage = Math.max(0, Math.ceil(list.length / 10) - 1);
+    }
     if (tap.up || tap.down) {
       buildSel = buildSel < 0 ? 0 : (buildSel + (tap.down ? 1 : 9)) % 10;
       try { sfx('swing'); } catch (e) { /* no audio */ }
       return;
     }
-    if (pad.cast) { g.buildPage = Math.max(0, g.buildPage - 1); return; }
-    if (pad.flask) { g.buildPage = Math.min(pages - 1, g.buildPage + 1); return; }
     if (pad.jump && buildSel >= 0) {
       // the open tab decides which rows the pad can pick
       const rows = typeof hvBuildList === 'function' ? hvBuildList(g) : list.slice(0, 10);
@@ -177,8 +221,10 @@
     const base = K[name];
     K[name] = () => base() || fn();
   }
-  wrap('left', () => pad.left);
-  wrap('right', () => pad.right);
+  // the keyboard wins: an opposite stick must not cancel a held key
+  const baseLeft = K.left, baseRight = K.right;
+  K.left = () => baseLeft() || (keyboardX() === 0 && pad.left);
+  K.right = () => baseRight() || (keyboardX() === 0 && pad.right);
   wrap('jumpHeld', () => pad.jumpHeld);
   wrap('jump', () => pad.jump);
   wrap('light', () => pad.light);
@@ -190,12 +236,53 @@
   wrap('build', () => pad.build);
   wrap('pause', () => pad.pause);
 
+  // one movement value: keyboard, then D-pad, then the analog stick
+  K.moveX = () => {
+    const k = keyboardX();
+    if (k !== 0) return k;
+    if (pad.dpadLeft) return -1;
+    if (pad.dpadRight) return 1;
+    return pad.axisX;
+  };
+
+  // The shipped player code has one walking speed. Keep its acceleration and
+  // cap the speed to how far the stick is pushed, so half a stick is half speed.
+  const baseUpdatePlayer = updatePlayer;
+  updatePlayer = function (g, dt) {
+    const p = g && g.player;
+    baseUpdatePlayer(g, dt);
+    if (!p || !connected || p.dead) return;
+    if (keyboardX() !== 0) return;              // a key always wins
+    if (p.state !== 'move' && p.state !== 'idle') return;
+    const a = pad.axisX;
+    if (a === 0) return;
+    const top = Math.abs(a) * 124 * (g.stats.moveSpd || 1);
+    p.vx = (a > 0 ? 1 : -1) * Math.min(Math.abs(p.vx), top);
+  };
+
+  let resumeNow = false;
+  let leaveNow = false;
+
   const baseUpdate = update;
   update = function (dt) {
     poll();
     polled = true;
-    buildPad(GAME);
+    const g = GAME;
+    if (g && g.mode === 'paused' && g.level) {
+      if (pad.jump) { if (pauseSel === 1) leaveNow = true; else resumeNow = true; }
+      if (pad.roll) resumeNow = true;
+    }
+    buildPad(g);
     baseUpdate(dt);
+    if (leaveNow) {
+      leaveNow = false;
+      if (window.__pausemenu) window.__pausemenu.leave();
+      else if (GAME) GAME.mode = 'title';
+    } else if (resumeNow) {
+      resumeNow = false;
+      if (GAME && GAME.mode === 'paused') GAME.mode = 'play';
+      pauseSel = 0;
+    }
   };
 
   const baseRender = render;
@@ -210,11 +297,14 @@
       const y = 78 + buildSel * 20;
       rect(312, y - 4, 288, 19, 'rgba(232,189,99,0.16)');
       rect(312, y - 4, 2, 19, '#e8bd63');
-      text('A EQUIP · LB / RB PAGE', 596, 306, 7, '#e8bd63', 'right');
+      text('A EQUIP · LB / RB TAB', 596, 306, 7, '#e8bd63', 'right');
     }
     if (g.mode === 'paused' && g.level) {
-      text('CONTROLLER CONNECTED', W / 2, 300, 7, '#7bd88f', 'center');
-      text(TOUCH_UI ? 'START RESUME · A CONFIRM' : 'START / A TO RESUME', W / 2, 311, 7, '#7bd88f', 'center');
+      const box = window.__pausemenu ? window.__pausemenu.box : null;
+      const hi = pauseSel === 1 && box ? box : { x: W / 2 - 98, y: 287, w: 196, h: 18 };
+      rect(hi.x, hi.y, hi.w, hi.h, 'rgba(232,189,99,0.14)');
+      rect(hi.x, hi.y, hi.w, 1, 'rgba(232,189,99,0.5)');
+      text('PAD  UP / DOWN PICK  ·  A CHOOSE  ·  B RESUME', W / 2, 302, 7, '#7bd88f', 'center');
     }
   };
 
@@ -243,6 +333,8 @@
     reload: readMap,
     get connected() { return connected; },
     get buildSel() { return buildSel; },
-    set buildSel(v) { buildSel = v; }
+    set buildSel(v) { buildSel = v; },
+    get pauseSel() { return pauseSel; },
+    set pauseSel(v) { pauseSel = v; }
   };
 })();
