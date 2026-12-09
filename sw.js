@@ -1,6 +1,4 @@
-'use strict';
-
-// Cache-first service worker: the game opens with no network once cached.
+/* Hollow Vigil service worker: makes the game installable and playable offline. */
 const VERSION = 'hv-v33';
 const CACHE = 'hollow-vigil-' + VERSION;
 
@@ -8,26 +6,36 @@ const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './css/game.css',
-  './js/audio.js',
-  './js/input.js',
-  './js/util.js',
-  './js/world.js',
-  './js/terrain.js',
-  './js/entities.js',
-  './js/bosses.js',
+  './js/core.js',
   './js/items.js',
-  './js/art.js',
-  './js/ui.js',
+  './js/world.js',
+  './js/entities.js',
+  './js/pit.js',
   './js/main.js',
+  './js/terrain.js',
+  './js/packs.js',
+  './js/art.js',
+  './js/art2.js',
+  './js/weaponskin.js',
+  './js/art3.js',
+  './js/shop.js',
+  './js/bosshud.js',
+  './js/touch.js',
+  './js/keymap.js',
+  './js/menu.js',
+  './js/runs.js',
+  './js/theme.js',
+  './js/pc.js',
+  './js/gamepad.js',
   './js/rift.js',
   './js/past.js',
+  './js/firearms.js',
   './js/terminator.js',
+  './js/backdrops.js',
+  './js/spells.js',
   './js/valhalla.js',
-  './js/helmets.js',
-  './js/shop.js',
   './js/quips.js',
-  './js/pit.js',
+  './js/helmets.js',
   './js/save.js',
   './js/pirates.js',
   './js/hell.js',
@@ -36,42 +44,63 @@ const ASSETS = [
   './js/ufo.js',
   './js/sea.js',
   './js/coop.js',
-  './js/weaponskin.js',
-  './icon.svg'
+  './icons/icon-192.png',
+  './icons/icon-512.png'
 ];
 
-self.addEventListener('install', (ev) => {
-  ev.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE)
+      // reload: take the fresh build, not a stale copy from the browser cache
+      .then((cache) => cache.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
   );
 });
 
-self.addEventListener('activate', (ev) => {
-  ev.waitUntil(
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(
+        keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))
+      ))
       .then(() => self.clients.claim())
   );
 });
 
-self.addEventListener('fetch', (ev) => {
-  const req = ev.request;
-  if (req.method !== 'GET') return;
-  const url = new URL(req.url);
-  if (url.origin !== location.origin) return;
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
 
-  ev.respondWith(
-    caches.match(req, { ignoreSearch: true }).then((hit) => {
-      if (hit) return hit;
-      return fetch(req)
-        .then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE).then((c) => c.put(req, copy));
-          }
-          return res;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Pages: prefer the network so a new build shows up, fall back to cache offline.
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          const copy = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
+          return response;
         })
-        .catch(() => caches.match('./index.html'));
+        .catch(() => caches.match(request).then((hit) => hit || caches.match('./index.html')))
+    );
+    return;
+  }
+
+  // Game files: instant from cache, refreshed quietly in the background.
+  event.respondWith(
+    caches.match(request).then((hit) => {
+      const network = fetch(request, { cache: 'no-cache' })
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
+          }
+          return response;
+        })
+        .catch(() => hit);
+      return hit || network;
     })
   );
 });
