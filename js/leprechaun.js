@@ -310,7 +310,9 @@
       hp: Math.round(340 + g.levelIndex * 38),
       dmg: 13 + g.levelIndex,
       w: 56, h: 78,
-      x: lv.width - 240, y: lv.groundY - 78
+      // he arrives near the knight, not at the far end of the field
+      x: clamp((g.player ? g.player.x : 600) + 380, 720, lv.width - 140),
+      y: lv.groundY - 78
     };
   }
 
@@ -430,7 +432,7 @@
       const dx = (p.x + p.w / 2) - (b.x + b.w / 2);
       b.face = dx < 0 ? -1 : 1;
       b.vx = 0;
-      if (Math.abs(dx) > 190) b.vx = b.face * (fast ? 78 : 50);
+      if (Math.abs(dx) > 190) b.vx = b.face * (fast ? 96 : 62);
       if (b.t > (fast ? 0.42 : 0.7)) pickAttack(b);
     } else if (b.state === 'tell') {
       b.vx = 0;
@@ -716,6 +718,14 @@
   };
 
   // ---------------------------------------------------------------- art
+  // the game draws the world through a camera: put world art back in it
+  function withCam(g, fn) {
+    ctx.save();
+    ctx.translate(-Math.round(g.cam.x || 0), 0);
+    fn();
+    ctx.restore();
+  }
+
   function drawPot(x, y, scale) {
     const s = scale || 1;
     const w = 20 * s, h = 13 * s;
@@ -729,7 +739,7 @@
     rect(x + w / 2, y - h + 2, 3 * s, 5 * s, '#4a3a22');
   }
 
-  function drawRainbow(g, r) {
+  function drawBow(r) {
     const cx = r.x, base = r.y + 4;
     const cols = ['#ff5c4d', '#ff9a3d', '#ffd34d', '#6fbf5a', '#5aa8ff', '#b07cff'];
     ctx.save();
@@ -752,7 +762,6 @@
       rect(cx - 20 + Math.cos(a) * 22, base - 26 + Math.sin(a) * 14, 2, 2, '#ffe9a8');
     }
     ctx.globalAlpha = 1;
-    drawPot(cx, base, 1);
   }
 
   function drawPixie(e) {
@@ -914,7 +923,15 @@
   const baseDrawBackground = drawBackground;
   drawBackground = function (g) {
     baseDrawBackground(g);
-    if (!inEvent) return;
+    if (!inEvent) {
+      // the rainbow behind the world, where the camera can reach it
+      const rw = g && g.level ? g.level.rainbow : null;
+      if (rw && !rw.taken && g.mode === 'play') {
+        rw.t = (rw.t || 0) + 1 / 60;
+        drawBow(rw);
+      }
+      return;
+    }
     // the rainbow behind the arena, for the mood
     const cx = 420, base = 300;
     const cols = ['#ff5c4d', '#ff9a3d', '#ffd34d', '#6fbf5a', '#5aa8ff', '#b07cff'];
@@ -939,24 +956,25 @@
     // the rainbow in a normal level
     const r = g.level.rainbow;
     if (r && !r.taken && !inEvent && g.mode === 'play') {
-      r.t = (r.t || 0) + 1 / 60;
-      drawRainbow(g, r);
+      withCam(g, () => drawPot(r.x, r.y + 4, 1));
       const p = g.player;
       const d = p ? Math.abs((p.x + p.w / 2) - r.x) : 999;
       if (d < 110) {
-        text(TOUCH_UI ? 'TAKE THE GOLD' : 'E  TAKE THE GOLD', r.x, r.y - 66, 7, '#ffe9a8', 'center');
+        text(TOUCH_UI ? 'TAKE THE GOLD' : 'E  TAKE THE GOLD', r.x - g.cam.x, r.y - 66, 7, '#ffe9a8', 'center');
       }
     }
 
     // inside the arena: the pot, the title, the shouting
     if (inEvent && g.mode === 'play') {
       if (g.level.pot) {
-        drawPot(g.level.pot.x, g.level.pot.y, 1.4);
-        if (potFlash > 0) {
-          ctx.globalAlpha = Math.min(1, potFlash);
-          rect(g.level.pot.x - 26, g.level.pot.y - 40, 52, 44, '#ffd34d');
-          ctx.globalAlpha = 1;
-        }
+        withCam(g, () => {
+          drawPot(g.level.pot.x, g.level.pot.y, 1.4);
+          if (potFlash > 0) {
+            ctx.globalAlpha = Math.min(1, potFlash);
+            rect(g.level.pot.x - 26, g.level.pot.y - 40, 52, 44, '#ffd34d');
+            ctx.globalAlpha = 1;
+          }
+        });
       }
       if (g.boss && g.boss.clover && !g.boss.dead) {
         text('KING CLOVER  ·  LORD OF THE CROOKED GOLD', W / 2, 52, 7, '#ffd34d', 'center');
