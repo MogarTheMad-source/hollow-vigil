@@ -320,10 +320,10 @@
     }
     if (g.mode === 'paused' && g.level) {
       const box = window.__pausemenu ? window.__pausemenu.box : null;
-      const hi = pauseSel === 1 && box ? box : { x: W / 2 - 98, y: 287, w: 196, h: 18 };
+      const hi = pauseSel === 1 && box ? box : { x: 236, y: 287, w: 168, h: 18 };
       rect(hi.x, hi.y, hi.w, hi.h, 'rgba(232,189,99,0.14)');
       rect(hi.x, hi.y, hi.w, 1, 'rgba(232,189,99,0.5)');
-      text('PAD  UP / DOWN PICK  ·  A CHOOSE  ·  B RESUME', W / 2, 302, 7, '#7bd88f', 'center');
+      text('PAD  A PICK  ·  B BACK', W - 66, 306, 6, '#7bd88f', 'right');
     }
   };
 
