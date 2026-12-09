@@ -500,12 +500,12 @@
       for (let i = 0; i < tl.length; i++) text(tl[i], DX, DY + i * 14, 10, '#f0cd7c');
       const top = DY + tl.length * 14 + 8;
       const lines = wrap(e.text, DW - 6, 7);
-      for (let i = 0; i < lines.length && top + i * 11 < PY + PH - 40; i++) {
+      for (let i = 0; i < lines.length && top + i * 11 < DY + 206; i++) {
         text(lines[i], DX, top + i * 11, 7, '#c8d0e0');
       }
       const d = new Date(seen[e.id]);
       const stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-      text('WRITTEN ' + stamp, DX, PY + PH - 34, 6, '#5f6879');
+      text('WRITTEN ' + stamp, DX, DY + 214, 6, '#5f6879');
     }
 
     // footer
