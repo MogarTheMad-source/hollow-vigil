@@ -8,7 +8,7 @@
 
   const STORE = 'hv-runs-v1';
   // the main menu panel, same numbers as menu.js
-  const MX = 40, MY = 146, MW = 300;
+  const MX = 40, MY = 132, MW = 300;
 
   let runs = 0;
 
