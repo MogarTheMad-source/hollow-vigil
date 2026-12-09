@@ -1,0 +1,203 @@
+/* Hollow Vigil: pictures for items, and duplicate stacking.
+   Every item draws a small picture, in the pack and in the shop.
+   Items with the same kind, base and numbers share one row with a count. */
+(function () {
+  'use strict';
+  if (typeof rect !== 'function') return;
+
+  // items from a one-time event: they never merge and the shop will not buy them
+  const KEEPSAKE = ['laserblade', 'trident', 'revolver', 'sawedoff', 'shotgun', 'gameboy', 'monster'];
+
+  function keepsake(it) {
+    return !!(it && (it.beatrix || it.clover || KEEPSAKE.indexOf(it.base) >= 0));
+  }
+
+  // ---------------------------------------------------------------- pictures
+  // one 16 x 16 box; the caller moves and scales it
+  function drawIcon(it, col) {
+    const steel = '#c9d6e4', hi = '#eef4fb', dull = '#8f9db0';
+    const dark = '#2c303b', wood = '#6b4a2f', gold = '#d8b45f';
+
+    if (it.kind === 'weapon') {
+      switch (it.base) {
+        case 'katana':
+          rect(8, 1, 3, 8, steel); rect(8, 1, 1, 8, hi); rect(10, 2, 1, 6, dull);
+          rect(10, 0, 1, 2, hi); rect(5, 9, 6, 1, gold); rect(7, 10, 2, 5, dark); return;
+        case 'rapier':
+          rect(8, 1, 2, 9, steel); rect(8, 1, 1, 9, hi); rect(9, 1, 1, 9, dull);
+          rect(5, 10, 6, 1, gold); rect(5, 11, 2, 2, gold); rect(7, 11, 2, 3, wood); return;
+        case 'greatsword':
+          rect(7, 0, 3, 10, steel); rect(7, 0, 1, 10, hi);
+          rect(4, 10, 8, 2, gold); rect(7, 12, 2, 3, wood); rect(6, 15, 4, 1, gold); return;
+        case 'chipped':
+          rect(8, 3, 2, 6, steel); rect(8, 3, 2, 1, hi);
+          rect(5, 9, 6, 1, dull); rect(7, 10, 2, 4, wood); return;
+        case 'cleaver':
+          rect(6, 2, 5, 7, steel); rect(6, 2, 5, 1, hi); rect(9, 2, 2, 7, dull);
+          rect(5, 9, 2, 5, wood); return;
+        case 'axe':
+          rect(7, 2, 2, 12, wood);
+          rect(3, 3, 5, 4, steel); rect(2, 3, 1, 4, hi); rect(6, 4, 1, 2, dull); return;
+        case 'greataxe':
+          rect(7, 1, 2, 13, wood);
+          rect(2, 2, 6, 6, steel); rect(1, 2, 1, 6, hi); rect(5, 3, 2, 4, dull);
+          rect(10, 3, 3, 2, dull); return;
+        case 'halberd':
+          rect(7, 1, 2, 14, wood);
+          rect(4, 2, 5, 3, steel); rect(3, 3, 1, 3, steel); rect(9, 2, 2, 1, dull); return;
+        case 'spear':
+          rect(7, 3, 2, 12, wood);
+          rect(6, 1, 4, 2, steel); rect(7, 0, 2, 1, hi); rect(6, 3, 4, 1, dull); return;
+        case 'hammer':
+          rect(7, 6, 2, 9, wood);
+          rect(4, 2, 8, 3, steel); rect(3, 2, 1, 3, hi); rect(4, 5, 8, 1, dark); return;
+        case 'mace':
+          rect(7, 5, 2, 10, wood);
+          rect(4, 1, 8, 4, steel); rect(3, 2, 1, 1, dull); rect(12, 2, 1, 1, dull);
+          rect(4, 1, 2, 1, hi); return;
+        case 'flail':
+          rect(6, 10, 2, 5, wood);
+          rect(7, 8, 1, 1, dull); rect(8, 7, 1, 1, dull); rect(9, 6, 1, 1, dull);
+          rect(10, 2, 4, 4, steel); rect(11, 3, 2, 2, hi); return;
+        case 'scythe':
+          rect(9, 4, 2, 1, wood); rect(8, 5, 2, 4, wood); rect(6, 9, 2, 3, wood); rect(5, 12, 2, 4, wood);
+          rect(2, 2, 8, 2, steel); rect(1, 3, 2, 1, steel); rect(10, 1, 2, 1, hi); return;
+        case 'daggers':
+          rect(4, 2, 1, 5, steel); rect(5, 7, 3, 1, gold); rect(5, 8, 1, 4, wood);
+          rect(11, 2, 1, 5, steel); rect(9, 3, 1, 1, hi); rect(8, 7, 3, 1, gold); rect(10, 8, 1, 4, wood); return;
+        case 'sawedoff':
+          rect(1, 7, 9, 2, dark); rect(2, 7, 7, 1, dull);
+          rect(10, 7, 4, 3, wood); rect(11, 10, 2, 3, wood); return;
+        case 'shotgun':
+          rect(1, 7, 11, 2, dark); rect(2, 7, 9, 1, dull);
+          rect(12, 7, 3, 3, wood); rect(5, 9, 3, 2, '#4a3a28'); return;
+        case 'revolver':
+          rect(3, 7, 8, 2, dull); rect(9, 6, 3, 3, '#5a6270');
+          rect(11, 9, 2, 4, wood); rect(4, 7, 1, 1, '#1b1e26'); return;
+        case 'laserblade':
+          rect(8, 1, 2, 9, '#8ef4ff'); rect(9, 1, 1, 9, '#ffffff');
+          rect(6, 10, 5, 2, dark); rect(7, 12, 2, 3, '#4a5260'); return;
+        case 'trident':
+          rect(4, 1, 1, 4, gold); rect(8, 1, 1, 4, gold); rect(12, 1, 1, 4, gold);
+          rect(3, 5, 11, 1, gold); rect(8, 6, 1, 9, wood); return;
+        default:
+          rect(7, 1, 3, 9, steel); rect(7, 1, 1, 9, hi); rect(9, 2, 1, 8, dull);
+          rect(4, 10, 8, 2, gold); rect(7, 12, 2, 3, wood); rect(6, 15, 4, 1, gold); return;
+      }
+    }
+
+    if (it.kind === 'armor') {
+      if (it.base === 'robes') {
+        rect(5, 2, 6, 3, col); rect(4, 5, 8, 5, col); rect(3, 10, 10, 5, col);
+        rect(7, 4, 2, 11, '#2b2f3a'); rect(3, 10, 10, 1, '#e8e2c8'); return;
+      }
+      if (it.base === 'cloak') {
+        rect(6, 1, 4, 2, col); rect(4, 3, 8, 3, col); rect(3, 6, 10, 8, col);
+        rect(7, 3, 2, 11, '#2b2f3a'); rect(3, 13, 10, 1, '#3a3f4b'); return;
+      }
+      if (it.base === 'plate') {
+        rect(3, 3, 10, 3, col); rect(4, 6, 8, 6, col);
+        rect(6, 3, 4, 1, dark); rect(6, 6, 4, 1, hi); rect(6, 8, 4, 1, hi);
+        rect(4, 12, 8, 2, dark); return;
+      }
+      // mail
+      rect(4, 3, 8, 3, col); rect(3, 6, 10, 5, col);
+      rect(6, 3, 4, 1, dark); rect(4, 11, 8, 2, '#5a6270');
+      for (let y = 6; y < 11; y += 2) for (let x = 4; x < 12; x += 3) rect(x, y, 1, 1, '#8d97a6');
+      return;
+    }
+
+    // relics
+    if (it.base === 'gameboy') {
+      rect(4, 2, 8, 11, '#c9c9c2'); rect(5, 4, 6, 4, '#3b6b3b');
+      rect(6, 5, 4, 2, '#8fd08f'); rect(5, 12, 3, 1, '#7a7a74'); rect(8, 11, 1, 2, '#8a2a3a'); return;
+    }
+    if (it.base === 'monster') {
+      rect(4, 5, 8, 6, col); rect(5, 4, 6, 1, col); rect(3, 6, 1, 2, col); rect(12, 6, 1, 2, col);
+      rect(5, 7, 2, 2, '#101318'); rect(9, 7, 2, 2, '#101318'); rect(6, 10, 4, 1, '#101318'); return;
+    }
+    // a cut gem in the item's colour
+    rect(6, 3, 4, 1, col); rect(5, 4, 6, 2, col); rect(4, 6, 8, 2, col);
+    rect(5, 8, 6, 2, col); rect(6, 10, 4, 2, col); rect(7, 12, 2, 1, col);
+    rect(6, 4, 2, 3, '#ffffff'); rect(9, 7, 1, 2, 'rgba(0,0,0,0.35)');
+  }
+
+  // draw an item's picture at x, y with a box size in pixels (default 16)
+  function itemIcon(it, x, y, size) {
+    if (!it || typeof ctx === 'undefined') return;
+    const s = (size || 16) / 16;
+    const col = typeof itemColor === 'function' ? itemColor(it) : '#c9d6e4';
+    ctx.save();
+    ctx.translate(Math.round(x), Math.round(y));
+    if (s !== 1) ctx.scale(s, s);
+    drawIcon(it, col);
+    ctx.restore();
+  }
+  window.itemIcon = itemIcon;
+
+  // ---------------------------------------------------------------- stacking
+  function stackKey(it) {
+    if (!it) return null;
+    if (keepsake(it)) return 'u|' + it.uid;
+    if (it.kind === 'weapon') return 'w|' + it.base + '|' + it.rarity + '|' + it.dmg + '|' + it.spd + '|' + it.reach;
+    if (it.kind === 'armor') return 'a|' + it.base + '|' + it.rarity + '|' + it.armor + '|' + it.mana;
+    return 'r|' + it.base + '|' + it.rarity + '|' + it.effect + '|' + it.v;
+  }
+
+  function count(it) { return (it && it.n > 1) ? it.n : 1; }
+
+  // put items of the same kind, base and numbers on one row with a count
+  function mergeItems(run) {
+    if (!run || !Array.isArray(run.inventory)) return 0;
+    const inv = run.inventory;
+    const first = {};
+    let merged = 0;
+    for (let i = 0; i < inv.length; i++) {
+      const it = inv[i];
+      if (!it) { inv.splice(i, 1); i--; continue; }
+      const k = stackKey(it);
+      if (k && first[k]) {
+        const hold = first[k];
+        hold.n = count(hold) + count(it);
+        if (run.equipped) {
+          for (const slot in run.equipped) if (run.equipped[slot] === it) run.equipped[slot] = hold;
+        }
+        inv.splice(i, 1);
+        i--;
+        merged++;
+      } else {
+        if (!(it.n >= 1)) it.n = 1;
+        if (k) first[k] = it;
+      }
+    }
+    return merged;
+  }
+  window.mergeItems = mergeItems;
+  window.itemCount = count;
+  window.itemKeepsake = keepsake;
+
+  // merge every frame, before anything else looks at the pack;
+  // the shop and the death screen skip the play update, so render merges too
+  if (typeof update === 'function') {
+    const baseUpdate = update;
+    update = function (dt) {
+      if (GAME && GAME.run) mergeItems(GAME.run);
+      baseUpdate(dt);
+    };
+  }
+  if (typeof render === 'function') {
+    const baseRender = render;
+    render = function () {
+      if (GAME && GAME.run) mergeItems(GAME.run);
+      baseRender();
+    };
+  }
+
+  window.__itemart = {
+    icon: itemIcon,
+    merge: g => mergeItems((g || GAME).run),
+    key: stackKey,
+    keepsake,
+    count
+  };
+})();
