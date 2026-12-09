@@ -215,12 +215,13 @@
     }
   };
 
-  // the pirate event ships in its own file: load it here so the page stays as it is
+  // the events ship in their own files: load them here so the page stays as it is
   try {
     if (typeof document !== 'undefined' && document.body && document.body.appendChild) {
-      if (!document.querySelector || !document.querySelector('script[src="js/pirates.js"]')) {
+      for (const src of ['js/pirates.js', 'js/hell.js']) {
+        if (document.querySelector && document.querySelector('script[src="' + src + '"]')) continue;
         const tag = document.createElement('script');
-        tag.src = 'js/pirates.js';
+        tag.src = src;
         document.body.appendChild(tag);
       }
     }
