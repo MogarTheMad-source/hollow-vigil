@@ -10,6 +10,7 @@
   const MENU = [
     { id: 'play', label: 'PLAY' },
     { id: 'continue', label: 'CONTINUE' },
+    { id: 'journal', label: 'JOURNAL' },
     { id: 'knight', label: 'KNIGHT' },
     { id: 'unlocks', label: 'UNLOCKS' },
     { id: 'weapons', label: 'WEAPONS' },
@@ -84,6 +85,10 @@
         noticeT = 3.5;
         say('miss');
       }
+      return;
+    }
+    if (id === 'journal') {
+      if (window.__journal) window.__journal.open();
       return;
     }
     if (id === 'knight') {
