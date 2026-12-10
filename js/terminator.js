@@ -318,6 +318,7 @@
     get state() { return hunter; },
     get plan() { return GAME.run && GAME.run.hunterPlan; },
     start: () => startHunter(GAME),
+    leave: () => { if (hunter) hunter.dead = true; hunter = null; },
     chance: CHANCE
   };
 })();

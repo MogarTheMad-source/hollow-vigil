@@ -199,14 +199,16 @@
   }
 
   // ---------------------------------------------------------------- Doc, the friend
-  function spawnDoc(g) {
+  function spawnDoc(g, quiet) {
     const p = g.player;
-    docAlly = { x: p.x - 22, y: p.y, cool: 0.8, atk: 0, face: 1 };
-    banner('DOC HOLLIDAY RIDES WITH YOU', 'HE FOLLOWS FOR THE REST OF THE RUN', '#ffd76a');
+    docAlly = { x: p.x - 22, y: p.y, cool: 0.8, atk: 0, face: 1, wind: 0, hitDone: true, target: null };
+    if (!quiet) banner('DOC HOLLIDAY RIDES WITH YOU', 'HE FOLLOWS FOR THE REST OF THE RUN', '#ffd76a');
+    return docAlly;
   }
 
   function updateDoc(g, dt) {
-    if (!docAlly) spawnDoc(g);
+    if (!(window.__summon ? window.__summon.allows('doc') : true)) { docAlly = null; return; }
+    if (!docAlly) spawnDoc(g, true);
     const p = g.player;
     if (!p) { docAlly = null; return; }
     const d = docAlly;
@@ -217,6 +219,30 @@
     d.x += (tx - d.x) * Math.min(1, dt * 4);
     d.y += ((p.y + 2) - d.y) * Math.min(1, dt * 6);
     d.face = p.face;
+
+    // the rifle fires on its frame: aim, then the shot
+    if (d.wind > 0) {
+      d.wind -= dt;
+      if (d.wind <= 0 && d.target && !d.hitDone) {
+        d.hitDone = true;
+        const t = d.target;
+        if (t.dead) { d.target = null; }
+        else {
+          const dmg = 16 + g.levelIndex * 3;
+          const fromX = d.x + 10, fromY = d.y + 6;
+          if (t === g.boss) damageBoss(g, t, dmg, fromX, false);
+          else damageEnemy(g, t, dmg, fromX, false);
+          proj(g, {
+            x: fromX, y: fromY, vx: d.face * 620, vy: 0, r: 2,
+            dmg: 0, color: '#ffd76a', team: 'player', life: 0.2, solid: false, kind: 'spark'
+          });
+          spark(g, t.x + t.w / 2, t.y + t.h / 2, 8, '#ffd76a', 100, 0.3);
+          g.shake = Math.max(g.shake, 2);
+          say('boss');
+        }
+      }
+      if (d.wind > 0) return;
+    }
     if (d.cool > 0) return;
     let best = null, bd = 1e9;
     for (const e of g.enemies) {
@@ -229,18 +255,13 @@
       if (dist < 420) best = g.boss;
     }
     if (!best) { d.cool = 0.3; return; }
-    d.cool = 1.15;
-    d.atk = 0.2;
-    const dmg = 16 + g.levelIndex * 3;
-    const fromX = d.x + 10, fromY = d.y + 6;
-    if (best === g.boss) damageBoss(g, best, dmg, fromX, false);
-    else damageEnemy(g, best, dmg, fromX, false);
-    proj(g, {
-      x: fromX, y: fromY, vx: d.face * 620, vy: 0, r: 2,
-      dmg: 0, color: '#ffd76a', team: 'player', life: 0.2, solid: false, kind: 'spark'
-    });
-    spark(g, best.x + best.w / 2, best.y + best.h / 2, 8, '#ffd76a', 100, 0.3);
-    say('cast');
+    d.cool = 1.1;
+    d.atk = 0.34;                // raise, fire, lower
+    d.wind = 0.16;
+    d.hitDone = false;
+    d.target = best;
+    d.face = best.x > d.x ? 1 : -1;
+    say('swing');
   }
 
   // ---------------------------------------------------------------- art
@@ -276,7 +297,7 @@
     rect(x + Math.round(e.w * 0.22), y - 6, Math.max(4, Math.round(e.w * 0.56)), 3, '#241a12');
   }
 
-  function drawDocArt(x, y, face, rifle, atk) {
+  function drawDocArt(x, y, face, rifle, atk, mx, my) {
     const f = face >= 0 ? 1 : -1;
     const coat = '#2c3340';
     const trim = '#4a5266';
@@ -303,12 +324,19 @@
     rect(x + 2, y - 1, 10, 1, '#3a3f4a');
     // rifle
     if (rifle) {
+      const up = atk > 0;                       // the rifle comes up to the shoulder
       const rx = f > 0 ? x + 13 : x - 10;
-      rect(rx, y + 9, 3, 2, '#5a3a20');
-      rect(rx + (f > 0 ? 3 : -14), y + 9, 14, 1, '#b8c2d4');
-      if (atk > 0) {
-        ctx.globalAlpha = 0.8;
-        rect(f > 0 ? rx + 17 : rx - 20, y + 8, 5, 3, '#ffe6a8');
+      const ry = y + (up ? 7 : 9);
+      rect(rx, ry, 3, 2, '#5a3a20');
+      rect(rx + (f > 0 ? 3 : -14), ry, 14, 1, '#b8c2d4');
+      if (up) {
+        const fx = mx !== undefined ? mx : (f > 0 ? rx + 18 : rx - 21);
+        const fy = my !== undefined ? my : ry - 1;
+        ctx.globalAlpha = 0.9;
+        rect(fx, fy, 6, 3, '#ffe6a8');
+        rect(f > 0 ? fx + 5 : fx - 3, fy + 1, 4, 1, '#ffffff');
+        ctx.globalAlpha = 0.22;
+        rect(fx - f * 3, fy - 3, 14, 8, '#ffd76a');
         ctx.globalAlpha = 1;
       }
     }
@@ -444,7 +472,7 @@
     }
     if (inWest && p && !p.dead) drawDocNpc(g);
     if (!inWest && docAlly && g.mode === 'play') {
-      drawDocArt(Math.round(docAlly.x), Math.round(docAlly.y), docAlly.face, true, docAlly.atk);
+      drawDocArt(Math.round(docAlly.x), Math.round(docAlly.y), docAlly.face, true, docAlly.atk, docAlly.face > 0 ? docAlly.x + 18 : docAlly.x - 18, docAlly.y + 8);
     }
     baseDrawPlayer(g, p);
     if (mounted) p.y += 8;
@@ -471,12 +499,14 @@
   };
 
   const baseUpdatePlayer = updatePlayer;
-  updatePlayer = function (g, dt) {
-    const mounted = !!(g.run && g.run.horse && g.player && !g.player.dead);
-    const spd = g.stats ? g.stats.moveSpd : 1;
-    if (mounted) g.stats.moveSpd = spd * 1.35;
-    baseUpdatePlayer(g, dt);
-    if (mounted) g.stats.moveSpd = spd;
+  updatePlayer = function (g, dt, who) {
+    const rider = who || g.player;
+    const mounted = !!(g.run && g.run.horse && rider && !rider.dead);
+    const st = who ? playerStats(g, who) : (g.stats || null);
+    const spd = st ? st.moveSpd : 1;
+    if (mounted && st) st.moveSpd = spd * 1.35;
+    baseUpdatePlayer(g, dt, who);
+    if (mounted && st) st.moveSpd = spd;
   };
 
   const baseUpdateBoss = updateBoss;
@@ -562,9 +592,16 @@
     get asked() { return asked; },
     get doc() { return !!(GAME.run && GAME.run.doc); },
     get ally() { return docAlly; },
+    spawnDoc: () => {
+      const a = (GAME.player && GAME.level) ? (docAlly || spawnDoc(GAME, true)) : null;
+      if (a && GAME.run) GAME.run.pal = 'doc';
+      return a;
+    },
+    dismissDoc: () => { docAlly = null; return true; },
     get plan() { return GAME.run && GAME.run.westPlan; },
     get level() { return GAME.level && GAME.level.def && GAME.level.def.name; },
     start: () => enterWest(GAME),
+    leave: () => { inWest = false; docAlly = null; asked = false; },
     talk: () => talkDoc(GAME),
     fire: () => fire(GAME, GAME.player)
   };

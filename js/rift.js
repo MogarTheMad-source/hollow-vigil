@@ -246,6 +246,7 @@
     get state() { return rift; },
     get left() { return rift ? rift.total : 0; },
     start: () => startRift(GAME),
+    leave: () => { if (rift) closeRift(GAME, false); },
     chance: CHANCE
   };
 })();

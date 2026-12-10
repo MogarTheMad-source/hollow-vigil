@@ -297,14 +297,33 @@
   <script src="js/terminator.js"></script>
   <script src="js/backdrops.js"></script>
   <script src="js/spells.js"></script>
+  <script src="js/heaven.js"></script>
   <script src="js/valhalla.js"></script>
   <script src="js/quips.js"></script>
   <script src="js/helmets.js"></script>
+  <script src="js/name.js"></script>
   <script src="js/save.js"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="js/coop.js"></script>
   <script src="js/hazards.js"></script>
   <script src="js/summon.js"></script>
+  <script src="js/devmenu.js"></script>
+  <script>
+    // The event diagnostic must wrap every event module, and those modules are
+    // added after the page is parsed: it loads last, when the page is ready.
+    (function () {
+      function add() {
+        try {
+          if (document.querySelector('script[src="js/eventdiag.js"]')) return;
+          var s = document.createElement('script');
+          s.src = 'js/eventdiag.js';
+          document.body.appendChild(s);
+        } catch (e) { /* no page */ }
+      }
+      if (document.readyState === 'complete') add();
+      else window.addEventListener('load', add);
+    })();
+  </script>
 
   <script>
     // Home screen app: install button, iPhone hint, offline cache.

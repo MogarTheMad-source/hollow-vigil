@@ -159,7 +159,7 @@
   function tridentItem() {
     return {
       uid: ITEM_UID++, kind: 'weapon', rarity: 4, base: 'trident',
-      name: "Aquaman's Trident", dmg: 22, spd: 1.0, reach: 1.6
+      name: "Aquaman's Trident", dmg: 25, spd: 1.0, reach: 1.6
     };
   }
 
@@ -481,10 +481,11 @@
 
   // a fall that ends below the screen can open the sea instead of the death screen
   const baseUpdatePlayer = updatePlayer;
-  updatePlayer = function (g, dt) {
-    const p = g.player;
+  updatePlayer = function (g, dt, who) {
+    const p = who || g.player;
     const falling = !!(p && !p.dead && p.y > H + 90);
-    baseUpdatePlayer(g, dt);
+    baseUpdatePlayer(g, dt, who);
+    if (who && who !== g.player) return;
     if (!falling || !g || !g.run || g.mode !== 'play') return;
     if (inSea) return;
     if (window.__sea && window.__sea.disabled) return;

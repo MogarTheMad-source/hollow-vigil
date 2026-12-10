@@ -254,7 +254,7 @@
     journalAdded = true;
     if (j.entries.some(e => e && e.id === 'hellwarden')) return;
     j.entries.push({
-      id: 'hellwarden', cat: 'bosses', title: 'THE HELL WARDEN',
+      id: 'hellwarden', cat: 'eventbosses', title: 'THE HELL WARDEN',
       text: 'The gate at the end of hell had a keeper. It had a hammer, a temper and a great many teeth. I took its gate, its hammer and its blade, and left it the teeth.',
       check: g => !!(g && g.run && g.run.hellWarden)
     });

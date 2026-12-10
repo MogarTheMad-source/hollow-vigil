@@ -505,6 +505,7 @@
     get state() { return past; },
     get plan() { return GAME.run && GAME.run.pastPlan; },
     start: () => startPast(GAME),
+    leave: () => { const lv = past && past.level; past = null; if (typeof lv === 'number') loadLevel(lv, true); },
     chance: CHANCE
   };
 })();

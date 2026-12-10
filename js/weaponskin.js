@@ -62,6 +62,55 @@
         rect(1, -1, 2, 2, gem);
         break;
       }
+      case 'claw': {
+        // a rancor's claw: three heavy points on a thick wrist
+        rect(0, -3, 6, 6, '#5a3a24');
+        rect(4, -4, 4, 8, '#7a5232');
+        const span = Math.round(L * 0.9);
+        for (let i = 0; i < 3; i++) {
+          const dy = (i - 1) * 4;
+          rect(8, dy - 1, span, 2, metal);
+          rect(8, dy - 1, span, 1, lit);
+          rect(8 + span, dy - 2, 3, 4, metal);
+          rect(8 + span + 2, dy - 1, 2, 2, '#ffffff');
+        }
+        rect(6, -5, 2, 10, '#3a2a1e');
+        rect(1, -2, 2, 2, gem);
+        break;
+      }
+      case 'sai': {
+        // two short prongs beside a needle: quick, close, mean
+        rect(4, -2, 2, 4, gold);
+        rect(6, -1, 2, 2, metal);
+        rect(9, -2, 2, 2, metal);
+        rect(9, 1, 2, 2, metal);
+        rect(8, -1, Math.round(L * 0.6), 1, lit);
+        rect(8 + Math.round(L * 0.6), -1, 2, 2, metal);
+        rect(1, -2, 2, 2, gem);
+        break;
+      }
+      case 'bo': {
+        // a long staff: it reaches both ways past the hands
+        const span = Math.round(L * 1.25);
+        rect(-span * 0.45, -1, span * 1.5, 2, wood);
+        rect(-span * 0.45, -1, span * 1.5, 1, woodLit);
+        rect(-span * 0.45, -2, 3, 4, o.accent || gem);
+        rect(span * 1.05 - 3, -2, 3, 4, o.accent || gem);
+        rect(-2, -2, 4, 4, '#3a2a18');
+        break;
+      }
+      case 'nunchaku': {
+        // two sticks, a chain, and a swing that never quite stops
+        rect(-2, -1, 2, 2, '#3a2a18');
+        rect(0, -1, 7, 2, wood);
+        rect(0, -1, 7, 1, woodLit);
+        const ch = Math.round(L * 0.35);
+        for (let i = 0; i < ch; i += 2) rect(7 + i, -1, 1, 1, metal);
+        rect(7 + ch, -3, 7, 2, wood);
+        rect(7 + ch, -3, 7, 1, woodLit);
+        rect(7 + ch, -2, 2, 2, o.accent || gem);
+        break;
+      }
       case 'greatsword': {
         guard();
         rect(6, -2, Math.round(L * 1.06), heavy ? 4 : 3, metal);
@@ -299,20 +348,24 @@
         const reach = 18 * g.stats.reach;
         // arc sweep (a gun does not swing)
         if (!shot) {
+          // every tip draws its own trail: a katana cuts, a staff sweeps wide,
+          // a nunchaku spins a full circle, a sai stabs short and fast
+          const wide = wbase === 'bo' ? 1.7 : wbase === 'nunchaku' ? Math.PI * 1.35 : wbase === 'sai' ? 0.45 : wbase === 'claw' ? 1.15 : 0.9;
+          const far = wbase === 'bo' ? reach + 14 : wbase === 'sai' ? reach - 3 : wbase === 'claw' ? reach + 8 : reach + 5;
           ctx.save();
           ctx.translate(10, 12);
           ctx.globalAlpha = 0.20;
           ctx.fillStyle = p.attackType === 'heavy' ? '#ffe6b0' : accent;
           ctx.beginPath();
           ctx.moveTo(0, 0);
-          ctx.arc(0, 0, reach + 5, swing - 0.9, swing);
+          ctx.arc(0, 0, far, swing - wide, swing);
           ctx.closePath();
           ctx.fill();
           ctx.globalAlpha = 0.55;
           ctx.strokeStyle = 'rgba(255,255,255,0.7)';
           ctx.lineWidth = 1;
           ctx.beginPath();
-          ctx.arc(0, 0, reach + 3, swing - 0.35, swing);
+          ctx.arc(0, 0, far - 2, swing - wide * 0.45, swing);
           ctx.stroke();
           ctx.globalAlpha = 1;
           ctx.restore();

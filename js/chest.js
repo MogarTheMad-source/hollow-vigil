@@ -103,10 +103,12 @@
     return list;
   }
 
+  // the wyrm only has to be hurt to half, so his pool is sized for half a
+  // fight: a sword at the level's gear can get there before the flasks run out
   function dragonDef(g, friendly) {
     return {
       name: friendly ? 'Hoard Dragon' : 'Hoard Dragon', ai: 'flyer', color: '#b8481e',
-      hp: 620 + g.levelIndex * 46, dmg: 22 + g.levelIndex,
+      hp: 260 + g.levelIndex * 30, dmg: 14 + g.levelIndex,
       w: 66, h: 54, x: 1430, y: 300 - 54
     };
   }
@@ -223,10 +225,11 @@
 
   // ---------------------------------------------------------------- summon
   function summon(g) {
-    if (inHoard || !friend || summonUsed || !g || !g.player || g.mode !== 'play') return false;
+    if (inHoard || !friend || !g || !g.player || g.mode !== 'play' || g.player.dead) return false;
     summonUsed = true;
-    ally = { t: 0, cool: 0.5, atk: 0, x: g.player.x, y: g.player.y - 62, face: 1 };
-    banner('THE DRAGON ANSWERS', 'HE FIGHTS AT YOUR SIDE  ·  ONCE A LEVEL', '#ff8a3d');
+    ally = { t: 0, cool: 0.5, atk: 0, x: g.player.x, y: g.player.y - 62, face: 1, wind: 0, hitDone: true, target: null };
+    if (g.run) g.run.pal = 'dragon';
+    banner('THE DRAGON ANSWERS', 'HE FIGHTS AT YOUR SIDE', '#ff8a3d');
     say('boss');
     return true;
   }
@@ -244,20 +247,44 @@
     const ty = p.y - 60;
     ally.x += (tx - ally.x) * Math.min(1, dt * 5);
     ally.y += (ty - ally.y) * Math.min(1, dt * 5);
+
+    // the breath lands mid-claw, not on the button press
+    if (ally.wind > 0) {
+      ally.wind -= dt;
+      if (ally.wind <= 0 && ally.target && !ally.hitDone) {
+        ally.hitDone = true;
+        const t = ally.target;
+        if (t.dead) { ally.target = null; }
+        else {
+          const dmg = 18 + g.levelIndex * 3;
+          if (t === g.boss) damageBoss(g, t, dmg, ally.x, false);
+          else damageEnemy(g, t, dmg, ally.x, false);
+          spark(g, t.x + t.w / 2, t.y + t.h / 2, 10, '#ff8a3d', 120, 0.4);
+          say('cast');
+        }
+      }
+      if (ally.wind > 0) { if (ally.t > SUMMON_TIME) ally = null; return; }
+    }
     if (ally.cool <= 0) {
       let best = null;
       let bd = 1e9;
+      let onBoss = false;
       for (const e of g.enemies) {
         if (e.dead) continue;
         const d = Math.abs(e.x - p.x);
-        if (d < 320 && d < bd) { bd = d; best = e; }
+        if (d < 320 && d < bd) { bd = d; best = e; onBoss = false; }
+      }
+      // the friend also takes the boss, or he would do nothing in every duel
+      if (g.boss && !g.boss.dead) {
+        const d = Math.abs(g.boss.x - p.x);
+        if (d < 320 && d < bd) { bd = d; best = g.boss; onBoss = true; }
       }
       if (best) {
-        ally.cool = 0.85;
-        ally.atk = 0.28;
-        damageEnemy(g, best, 18 + g.levelIndex * 3, ally.x, false);
-        spark(g, best.x + best.w / 2, best.y + best.h / 2, 10, '#ff8a3d', 120, 0.4);
-        say('cast');
+        ally.cool = 0.9;
+        ally.atk = 0.42;                 // wings back, then the breath
+        ally.wind = 0.18;
+        ally.hitDone = false;
+        ally.target = best;
       } else {
         ally.cool = 0.3;
       }
@@ -266,18 +293,32 @@
   }
 
   // ---------------------------------------------------------------- hooks
+  // one event at a time: no other world may be open behind the chest
+  function eventBusy() {
+    const worlds = [
+      '__pirates', '__hell', '__rift', '__past', '__hunter', '__ufo', '__sea',
+      '__gb', '__pizza', '__kraken', '__pelican', '__mimic', '__giant',
+      '__leprechaun', '__clover', '__bride', '__wasteland', '__rancor',
+      '__godzilla', '__heaven'
+    ];
+    for (const n of worlds) {
+      const a = window[n];
+      if (!a) continue;
+      if (a.active === true) return true;
+      // "none" and "idle" are the resting stage of some worlds
+      if (typeof a.stage === 'string' && a.stage && a.stage !== 'none' && a.stage !== 'idle') return true;
+    }
+    if (window.__valhalla && window.__valhalla.stage) return true;
+    return false;
+  }
+
   const baseOpenChest = openChest;
   openChest = function (g, c) {
+    if (c && c.opened) return;          // an empty chest is not a new chance
     baseOpenChest(g, c);
     if (!g || !g.player || g.mode !== 'play' || inHoard || !g.level) return;
     if (window.__dragon && window.__dragon.disabled) return;
-    // one event at a time: never leave another world open behind you
-    if (window.__pirates && window.__pirates.active) return;
-    if (window.__hell && window.__hell.active) return;
-    if (window.__rift && window.__rift.active) return;
-    if (window.__past && window.__past.active) return;
-    if (window.__hunter && window.__hunter.active) return;
-    if (window.__valhalla && window.__valhalla.stage) return;
+    if (eventBusy()) return;
     if (Math.random() >= CHANCE) return;
     enterHoard(g);
   };
@@ -323,11 +364,6 @@
 
   const baseUpdate = update;
   update = function (dt) {
-    const pre = GAME;
-    // the input edge is cleared inside the frame, so read R before the game runs
-    if (pre && pre.player && !inHoard && pre.mode === 'play' && typeof just !== 'undefined' && just.KeyR) {
-      summon(pre);
-    }
     baseUpdate(dt);
     const g = GAME;
     if (!g || !g.player) return;
@@ -349,9 +385,10 @@
     }
 
     if (g.boss && g.boss.dragon && !g.boss.dead) {
-      // keep the wyrm over the hoard instead of pinned to the far wall
+      // keep the wyrm over the hoard instead of pinned to the far wall, and
+      // low enough that a sword on the ground can reach him
       g.boss.x = clamp(g.boss.x, 940, 1360);
-      g.boss.y = clamp(g.boss.y, 150, 244);
+      g.boss.y = clamp(g.boss.y, 220, 244);
     }
 
     if (eject) {
@@ -542,10 +579,6 @@
     baseRender();
     const g = GAME;
     if (!g || !g.player || g.mode !== 'play') return;
-    if (typeof TOUCH_UI !== 'undefined' && TOUCH_UI) return;
-    if (friend && !summonUsed && !inHoard) {
-      text('R  ·  SUMMON THE DRAGON', 14, H - 12, 7, '#ff9a5c');
-    }
   };
 
   // ---------------------------------------------------------------- export
@@ -559,6 +592,8 @@
     enter: () => enterHoard(GAME),
     leave: () => leaveHoard(GAME, 'friend'),
     summon: () => summon(GAME),
+    setFriend: v => setFriend(!!v),
+    dismiss: () => { ally = null; return true; },
     reset: () => { setFriend(false); summonUsed = false; ally = null; }
   };
 })();

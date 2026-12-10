@@ -1,6 +1,7 @@
-/* Hollow Vigil: main menu and the index pages.
-   The menu opens on the title screen and lists everything the player
-   can meet in the game. Keys, mouse, tap and controller all work. */
+/* Hollow Vigil: main menu and the knight page.
+   The menu opens on the title screen. The encyclopedia lives in the Journal,
+   so the menu only holds the things a player does: play, continue, read, wear
+   a helmet, and look at the controls. Keys, mouse, tap and controller work. */
 (function () {
   'use strict';
   if (typeof GAME === 'undefined' || typeof rect !== 'function') return;
@@ -9,30 +10,17 @@
 
   const MENU = [
     { id: 'play', label: 'PLAY' },
+    { id: 'keep', label: 'THE KEEP' },
     { id: 'continue', label: 'CONTINUE' },
     { id: 'journal', label: 'JOURNAL' },
     { id: 'knight', label: 'KNIGHT' },
-    { id: 'unlocks', label: 'UNLOCKS' },
-    { id: 'weapons', label: 'WEAPONS' },
-    { id: 'enemies', label: 'ENEMIES' },
-    { id: 'bosses', label: 'BOSSES' },
-    { id: 'friends', label: 'FRIENDS' },
     { id: 'controls', label: 'CONTROLS' }
   ];
 
   // main menu panel (sits where the old controls tablet was)
-  const MX = 40, MY = 132, MW = 300, MH = 194, RY = 164, RH = 16;
-  // index page panel
+  const MX = 40, MY = 132, MW = 300, MH = 168, RY = 164, RH = 16;
+  // page panel
   const PX = 20, PY = 14, PW = 600, PH = 332;
-
-  const AI_NAME = { brute: 'BRUTE', caster: 'CASTER', flyer: 'FLYER', duelist: 'DUELIST', summoner: 'SUMMONER', lord: 'LORD' };
-
-  const ENEMY_NOTE = {
-    husk: 'WALKS AT YOU AND SWINGS',
-    cultist: 'KEEPS ITS DISTANCE AND CASTS',
-    bat: 'FLIES, DIVES FROM ABOVE',
-    brute: 'SLOW, SLAMS AND SENDS WAVES OUT'
-  };
 
   let sel = 0;
   let page = null;
@@ -72,13 +60,35 @@
       sel = 0;
       GAME.mode = 'title';
       page = null;
+      const sv = window.__save;
+      if (sv && sv.newRun) {
+        const ok = sv.newRun();
+        say(ok ? 'level' : 'cast');
+        return;
+      }
       startNewGame();
       say('level');
       return;
     }
-    if (id === 'continue') {
-      const ok = !!(window.__save && window.__save.load());
+    if (id === 'keep') {
       page = null;
+      GAME.mode = 'title';
+      sel = 0;
+      if (window.__keep && window.__keep.open && window.__keep.open()) { say('cast'); return; }
+      notice = 'THE KEEP IS NOT BUILT YET';
+      noticeT = 3;
+      say('miss');
+      return;
+    }
+    if (id === 'continue') {
+      page = null;
+      // five save files: CONTINUE opens the list, so nothing is loaded by accident
+      if (window.__save && window.__save.openSlots) {
+        window.__save.openSlots();
+        say('cast');
+        return;
+      }
+      const ok = !!(window.__save && window.__save.load());
       if (ok) { sel = 0; say('level'); }
       else {
         notice = 'NO SAVED GAME YET  ·  SAVE ON THE PAUSE SCREEN';
@@ -109,7 +119,7 @@
   }
 
   function nextPage(dir) {
-    const pages = ['knight', 'unlocks', 'weapons', 'enemies', 'bosses', 'friends', 'controls'];
+    const pages = ['knight', 'controls'];
     let i = pages.indexOf(page);
     if (i < 0) return;
     i = (i + dir + pages.length) % pages.length;
@@ -163,12 +173,13 @@
       }
       text(on ? '>' : '', MX + 20, ry - 1, 9, '#e8bd63');
       text(MENU[i].label, MX + 34, ry - 1, 9, on ? '#ffe6a8' : '#c3cad8');
-      let tag = 'INDEX';
+      let tag = '';
       let tagColor = '#4a5266';
       if (MENU[i].id === 'play') tag = 'START';
+      else if (MENU[i].id === 'keep') { tag = 'HOME'; tagColor = '#e8bd63'; }
       else if (MENU[i].id === 'continue') { tag = hasSave ? 'LOAD' : 'NO SAVE'; tagColor = hasSave ? '#7fd2a0' : '#4a5266'; }
+      else if (MENU[i].id === 'journal') tag = 'BOOK';
       else if (MENU[i].id === 'knight') tag = 'CUSTOM';
-      else if (MENU[i].id === 'controls') tag = '';
       if (tag) text(tag, MX + MW - 18, ry + 1, 6, on && tagColor === '#4a5266' ? '#8b93a6' : tagColor, 'right');
     }
 
@@ -223,7 +234,9 @@
   }
 
   function drawKnight() {
-    pageHead('YOUR KNIGHT', 'PICK THE HELMET YOUR KNIGHT WEARS · KEPT IN THIS BROWSER');
+    const nm = (typeof window !== 'undefined') ? window.__name : null;
+    const who = (nm && nm.text) ? String(nm.text).toUpperCase() : 'THE KNIGHT';
+    pageHead('YOUR KNIGHT', who + '  ·  PICK THE HELMET WORN IN EVERY RUN');
     const list = helmetList();
     const helm = window.__helmets;
     if (!helm || !list.length) {
@@ -259,49 +272,6 @@
     }
   }
 
-  function drawUnlocks() {
-    pageHead('UNLOCKS', 'WHAT THIS BROWSER HAS EARNED · KEPT BETWEEN VISITS');
-    const helm = window.__helmets;
-    const list = helmetList();
-    const runs = (window.__runs && window.__runs.count) || 0;
-    const save = window.__save ? window.__save.info() : null;
-    const bosses = helm ? helm.bosses.length : 0;
-    const total = helm ? helm.totalBosses : LEVELS.length;
-    const owned = helm ? helm.owned.length : 0;
-
-    text('HELMETS', PX + 18, PY + 58, 8, '#f0cd7c');
-    let y = PY + 78;
-    for (let i = 0; i < list.length; i++) {
-      const it = list[i];
-      rect(PX + 16, y - 6, 352, 24, i % 2 ? 'rgba(255,255,255,0.02)' : 'rgba(255,255,255,0.05)');
-      if (helm) helm.drawHead(PX + 24, y - 4, 1.5, it.id);
-      text(it.name, PX + 62, y, 8, it.owned ? '#e8edf7' : '#6f7a90');
-      text(it.owned ? 'OWNED' : 'LOCKED', PX + 192, y + 1, 6, it.owned ? '#7fd2a0' : '#5f6879');
-      text(it.owned ? it.note : it.note2, PX + 236, y + 1, 6, it.owned ? '#8b93a6' : '#6f7a90');
-      y += 25;
-    }
-
-    const rx = PX + 392;
-    text('THE RECORD', rx, PY + 58, 8, '#f0cd7c');
-    const rows = [
-      ['HELMETS OWNED', owned + ' / ' + list.length],
-      ['BOSSES BEATEN', bosses + ' / ' + total],
-      ['RUNS STARTED', String(runs)],
-      ['CROWN OF THORNS', bosses >= total ? 'UNLOCKED' : (total - bosses) + ' TO GO'],
-      ['SAVED GAME', save ? 'LEVEL ' + (save.level + 1) + '  ·  ' + save.gold + ' GOLD' : 'NONE']
-    ];
-    let ry = PY + 78;
-    for (const r of rows) {
-      text(r[0], rx, ry, 7, '#8b93a6');
-      text(r[1], PX + PW - 18, ry, 6, '#e8edf7', 'right');
-      rect(rx, ry + 12, PX + PW - 18 - rx, 1, 'rgba(120,132,156,0.14)');
-      ry += 22;
-    }
-    text('SAVES AT EACH LEVEL AND AT AN EMBER · S ON THE PAUSE SCREEN', PX + 18, PY + PH - 42, 7, '#7b8497');
-    text('EVENT HELMETS COME FROM THE RIFT, THE PAST, THE HUNTER AND VALHALLA.',
-      PX + 18, PY + PH - 30, 7, '#8b93a6');
-  }
-
   // ---------------------------------------------------------------- pages
   function pageHead(title, sub) {
     frame(PX, PY, PW, PH);
@@ -314,92 +284,6 @@
     text('BACK', PX + PW - 49, PY + 13, 9, '#e8bd63', 'center');
     text(TOUCH ? 'TAP BACK TO CLOSE' : 'ESC / BACKSPACE CLOSE  ·  LEFT / RIGHT NEXT PAGE',
       PX + 18, PY + PH - 16, 7, '#5f6879');
-  }
-
-  function drawWeapons() {
-    pageHead('WEAPONS', WEAPON_BASE.length + ' MELEE TYPES  ·  FIVE RARITIES  ·  GUNS COME FROM EVENTS ONLY');
-    const rows = Math.ceil(WEAPON_BASE.length / 2);
-    const colW = 286;
-    for (let i = 0; i < WEAPON_BASE.length; i++) {
-      const w = WEAPON_BASE[i];
-      const col = Math.floor(i / rows);
-      const row = i % rows;
-      const x = PX + 16 + col * (colW + 12);
-      const y = PY + 58 + row * 20;
-      rect(x, y - 4, colW, 18, row % 2 ? 'rgba(255,255,255,0.02)' : 'rgba(255,255,255,0.05)');
-      text(w.name.toUpperCase(), x + 8, y, 9, '#e8edf7');
-      text('DMG ' + w.dmg, x + 150, y + 1, 7, '#ffd76a');
-      text('SPD ' + w.spd.toFixed(2), x + 190, y + 1, 7, '#9aa3b2');
-      text('RCH ' + w.reach.toFixed(2), x + 232, y + 1, 7, '#9aa3b2');
-    }
-    const y = PY + 58 + rows * 20 + 8;
-    rect(PX + 16, y, PW - 32, 1, 'rgba(120,132,156,0.18)');
-    text('RARITY MULTIPLIES DAMAGE', PX + 18, y + 14, 8, '#7b8497');
-    for (let i = 0; i < RARITY.length; i++) {
-      const rx = PX + 18 + i * 112;
-      rect(rx, y + 24, 3, 3, RARITY[i].color);
-      text(RARITY[i].name.toUpperCase() + ' ×' + RARITY[i].mult.toFixed(2), rx + 9, y + 22, 8, RARITY[i].color);
-    }
-    text('YOU START WITH THE CHIPPED BLADE: DAMAGE 6.', PX + 18, y + 44, 7, '#8b93a6');
-    text('A DROP IS ONE TYPE AT ONE RARITY. GEAR IS NEVER LOST ON DEATH.', PX + 18, y + 54, 7, '#8b93a6');
-  }
-
-  function drawEnemies() {
-    pageHead('ENEMIES', 'FOUR KINDS ROAM THE LEVELS');
-    const ids = ['husk', 'cultist', 'bat', 'brute'];
-    let y = PY + 62;
-    for (const id of ids) {
-      const e = ENEMY_TYPES[id];
-      rect(PX + 18, y - 6, PW - 36, 46, 'rgba(255,255,255,0.04)');
-      rect(PX + 18, y - 6, 2, 46, '#e8bd63');
-      text(id.toUpperCase(), PX + 30, y, 14, '#f0cd7c');
-      text('HP ' + e.hp, PX + 230, y + 2, 8, '#ff9a6a');
-      text('DAMAGE ' + e.dmg, PX + 300, y + 2, 8, '#ff9a6a');
-      text('SPEED ' + e.speed, PX + 400, y + 2, 8, '#9aa3b2');
-      text('GOLD ' + e.gold, PX + 492, y + 2, 8, '#ffd76a');
-      text(ENEMY_NOTE[id], PX + 30, y + 18, 7, '#8b93a6');
-      y += 54;
-    }
-    text('EVERY LEVEL ADDS +9% DAMAGE AND +2% SPEED TO THEM. THE LAST LEVEL IS 3× HARDER THAN THE FIRST.',
-      PX + 18, y + 16, 7, '#8b93a6');
-  }
-
-  function drawBosses() {
-    pageHead('BOSSES', '13 LEVELS · ONE BOSS AT THE END OF EACH');
-    let y = PY + 60;
-    for (let i = 0; i < LEVELS.length; i++) {
-      const b = LEVELS[i].boss;
-      rect(PX + 16, y - 4, PW - 32, 15, i % 2 ? 'rgba(255,255,255,0.02)' : 'rgba(255,255,255,0.05)');
-      text(String(i + 1).padStart(2, '0'), PX + 22, y, 8, '#6f7a90');
-      text(b.name.toUpperCase(), PX + 46, y, 8, i === LEVELS.length - 1 ? '#ffd76a' : '#e8edf7');
-      text(AI_NAME[b.ai] || b.ai.toUpperCase(), PX + 330, y, 7, '#8b93a6');
-      text('HP ' + b.hp, PX + 452, y, 7, '#ff9a6a');
-      text('DMG ' + b.dmg, PX + 528, y, 7, '#ff9a6a');
-      y += 15;
-    }
-    text('EACH BOSS HAS A WIND-UP FLASH BEFORE IT STRIKES. ROLL THROUGH IT, THEN HIT BACK.',
-      PX + 18, PY + PH - 30, 7, '#8b93a6');
-  }
-
-  function drawFriends() {
-    pageHead('FRIENDS', 'WHO KEEPS YOU ALIVE');
-    const rows = [
-      ['THE VIGIL KEEPER', 'YOU. THE ONE WHO KEEPS GETTING UP.', 'DIE AND YOUR GEAR WAITS WHERE YOU FELL.'],
-      ['THE EMBER', 'A LIT WAYPOINT IN EACH LEVEL.', 'IT REFILLS YOUR FLASKS: THREE OF 48 HP.'],
-      ['THE CHEST', 'THREE PER LEVEL, FREE TO OPEN.', 'GEAR AND GOLD, IF YOU LIVE TO REACH THEM.'],
-      ['YOUR CORPSE', 'YOUR OLD BODY, LYING WHERE YOU DIED.', 'WALK TO IT AND TAKE EVERY ITEM BACK.']
-    ];
-    let y = PY + 66;
-    for (const r of rows) {
-      rect(PX + 18, y - 9, PW - 36, 52, 'rgba(255,255,255,0.04)');
-      rect(PX + 18, y - 9, 2, 52, '#7fd2a0');
-      text(r[0], PX + 30, y, 14, '#b8ecc9');
-      text(r[1], PX + 30, y + 18, 8, '#c3cad8');
-      text(r[2], PX + 30, y + 31, 8, '#8b93a6');
-      y += 58;
-    }
-    text('THESE ARE THE ONLY FRIENDS THE VIGIL OFFERS. NOTHING IS EVER TAKEN FROM YOU FOR GOOD.',
-      PX + 18, PY + PH - 30, 7, '#8b93a6');
   }
 
   function drawControls() {
@@ -429,11 +313,6 @@
 
   function drawPage() {
     if (page === 'knight') drawKnight();
-    else if (page === 'unlocks') drawUnlocks();
-    else if (page === 'weapons') drawWeapons();
-    else if (page === 'enemies') drawEnemies();
-    else if (page === 'bosses') drawBosses();
-    else if (page === 'friends') drawFriends();
     else if (page === 'controls') drawControls();
     else page = null;
   }

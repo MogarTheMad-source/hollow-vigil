@@ -91,9 +91,10 @@
 
   // ---- 3. pick a spell on the fly: keys 1-6 or the mouse wheel
   const baseUpdatePlayer = updatePlayer;
-  updatePlayer = function (g, dt) {
-    const p = g.player, run = g.run;
-    if (p && run && !p.dead) {
+  updatePlayer = function (g, dt, who) {
+    const p = who || g.player, run = g.run;
+    // the spell wheel belongs to Player 1's keys and wheel only
+    if (p && run && !p.dead && (!who || who === g.player)) {
       // the whole book is open from the first level
       if (run.spells < SPELLS.length) run.spells = SPELLS.length;
       const n = Math.max(1, run.spells);
@@ -112,7 +113,7 @@
         if (now) floatText(g, p.x + p.w / 2, p.y - 14, now.name.toUpperCase(), now.color, 7);
       }
     }
-    baseUpdatePlayer(g, dt);
+    baseUpdatePlayer(g, dt, who);
   };
 
   // ---- 4. the chip in the HUD: a spell, or the gun in the weapon slot
@@ -142,7 +143,8 @@
 
     if (gun) {
       text(gun.name.toUpperCase(), bx + 28, by + 3, 11, col);
-      text((TOUCH_UI ? 'TAP ATTACK TO SHOOT' : 'J / CLICK TO SHOOT') + ' · ' + (gun.base === 'sawedoff' ? '10' : '6') + ' PELLETS', bx + 28, by + 18, 7, '#8c929e');
+      const shot = gun.base === 'ma5' ? '32 ROUNDS · AUTO RELOAD' : (gun.base === 'sawedoff' ? '10' : '6') + ' PELLETS';
+      text((TOUCH_UI ? 'TAP ATTACK TO SHOOT' : 'J / CLICK TO SHOOT') + ' · ' + shot, bx + 28, by + 18, 7, '#8c929e');
     } else {
       text(sp.name.toUpperCase(), bx + 28, by + 3, 12, col);
       text(sp.cost + ' MP · ' + (TOUCH_UI ? 'SWAP SPELL' : '1-6 / D↓ SWAP · F CAST'), bx + 28, by + 18, 7, '#7b8497');

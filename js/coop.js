@@ -1,7 +1,16 @@
 /* Hollow Vigil: two-player co-op.
-   Two people type the same password and play the same run together.
-   The host runs the world. The guest sends input and draws what the host sends.
-   Works on any browser: computer, phone or tablet. */
+   Two knights, two input sets, one adventure.
+
+   Player 1 is GAME.player. Player 2 is GAME.p2. They are allies: no attack of
+   one can touch the other, and enemies and bosses hunt the nearest of the two.
+
+   Local co-op: both knights on one screen. Player 2 drives a second Xbox pad
+   (js/gamepad.js) or the second key set (js/keymap.js, defaults: arrow keys to
+   move and jump, , . / ; ' for the actions).
+
+   Network co-op: the host runs the world, the guest sends input. The guest
+   keeps its own knight (GAME.player on its screen) and sees the host's knight.
+*/
 (function () {
   'use strict';
   if (typeof GAME === 'undefined' || typeof document === 'undefined') return;
@@ -9,19 +18,26 @@
   const ROOM = 'hvg-';
   const STATE_HZ = 20;
   const INPUT_HZ = 20;
+  const NAME_KEY = 'hv-p2-name-v1';
+  const REVIVE_RANGE = 46;      // how close a friend must stand
+  const REVIVE_TIME = 2.2;      // seconds beside a fallen friend
+  const HP_SCALE = 1.5;         // two blades, tougher enemies
+  const BOSS_SCALE = 1.6;
 
-  let role = null;          // 'host' or 'guest'
+  let role = null;              // 'host', 'guest' or 'local'
   let peer = null;
   let conn = null;
-  let p2 = null;            // host: the guest's knight
-  let other = null;         // guest: the host's knight
-  let remote = false;       // guest: the world comes from the host
-  let guestIn = { l: 0, r: 0, j: 0, jh: 0, li: 0, he: 0, ro: 0, ca: 0, fl: 0, in: 0 };
-  let sendT = 0, inputT = 0, respawnT = 0;
-  let statusEl = null, passEl = null, panel = null;
+  let p2 = null;                // the second knight (host and local)
+  let other = null;             // guest: the host's knight
+  let remote = false;           // guest: the world comes from the host
+  let sendT = 0, inputT = 0;
   let seq = 1, lastInN = -1;
-  // a quick tap must not fall between two input packets
-  const pending = { j: 0, li: 0, he: 0, ro: 0, ca: 0, fl: 0, in: 0 };
+  let guestIn = null;
+  let guestEdge = {};
+  let reviveT = 0;
+  let lastLevel = -1;
+  let padSwap = readPadSwap();
+  let statusEl = null, passEl = null, panel = null;
 
   function say(s) {
     try { sfx(s); } catch (e) { /* no audio */ }
@@ -57,17 +73,21 @@
       '#coop-box{width:min(430px,88%);padding:18px;background:#0b0f16;border:1px solid #2a3446;' +
       'border-radius:12px;font:bold 12px "Courier New",monospace;color:#c3cad8}' +
       '#coop-box h2{margin:0 0 6px;font-size:18px;color:#a8ecff;letter-spacing:2px}' +
-      '#coop-box p{margin:0 0 12px;font-size:11px;line-height:1.5;color:#8b93a6}' +
+      '#coop-box p{margin:0 0 10px;font-size:11px;line-height:1.5;color:#8b93a6}' +
       '#coop-pass{width:100%;box-sizing:border-box;padding:10px;margin-bottom:10px;' +
       'font:bold 14px "Courier New",monospace;color:#e8edf7;background:#060a10;' +
       'border:1px solid #2a3446;border-radius:8px;letter-spacing:2px}' +
-      '#coop-row{display:flex;gap:8px}' +
+      '#coop-row{display:flex;gap:8px;flex-wrap:wrap}' +
       '#coop-row button{flex:1;padding:10px 0;font:bold 12px "Courier New",monospace;' +
       'letter-spacing:1px;border-radius:8px;cursor:pointer;touch-action:manipulation}' +
+      '#coop-local{color:#0a1a12;background:#e8bd63;border:1px solid #e8bd63}' +
       '#coop-host{color:#0a1a12;background:#7fd2a0;border:1px solid #7fd2a0}' +
       '#coop-join{color:#0a1620;background:#a8ecff;border:1px solid #a8ecff}' +
       '#coop-close{color:#c3cad8;background:#151b26;border:1px solid #2a3446}' +
-      '#coop-status{margin-top:12px;min-height:16px;font-size:11px;color:#e8bd63;line-height:1.4}';
+      '#coop-status{margin-top:12px;min-height:16px;font-size:11px;color:#e8bd63;line-height:1.4}' +
+      '#coop-pads{display:flex;gap:8px;margin-top:8px}' +
+      '#coop-pads button{flex:1;padding:8px 0;font:bold 10px "Courier New",monospace;' +
+      'border-radius:8px;cursor:pointer;color:#c3cad8;background:#151b26;border:1px solid #2a3446}';
     document.head.appendChild(style);
 
     const btn = document.createElement('button');
@@ -82,25 +102,41 @@
     panel.innerHTML =
       '<div id="coop-box">' +
       '<h2>CO-OP</h2>' +
-      '<p>Two players, one password. Type the same password on both devices, then one of you hosts and the other joins.</p>' +
-      '<input id="coop-pass" type="text" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="password" />' +
+      '<p>Two players, one adventure. On this computer: one player on the keyboard, one on a second Xbox pad, or two key sets. Over the internet: type the same password on both devices.</p>' +
+      '<input id="coop-name" type="text" maxlength="18" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="player 2 knight name" />' +
+      '<input id="coop-pass" type="text" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="password (internet play)" />' +
       '<div id="coop-row">' +
+      '<button id="coop-local" type="button">PLAY HERE</button>' +
       '<button id="coop-host" type="button">HOST</button>' +
       '<button id="coop-join" type="button">JOIN</button>' +
       '<button id="coop-close" type="button">CLOSE</button>' +
       '</div>' +
+      '<div id="coop-pads"><button id="coop-swap" type="button">SWAP PADS</button></div>' +
       '<div id="coop-status"></div>' +
       '</div>';
     frame.appendChild(panel);
 
     passEl = document.getElementById('coop-pass');
     statusEl = document.getElementById('coop-status');
+    const nameEl = document.getElementById('coop-name');
+    if (nameEl) {
+      nameEl.value = p2Name() === 'PLAYER 2' ? '' : p2Name();
+      nameEl.addEventListener('input', () => setP2Name(nameEl.value));
+      nameEl.addEventListener('keydown', e => e.stopPropagation());
+    }
 
     btn.addEventListener('click', () => { panel.classList.add('show'); setStatus(''); passEl.focus(); });
     document.getElementById('coop-close').addEventListener('click', closePanel);
+    document.getElementById('coop-local').addEventListener('click', startLocal);
     document.getElementById('coop-host').addEventListener('click', startHost);
     document.getElementById('coop-join').addEventListener('click', startJoin);
-    // typing must not reach the game keys
+    document.getElementById('coop-swap').addEventListener('click', () => {
+      if (window.__pad && window.__pad.swap) padSwap = window.__pad.swap();
+      else { padSwap = !padSwap; writePadSwap(); }
+      const info = window.__pad ? window.__pad.info() : null;
+      setStatus('PADS: ' + (info ? info : 'P1 = pad 1 · P2 = pad 2'));
+      say('pickup');
+    });
     passEl.addEventListener('keydown', e => {
       e.stopPropagation();
       if (e.key === 'Enter') startJoin();
@@ -110,7 +146,221 @@
   function setStatus(s) { if (statusEl) statusEl.textContent = s; }
   function closePanel() { if (panel) panel.classList.remove('show'); }
 
-  // ---------------------------------------------------------------- host
+  // Player 2's own knight name. It sits above the second knight in the world
+  // and in the co-op health plate.
+  function p2Name() {
+    try {
+      const v = localStorage.getItem(NAME_KEY);
+      if (v && String(v).trim()) return String(v).trim().slice(0, 18);
+    } catch (e) { /* private mode */ }
+    return 'PLAYER 2';
+  }
+
+  function setP2Name(v) {
+    const name = String(v || '').trim().slice(0, 18) || 'PLAYER 2';
+    try { localStorage.setItem(NAME_KEY, name === 'PLAYER 2' ? '' : name); } catch (e) { /* private mode */ }
+    if (p2) p2.name = name;
+    return name;
+  }
+
+  // Player 1's knight name comes from the name screen (js/name.js)
+  function p1Name() {
+    const n = window.__name;
+    const s = n && n.text ? String(n.text) : '';
+    return (s || 'KNIGHT').slice(0, 18);
+  }
+
+  function readPadSwap() {
+    try { return localStorage.getItem('hv-coop-pads') === '1'; } catch (e) { return false; }
+  }
+  function writePadSwap() {
+    try { localStorage.setItem('hv-coop-pads', padSwap ? '1' : '0'); } catch (e) { /* private mode */ }
+  }
+
+  // ---------------------------------------------------------------- the knight
+  function bestItem(g, kind) {
+    let best = null;
+    for (const it of g.run.inventory) {
+      if (!it || it.kind !== kind) continue;
+      if (!best || itemScore(it) > itemScore(best)) best = it;
+    }
+    return best;
+  }
+
+  // Player 2 shares the pack but never takes an item out of it. The best piece
+  // for each slot is worn, so a second knight grows with the same loot.
+  function p2Gear(g) {
+    if (!p2 || !g.run) return false;
+    let changed = false;
+    for (const kind of ['weapon', 'armor', 'relic']) {
+      const best = bestItem(g, kind);
+      if (best && (!p2.equipped[kind] || itemScore(best) > itemScore(p2.equipped[kind]))) {
+        p2.equipped[kind] = best;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  function p2Stats(g) {
+    if (!p2) return;
+    p2.stats = computeStats({ equipped: p2.equipped, boons: g.run.boons });
+    p2.maxHp = Math.max(30, 100 + g.run.boons.hp + p2.stats.maxHp);
+    p2.maxMp = 70 + g.run.boons.mana + p2.stats.mana;
+    p2.hp = Math.min(p2.hp, p2.maxHp);
+    p2.mp = Math.min(p2.mp, p2.maxMp);
+  }
+
+  function makeP2(g, x, y) {
+    const p = createPlayer(g);
+    p.equipped = {
+      weapon: g.run.equipped.weapon || null,
+      armor: g.run.equipped.armor || null,
+      relic: g.run.equipped.relic || null
+    };
+    p.input = role === 'host' ? guestInput() : p2Input();
+    p.name = p2Name();
+    p.downT = 0;
+    g.p2 = p;
+    p2 = p;
+    p2Gear(g);
+    p.stats = computeStats({ equipped: p.equipped, boons: g.run.boons });
+    p.maxHp = Math.max(30, 100 + g.run.boons.hp + p.stats.maxHp);
+    p.hp = p.maxHp;
+    p.maxMp = 70 + g.run.boons.mana + p.stats.mana;
+    p.mp = p.maxMp;
+    p.maxStam = 100;
+    p.stam = 100;
+    p.x = clamp(x, 4, Math.max(4, g.level.width - 30));
+    p.y = y;
+    p.face = 1;
+    p.safeX = p.x;
+    p.safeY = p.y;
+    lastLevel = g.levelIndex;   // the join itself is not a level change
+    scaleWorld(g);
+    return p;
+  }
+
+  // Two players hurt a boss twice as fast: raise the health pools, not the
+  // damage, so the fight lasts as long as a solo fight and still threatens both.
+  function scaleWorld(g) {
+    if (!g) return;
+    for (const e of (g.enemies || [])) {
+      if (e.coopScaled || e.dead) continue;
+      e.hp = Math.round(e.hp * HP_SCALE);
+      e.maxHp = Math.round(e.maxHp * HP_SCALE);
+      e.coopScaled = true;
+    }
+    if (g.boss && !g.boss.dead && !g.boss.coopScaled) {
+      g.boss.hp = Math.round(g.boss.hp * BOSS_SCALE);
+      g.boss.maxHp = Math.round(g.boss.maxHp * BOSS_SCALE);
+      g.boss.coopScaled = true;
+    }
+  }
+
+  function placeP2(g) {
+    if (!p2) return;
+    p2.x = clamp(g.player.x + 24, 4, Math.max(4, g.level.width - 30));
+    p2.y = g.player.y;
+    p2.vx = 0;
+    p2.vy = 0;
+    p2.state = 'idle';
+    p2.t = 0;
+    p2.iframes = 0.8;
+    p2.safeX = p2.x;
+    p2.safeY = p2.y;
+  }
+
+  function revive(p) {
+    if (!p || !p.dead) return;
+    p.dead = false;
+    p.hp = Math.max(1, Math.round(p.maxHp * 0.5));
+    p.mp = Math.max(p.mp, Math.round(p.maxMp * 0.5));
+    p.stam = p.maxStam;
+    p.iframes = 1.6;
+    p.flash = 0;
+    p.state = 'idle';
+    p.t = 0;
+    p.ward = 0;
+    try {
+      floatText(GAME, p.x + p.w / 2, p.y - 10, 'RISE', '#a8ecff', 9);
+      spark(GAME, p.x + p.w / 2, p.y + p.h / 2, 16, '#a8ecff', 140, 0.6);
+    } catch (e) { /* drawing helpers optional in tests */ }
+    banner('A FRIEND RISES', 'FIGHT ON TOGETHER', '#a8ecff');
+    say('level');
+  }
+
+  function startLocal() {
+    closePanel();
+    if (!GAME.run || GAME.mode === 'title') startNewGame();
+    role = 'local';
+    if (!GAME.run || !GAME.player) return;
+    if (!p2) makeP2(GAME, GAME.player.x + 24, GAME.player.y);
+    GAME.mode = 'play';
+    banner('PLAYER 2 JOINS', 'PAD 2 OR ARROWS + , . / ; \'  ·  FRIENDS ARE NEVER HIT', '#a8ecff');
+    say('level');
+  }
+
+  function stopCoop() {
+    if (conn) { try { conn.close(); } catch (e) { /* ignore */ } }
+    conn = null;
+    peer = null;
+    GAME.p2 = null;
+    p2 = null;
+    other = null;
+    remote = false;
+    role = null;
+    reviveT = 0;
+  }
+
+  // ---------------------------------------------------------------- input
+  function keySet() {
+    return (window.__keys && window.__keys.p2) ? window.__keys.p2 : null;
+  }
+
+  function padState() {
+    return (window.__pad2 && window.__pad2.state) ? window.__pad2.state : null;
+  }
+
+  // Player 2's own keys and own pad. Nothing here reads Player 1's maps.
+  function p2Input() {
+    return {
+      left: () => { const k = keySet(); return !!(k && k.left()) || !!(padState() && padState().left); },
+      right: () => { const k = keySet(); return !!(k && k.right()) || !!(padState() && padState().right); },
+      jumpHeld: () => { const k = keySet(); return !!(k && k.jumpHeld()) || !!(padState() && padState().jumpHeld); },
+      jump: () => { const k = keySet(); return !!(k && k.jump()) || !!(padState() && padState().jump); },
+      light: () => { const k = keySet(); return !!(k && k.light()) || !!(padState() && padState().light); },
+      heavy: () => { const k = keySet(); return !!(k && k.heavy()) || !!(padState() && padState().heavy); },
+      roll: () => { const k = keySet(); return !!(k && k.roll()) || !!(padState() && padState().roll); },
+      cast: () => { const k = keySet(); return !!(k && k.cast()) || !!(padState() && padState().cast); },
+      flask: () => { const k = keySet(); return !!(k && k.flask()) || !!(padState() && padState().flask); },
+      interact: () => { const k = keySet(); return !!(k && k.interact()) || !!(padState() && padState().interact); },
+      s1: () => false, s2: () => false, s3: () => false
+    };
+  }
+
+  function guestInput() {
+    const tap = n => {
+      if (!guestEdge[n]) return false;
+      guestEdge[n] = false;
+      return true;
+    };
+    return {
+      left: () => !!(guestIn && guestIn.l),
+      right: () => !!(guestIn && guestIn.r),
+      jumpHeld: () => !!(guestIn && guestIn.jh),
+      jump: () => tap('jump'),
+      light: () => tap('light'),
+      heavy: () => tap('heavy'),
+      roll: () => tap('roll'),
+      cast: () => tap('cast'),
+      flask: () => tap('flask'),
+      interact: () => tap('interact'),
+      s1: () => false, s2: () => false, s3: () => false
+    };
+  }
+
+  // ---------------------------------------------------------------- network host
   function startHost() {
     const pass = passEl ? passEl.value.trim() : '';
     if (pass.length < 3) { setStatus('USE AT LEAST 3 LETTERS'); return; }
@@ -126,88 +376,32 @@
       if (conn) { try { c.close(); } catch (e) { /* ignore */ } return; }
       conn = c;
       c.on('open', () => {
-        p2 = createPlayer(GAME);
-        p2.x = GAME.player.x + 26;
-        p2.y = GAME.player.y;
-        p2.hp = p2.maxHp;
+        if (!p2) makeP2(GAME, GAME.player.x + 26, GAME.player.y);
         c.send({ t: 'hello', lv: GAME.levelIndex });
         banner('PLAYER 2 JOINED', 'FIGHT TOGETHER', '#a8ecff');
         say('level');
       });
-      c.on('data', d => { if (d && d.t === 'in') guestIn = d; });
+      c.on('data', d => {
+        if (!d || d.t !== 'in') return;
+        guestIn = d;
+        if (d.n !== lastInN) {
+          lastInN = d.n;
+          guestEdge.jump = guestEdge.jump || !!d.j;
+          guestEdge.light = guestEdge.light || !!d.li;
+          guestEdge.heavy = guestEdge.heavy || !!d.he;
+          guestEdge.roll = guestEdge.roll || !!d.ro;
+          guestEdge.cast = guestEdge.cast || !!d.ca;
+          guestEdge.flask = guestEdge.flask || !!d.fl;
+          guestEdge.interact = guestEdge.interact || !!d.in;
+        }
+      });
       c.on('close', () => {
         conn = null;
+        GAME.p2 = null;
         p2 = null;
         banner('PLAYER 2 LEFT', 'THE ROOM IS STILL OPEN', '#9aa3b2');
       });
     });
-  }
-
-  function applyGuestInput() {
-    const i = guestIn;
-    keys.KeyA = !!i.l;
-    keys.KeyD = !!i.r;
-    keys.Space = !!i.jh;
-    // one press per packet, or a tap would fire three times
-    if (i.n === lastInN) return;
-    lastInN = i.n;
-    just.Space = !!i.j;
-    just.KeyJ = !!i.li;
-    just.KeyK = !!i.he;
-    just.ShiftLeft = !!i.ro;
-    just.KeyF = !!i.ca;
-    just.KeyQ = !!i.fl;
-    just.KeyE = !!i.in;
-  }
-
-  function saveKeys() {
-    return {
-      k: { KeyA: keys.KeyA, KeyD: keys.KeyD, Space: keys.Space },
-      j: { Space: just.Space, KeyJ: just.KeyJ, KeyK: just.KeyK, ShiftLeft: just.ShiftLeft, KeyF: just.KeyF, KeyQ: just.KeyQ, KeyE: just.KeyE }
-    };
-  }
-  function restoreKeys(s) {
-    for (const k in s.k) keys[k] = s.k[k];
-    for (const k in s.j) just[k] = s.j[k];
-  }
-
-  function hostTick(g, dt) {
-    if (!p2) return;
-    if (p2.dead) {
-      respawnT -= dt;
-      if (respawnT <= 0) respawnP2(g);
-    } else {
-      const saved = saveKeys();
-      applyGuestInput();
-      const real = g.player;
-      g.player = p2;
-      updatePlayer(g, dt);
-      g.player = real;
-      restoreKeys(saved);
-      if (p2.hp <= 0) {
-        p2.dead = true;
-        respawnT = 4;
-        banner('PLAYER 2 FELL', 'BACK IN 4 SECONDS', '#ff9a6a');
-        say('die');
-      }
-    }
-    sendT += dt;
-    if (sendT >= 1 / STATE_HZ) { sendT = 0; sendState(g); }
-  }
-
-  function respawnP2(g) {
-    p2.dead = false;
-    p2.hp = p2.maxHp;
-    p2.mp = p2.maxMp;
-    p2.stam = p2.maxStam;
-    p2.x = g.player.x + 24;
-    p2.y = g.player.y - 4;
-    p2.vx = 0;
-    p2.vy = 0;
-    p2.state = 'idle';
-    p2.t = 0;
-    p2.iframes = 1.2;
-    banner('PLAYER 2 RISES', '', '#a8ecff');
   }
 
   function packPlayer(p) {
@@ -246,6 +440,7 @@
     conn.send({
       t: 'state', lv: g.levelIndex, cam: Math.round(g.cam.x),
       p1: packPlayer(g.player), p2: packPlayer(p2), en: en, pr: pr, b: b,
+      n1: p1Name(), n2: p2 ? p2.name : '',
       gate: g.level.gateOpen ? 1 : 0,
       bn: g.banner ? { text: g.banner.text, sub: g.banner.sub, t: +g.banner.t.toFixed(2), color: g.banner.color } : null,
       ch: g.level.chests.map(c => (c.opened ? 1 : 0)),
@@ -254,7 +449,7 @@
     });
   }
 
-  // ---------------------------------------------------------------- guest
+  // ---------------------------------------------------------------- network guest
   function startJoin() {
     const pass = passEl ? passEl.value.trim() : '';
     if (pass.length < 3) { setStatus('USE AT LEAST 3 LETTERS'); return; }
@@ -313,7 +508,10 @@
     if (s.ch) for (let i = 0; i < g.level.chests.length; i++) g.level.chests[i].opened = !!s.ch[i];
     g.level.ember.used = !!s.em;
 
+    g.p2 = null;
     if (!other) other = createPlayer(g);
+    other.name = s.n1 || 'PLAYER 1';
+    if (s.n2) g.player.name = s.n2;
     if (s.p1) applyPlayer(other, s.p1);
     if (s.p2) applyPlayer(g.player, s.p2);
 
@@ -363,13 +561,13 @@
   }
 
   function collectPresses() {
-    if (K.jump()) pending.j = 1;
-    if (K.light()) pending.li = 1;
-    if (K.heavy()) pending.he = 1;
-    if (K.roll()) pending.ro = 1;
-    if (K.cast()) pending.ca = 1;
-    if (K.flask()) pending.fl = 1;
-    if (K.interact()) pending.in = 1;
+    if (K.jump()) guestEdge.jump = true;
+    if (K.light()) guestEdge.light = true;
+    if (K.heavy()) guestEdge.heavy = true;
+    if (K.roll()) guestEdge.roll = true;
+    if (K.cast()) guestEdge.cast = true;
+    if (K.flask()) guestEdge.flask = true;
+    if (K.interact()) guestEdge.interact = true;
   }
 
   function sendInput() {
@@ -377,14 +575,66 @@
     conn.send({
       t: 'in', n: seq++,
       l: K.left() ? 1 : 0, r: K.right() ? 1 : 0, jh: K.jumpHeld() ? 1 : 0,
-      j: pending.j, li: pending.li, he: pending.he, ro: pending.ro,
-      ca: pending.ca, fl: pending.fl, in: pending.in
+      j: guestEdge.jump ? 1 : 0, li: guestEdge.light ? 1 : 0, he: guestEdge.heavy ? 1 : 0,
+      ro: guestEdge.roll ? 1 : 0, ca: guestEdge.cast ? 1 : 0,
+      fl: guestEdge.flask ? 1 : 0, in: guestEdge.interact ? 1 : 0
     });
-    pending.j = pending.li = pending.he = pending.ro = 0;
-    pending.ca = pending.fl = pending.in = 0;
+    guestEdge = {};
   }
 
-  // ---------------------------------------------------------------- hooks
+  // ---------------------------------------------------------------- frames
+  function coopTick(g, dt) {
+    if (!p2 || !g.level) return;
+
+    if (g.levelIndex !== lastLevel) {
+      lastLevel = g.levelIndex;
+      placeP2(g);
+      p2.hp = p2.maxHp;
+      p2.mp = p2.maxMp;
+      p2.stam = p2.maxStam;
+      p2.dead = false;
+    } else if (p2.y > H + 180 || p2.x < -60 || p2.x > g.level.width + 60) {
+      // fell out of the world or the arena moved: come back beside the friend
+      placeP2(g);
+    } else if (!p2.dead && Math.abs(p2.x - g.player.x) > 1100) {
+      // one knight ran far ahead: the other catches up, no progress is lost
+      placeP2(g);
+    } else if (!p2.dead && g.level.arenaStart && g.player.x > g.level.arenaStart + 20 &&
+               p2.x < g.level.arenaStart - 40) {
+      // the fog wall closed on Player 1: Player 2 steps in with them
+      placeP2(g);
+    }
+
+    if (p2Gear(g)) p2Stats(g);
+
+    // death and revival: standing beside a fallen friend brings them back
+    const p1 = g.player;
+    if (p2.dead && p1 && !p1.dead) {
+      const near = Math.abs(p2.x - p1.x) < REVIVE_RANGE && Math.abs(p2.y - p1.y) < 70;
+      reviveT = near ? reviveT + dt : 0;
+      if (reviveT >= REVIVE_TIME) { reviveT = 0; revive(p2); }
+    } else if (p1 && p1.dead && !p2.dead) {
+      const near = Math.abs(p1.x - p2.x) < REVIVE_RANGE && Math.abs(p1.y - p2.y) < 70;
+      reviveT = near ? reviveT + dt : 0;
+      if (reviveT >= REVIVE_TIME) { reviveT = 0; revive(p1); }
+    } else {
+      reviveT = 0;
+    }
+
+    // the second knight's death is not the end of the run
+    if (p2.dead && g.mode === 'play' && p2.downT === 0) {
+      p2.downT = g.time;
+      banner('PLAYER 2 IS DOWN', 'STAND BESIDE THEM TO REVIVE', '#ff9a6a');
+      say('die');
+    }
+    if (!p2.dead) p2.downT = 0;
+
+    if (role === 'host' && conn && conn.open) {
+      sendT += dt;
+      if (sendT >= 1 / STATE_HZ) { sendT = 0; sendState(g); }
+    }
+  }
+
   const baseUpdate = update;
   update = function (dt) {
     const g = GAME;
@@ -400,34 +650,88 @@
       return;
     }
     baseUpdate(dt);
-    if (role === 'host' && conn && conn.open && p2 && g.mode === 'play') hostTick(g, dt);
+    if ((role === 'local' || role === 'host') && p2 && g.mode === 'play') coopTick(g, dt);
+    // on the pause screen, 9 hands the two pads over without unplugging them
+    if (p2 && g.mode === 'paused' && just.Digit9) {
+      const on = window.__coop.swapPads();
+      banner('PADS SWAPPED', on ? 'PLAYER 1 HAS PAD 2' : 'PLAYER 1 HAS PAD 1', '#a8ecff');
+      say('pickup');
+    }
   };
 
-  // enemies and bosses pick the nearest knight
-  const baseUpdateEnemy = updateEnemy;
-  updateEnemy = function (g, e, dt) {
-    if (role !== 'host' || !p2 || p2.dead) { baseUpdateEnemy(g, e, dt); return; }
-    const real = g.player;
-    const d1 = Math.abs(real.x - e.x);
-    const d2 = Math.abs(p2.x - e.x);
-    g.player = d2 < d1 ? p2 : real;
-    baseUpdateEnemy(g, e, dt);
-    g.player = real;
-  };
-
+  // bosses pick the nearest living knight for the frame (see nearestPlayer)
   const baseUpdateBoss = updateBoss;
   updateBoss = function (g, b, dt) {
-    if (role !== 'host' || !p2 || p2.dead) { baseUpdateBoss(g, b, dt); return; }
-    const real = g.player;
-    const d1 = Math.abs(real.x - b.x);
-    const d2 = Math.abs(p2.x - b.x);
-    g.player = d2 < d1 ? p2 : real;
-    baseUpdateBoss(g, b, dt);
-    g.player = real;
+    if ((role !== 'host' && role !== 'local') || !b) { baseUpdateBoss(g, b, dt); return; }
+    const pick = nearestPlayer(g, b.x);
+    if (!pick || pick === g.player) { baseUpdateBoss(g, b, dt); return; }
+    const real = g.player, realSt = g.stats;
+    g.player = pick;
+    if (pick.stats) g.stats = pick.stats;
+    try { baseUpdateBoss(g, b, dt); }
+    finally { g.player = real; g.stats = realSt; }
   };
 
-  // draw the other knight, with a name tag and a small health bar
-  function drawKnight(g, p, tag, color) {
+  // every new enemy and boss is sized for two players
+  const baseCreateEnemy = createEnemy;
+  createEnemy = function (type, x, y, level) {
+    const e = baseCreateEnemy(type, x, y, level);
+    if (p2) { e.hp = Math.round(e.hp * HP_SCALE); e.maxHp = e.hp; e.coopScaled = true; }
+    return e;
+  };
+
+  const baseCreateBoss = createBoss;
+  createBoss = function (def, level) {
+    const b = baseCreateBoss(def, level);
+    if (p2) { b.hp = Math.round(b.hp * BOSS_SCALE); b.maxHp = b.hp; b.coopScaled = true; }
+    return b;
+  };
+
+  const baseLoadLevel = loadLevel;
+  loadLevel = function (i, fresh) {
+    baseLoadLevel(i, fresh);
+    if (!p2) return;
+    if (fresh) {
+      p2.equipped = {
+        weapon: GAME.run.equipped.weapon || null,
+        armor: GAME.run.equipped.armor || null,
+        relic: GAME.run.equipped.relic || null
+      };
+      if (p2Gear(GAME)) p2Stats(GAME);
+      p2.maxHp = Math.max(30, 100 + GAME.run.boons.hp + p2.stats.maxHp);
+    }
+    p2.dead = false;
+    p2.hp = p2.maxHp;
+    p2.mp = p2.maxMp;
+    p2.stam = p2.maxStam;
+    placeP2(GAME);
+    lastLevel = i;
+  };
+
+  const baseRefreshStats = refreshStats;
+  refreshStats = function () {
+    baseRefreshStats();
+    if (p2 && GAME.run) p2Stats(GAME);
+  };
+
+  // a name over the knight's head, on a dark strip so it stays readable
+  // a name plate with a thin health line along its bottom edge
+  function knightTag(g, p, label, color, y, frac) {
+    const t = String(label || '').toUpperCase().slice(0, 18);
+    if (!t) return;
+    const cx = p.x + p.w / 2 - g.cam.x;
+    const w = textWidth(t, 7) + 8;
+    rect(cx - w / 2, y - 2, w, 13, 'rgba(6,8,12,0.78)');
+    rect(cx - w / 2, y - 2, w, 1, 'rgba(0,0,0,0.6)');
+    text(t, cx, y, 7, color, 'center');
+    if (frac != null) {
+      rect(cx - w / 2 + 2, y + 9, w - 4, 2, 'rgba(0,0,0,0.7)');
+      rect(cx - w / 2 + 2, y + 9, (w - 4) * clamp(frac, 0, 1), 2, '#7fd2a0');
+    }
+  }
+
+  // draw the other knight's body
+  function drawKnight(g, p, color) {
     if (!p || p.dead) return;
     const accent = g.level.def.accent;
     g.level.def.accent = color;
@@ -436,21 +740,88 @@
     drawPlayer(g, p);
     ctx.restore();
     g.level.def.accent = accent;
+  }
 
+  // the name and the little health bar, drawn in the render pass so a speech
+  // box or a banner can never hide them
+  function drawKnightUI(g, p, tag, color, lift, low) {
+    if (!p) return;
     const sx = p.x + p.w / 2 - g.cam.x;
     if (sx < -40 || sx > W + 40) return;
-    text(tag, sx, p.y - 14, 7, color, 'center');
-    const bw = 26;
-    rect(sx - bw / 2, p.y - 8, bw, 3, 'rgba(0,0,0,0.6)');
-    rect(sx - bw / 2, p.y - 8, bw * clamp(p.hp / p.maxHp, 0, 1), 3, '#7fd2a0');
+    const nameY = low ? p.y + p.h + 12 : p.y - 24 - (lift || 0);
+    if (p.dead) {
+      rect(sx - 12, p.y + p.h - 3, 24, 3, color);
+      knightTag(g, p, tag + ' DOWN', color, nameY, 1 - clamp(reviveT / REVIVE_TIME, 0, 1));
+      return;
+    }
+    knightTag(g, p, tag, color, nameY, p.hp / p.maxHp);
   }
 
   const baseDrawWorld = drawWorld;
   drawWorld = function (g) {
     baseDrawWorld(g);
+    if (g.mode !== 'play' && g.mode !== 'paused') return;
+    if ((role === 'local' || role === 'host') && p2) drawKnight(g, p2, '#a8ecff');
+    if (role === 'guest' && other) drawKnight(g, other, '#e8bd63');
+  };
+
+  // the names are drawn in a later pass, so a speech bubble can never hide them
+  const baseRenderCoop = render;
+  render = function () {
+    baseRenderCoop();
+    const g = GAME;
+    if (!g || !g.level || g.mode !== 'play') return;
+    if (role !== 'local' && role !== 'host' && role !== 'guest') return;
+
+    const list = [];
+    if (role === 'guest') {
+      if (other) list.push({ p: other, tag: other.name || 'PLAYER 1', color: '#e8bd63' });
+      if (g.player) list.push({ p: g.player, tag: g.player.name || 'PLAYER 2', color: '#a8ecff' });
+    } else if (p2) {
+      if (g.player) list.push({ p: g.player, tag: p1Name(), color: '#e8bd63' });
+      list.push({ p: p2, tag: p2.name, color: '#a8ecff' });
+    }
+    if (!list.length) return;
+
+    // when the two knights stand together, the gold name sits one line higher
+    const alive = list.filter(e => e.p && !e.p.dead);
+    const close = alive.length === 2 && Math.abs(alive[0].p.x - alive[1].p.x) < 90;
+    const talking = !!(window.__quips && __quips.active);
+    for (const e of list) {
+      const lift = close && e.color === '#e8bd63' ? 12 : 0;
+      // a speech bubble sits where the name would be: drop that name below the feet
+      const low = talking && e.p === g.player;
+      drawKnightUI(g, e.p, e.tag, e.color, lift, low);
+    }
+  };
+
+  // the second health bar and the revive note
+  const baseDrawHUD = drawHUD;
+  drawHUD = function (g) {
+    baseDrawHUD(g);
+    if (!p2 || (role !== 'local' && role !== 'host')) return;
     if (g.mode !== 'play') return;
-    if (role === 'host' && p2) drawKnight(g, p2, 'P2', '#a8ecff');
-    if (role === 'guest' && other) drawKnight(g, other, 'P1', '#e8bd63');
+    // the arcade boss plate owns the band under the vitals: step below it
+    const bossOn = !!(g.boss && !g.boss.dead && g.boss.state !== 'intro');
+    const y = (TOUCH_UI ? 76 : 72) + (bossOn ? 54 : 0);
+    rect(8, y, 240, 34, 'rgba(8,10,14,0.78)');
+    rect(8, y, 240, 1, 'rgba(168,236,255,0.45)');
+    text('PLAYER 2', 16, y + 5, 6, '#a8ecff');
+    if (p2.dead) {
+      text('DOWN  ·  STAND CLOSE TO REVIVE', 16, y + 15, 6, '#ff9a6a');
+      if (reviveT > 0) {
+        rect(16, y + 24, 200, 3, 'rgba(0,0,0,0.6)');
+        rect(16, y + 24, 200 * clamp(reviveT / REVIVE_TIME, 0, 1), 3, '#7fd2a0');
+      }
+    } else {
+      bar(16, y + 13, 100, 8, p2.hp, p2.maxHp, '#3f7fc2', '#0f1a2a');
+      bar(120, y + 13, 56, 5, p2.stam, p2.maxStam, '#5fbf6a', '#12211a');
+      bar(180, y + 13, 40, 5, p2.mp, p2.maxMp, '#4f8ce8', '#101a2c');
+      rect(16, y + 25, 4, 4, '#a8ecff');
+      const gear = p2.equipped && p2.equipped.weapon ? p2.equipped.weapon.name.toUpperCase() : 'UNARMED';
+      text(p2.name.toUpperCase() + '  ' + Math.ceil(p2.hp) + ' / ' + p2.maxHp, 24, y + 24, 6, '#c3cad8');
+      text(gear, 236, y + 24, 6, '#8b93a6', 'right');
+    }
   };
 
   buildUI();
@@ -460,9 +831,23 @@
     get connected() { return !!(conn && conn.open); },
     get p2() { return p2; },
     get remote() { return remote; },
+    get local() { return role === 'local'; },
+    get reviveT() { return reviveT; },
+    get reviveTime() { return REVIVE_TIME; },
     get room() { return passEl ? roomId(passEl.value) : null; },
+    get padSwap() { return (window.__pad && typeof window.__pad.swapped === 'boolean') ? window.__pad.swapped : padSwap; },
+    get p2Name() { return p2 ? p2.name : p2Name(); },
+    setP2Name,
+    startLocal,
+    swapPads: () => {
+      // the pad layer owns the swap so both halves agree which pad is Player 1
+      if (window.__pad && window.__pad.swap) padSwap = window.__pad.swap();
+      else { padSwap = !padSwap; writePadSwap(); }
+      return padSwap;
+    },
     host: startHost,
     join: startJoin,
-    leave: () => { try { if (conn) conn.close(); } catch (e) { /* ignore */ } conn = null; p2 = null; remote = false; role = null; }
+    leave: stopCoop,
+    revive: revive
   };
 })();

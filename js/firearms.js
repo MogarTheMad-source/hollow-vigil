@@ -9,7 +9,8 @@
   // pellets, spread and punch for each gun
   const GUNS = {
     shotgun:  { pellets: 6,  spread: 0.085, jitter: 0.02, dmg: 0.52, cost: 20, life: 0.42, speed: 430, color: '#ffd76a', boom: 4 },
-    sawedoff: { pellets: 10, spread: 0.125, jitter: 0.03, dmg: 0.62, cost: 24, life: 0.32, speed: 520, color: '#ffb35c', boom: 7 }
+    sawedoff: { pellets: 10, spread: 0.125, jitter: 0.03, dmg: 0.62, cost: 24, life: 0.32, speed: 520, color: '#ffb35c', boom: 7 },
+    ma5:      { pellets: 1,  spread: 0.02,  jitter: 0.012, dmg: 0.62, cost: 0,  life: 0.7,  speed: 900, color: '#8fe8ff', boom: 2, ammo: 32, reload: 1.1 }
   };
 
   function isFirearm(it) {
@@ -28,6 +29,18 @@
     const w = firearmEquipped(g);
     if (!w || !p || p.dead) return;
     const spec = GUNS[w.base] || GUNS.shotgun;
+    if (w.base === 'ma5') {
+      if (g.run.ma5Reload > 0) return;
+      if (typeof g.run.ma5Mag !== 'number') g.run.ma5Mag = spec.ammo;
+      if (g.run.ma5Mag <= 0) {
+        g.run.ma5Reload = spec.reload;
+        floatText(g, p.x + p.w / 2, p.y - 10, 'RELOADING', '#8fe8ff', 7);
+        sfx('pickup');
+        return;
+      }
+      g.run.ma5Mag--;
+      if (g.run.ma5Mag <= 0) g.run.ma5Reload = spec.reload;
+    }
     if (p.stam < spec.cost) {
       floatText(g, p.x + p.w / 2, p.y - 10, 'NO STAMINA', '#c9a227', 7);
       sfx('miss');
@@ -55,10 +68,19 @@
         life: spec.life, solid: true, kind: 'pellet'
       });
     }
-    spark(g, cx, cy, 10, spec.color, 140, 0.2);
-    floatText(g, cx, cy - 10, 'BOOM', spec.color, 8);
+    spark(g, cx, cy, w.base === 'ma5' ? 5 : 10, spec.color, 140, 0.2);
+    if (w.base === 'ma5') {
+      // muzzle flash and a hot casing
+      ctx.globalAlpha = 0.8;
+      rect(cx + p.face * 4, cy - 3, 7, 5, '#d8fbff');
+      ctx.globalAlpha = 1;
+      spark(g, cx, cy, 3, '#ffffff', 90, 0.1);
+      floatText(g, cx, cy - 10, 'MA5', spec.color, 6);
+    } else {
+      floatText(g, cx, cy - 10, 'BOOM', spec.color, 8);
+    }
     g.shake = Math.max(g.shake, spec.boom);
-    sfx('boss');
+    sfx(w.base === 'ma5' ? 'hit' : 'boss');
   }
 
   // one gun, one action: both the strike and the cast fire it
@@ -91,6 +113,33 @@
     syncLabels();
   };
   syncLabels();
+
+  // the MA5 reloads itself when the magazine runs dry
+  const baseUpdate = update;
+  update = function (dt) {
+    baseUpdate(dt);
+    const g = GAME;
+    if (!g || !g.run) return;
+    if (g.run.ma5Reload > 0) {
+      g.run.ma5Reload -= dt;
+      if (g.run.ma5Reload <= 0) {
+        g.run.ma5Reload = 0;
+        g.run.ma5Mag = 32;
+        if (g.player) floatText(g, g.player.x + g.player.w / 2, g.player.y - 12, 'RELOADED', '#8fe8ff', 7);
+      }
+    }
+  };
+
+  const baseRender = render;
+  render = function () {
+    baseRender();
+    const g = GAME;
+    if (!g || !g.run || g.mode !== 'play') return;
+    const w = firearmEquipped(g);
+    if (!w || w.base !== 'ma5') return;
+    const mag = typeof g.run.ma5Mag === 'number' ? g.run.ma5Mag : 32;
+    text(g.run.ma5Reload > 0 ? 'MA5  RELOADING' : 'MA5  ' + mag + ' / 32', 14, 74, 7, '#8fe8ff');
+  };
 
   window.__guns = {
     isFirearm: isFirearm,

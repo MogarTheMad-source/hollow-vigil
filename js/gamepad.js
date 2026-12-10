@@ -74,6 +74,16 @@
   };
   let connected = false;
   let polled = false;         // did this frame already read the pad?
+  let swapped = readSwap();   // which pad belongs to Player 1
+  const padB = {
+    left: false, right: false, up: false, down: false,
+    jumpHeld: false, jump: false, light: false, heavy: false, roll: false,
+    cast: false, flask: false, interact: false, build: false, pause: false,
+    axisX: 0
+  };
+  const prevB = {};
+  let connectedB = false;
+  let lastGpB = null;
   let buildSel = -1;          // armaments row picked with the pad; -1 = not used
   let pauseSel = 0;           // pause screen: 0 = resume, 1 = main menu
   let lastGp = null;          // the pad read this frame, for the mapping screen
@@ -86,14 +96,46 @@
     }
   }
 
-  function firstPad() {
+  function clearB() {
+    for (const k in padB) {
+      if (k === 'axisX') padB[k] = 0;
+      else padB[k] = false;
+    }
+    lastGpB = null;
+  }
+
+  function readSwap() {
+    try { return localStorage.getItem('hv-coop-pads') === '1'; } catch (e) { return false; }
+  }
+
+  function writeSwap() {
+    try { localStorage.setItem('hv-coop-pads', swapped ? '1' : '0'); } catch (e) { /* private mode */ }
+  }
+
+  // two pads, two knights: the first connected pad is Player 1, the next is
+  // Player 2. Swapping hands the two pads over without unplugging anything.
+  function padList() {
     try {
-      const list = navigator.getGamepads();
+      const list = navigator.getGamepads ? navigator.getGamepads() : [];
+      const out = [];
       for (let i = 0; i < list.length; i++) {
-        if (list[i] && list[i].connected !== false) return list[i];
+        const gp = list[i];
+        if (gp && (gp.connected === undefined || gp.connected !== false)) out.push(gp);
       }
-    } catch (e) { /* no gamepad api */ }
-    return null;
+      return out;
+    } catch (e) { return []; }
+  }
+
+  function firstPad() {
+    const list = padList();
+    if (!list.length) return null;
+    return list[swapped && list.length > 1 ? 1 : 0];
+  }
+
+  function secondPad() {
+    const list = padList();
+    if (list.length < 2) return null;
+    return list[swapped ? 0 : 1];
   }
 
   // a pad in hand means the screen buttons are in the way
@@ -234,21 +276,61 @@
       return;
     }
     if (!connected) return;
-    const list = g.run.inventory;
-    if (g.buildPage >= Math.max(1, Math.ceil(list.length / 10))) {
-      g.buildPage = Math.max(0, Math.ceil(list.length / 10) - 1);
-    }
     if (tap.up || tap.down) {
-      buildSel = buildSel < 0 ? 0 : (buildSel + (tap.down ? 1 : 9)) % 10;
+      const dir = tap.down ? 1 : -1;
+      if (buildSel < 0) {
+        buildSel = 0;
+      } else if (buildSel + dir >= 0 && buildSel + dir < 10) {
+        buildSel += dir;
+      } else if (typeof hvBuildScroll === 'function') {
+        // at the edge of the screen, keep the cursor and move the list
+        hvBuildScroll(g, dir);
+      }
       try { sfx('swing'); } catch (e) { /* no audio */ }
       return;
     }
     if (pad.jump && buildSel >= 0) {
       // the open tab decides which rows the pad can pick
-      const rows = typeof hvBuildList === 'function' ? hvBuildList(g) : list.slice(0, 10);
+      const rows = typeof hvBuildList === 'function' ? hvBuildList(g) : g.run.inventory.slice(0, 10);
       const it = rows[buildSel];
       if (it && typeof equipItem === 'function') equipItem(g, it);
     }
+  }
+
+  // ---- the second pad: Player 2 only, never the menus, never Player 1
+  function pollB() {
+    const gp = secondPad();
+    lastGpB = gp;
+    if (!!gp !== connectedB) {
+      connectedB = !!gp;
+      if (connectedB) {
+        try {
+          if (GAME && GAME.level) GAME.banner = { text: 'PLAYER 2 PAD READY', sub: 'PAD 2 CONTROLS PLAYER 2', t: 2.4, color: '#a8ecff' };
+        } catch (e) { /* ignore */ }
+      }
+    }
+    if (!gp) { clearB(); return; }
+
+    const btn = i => !!(gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.5));
+    const edge = i => btn(i) && !prevB[i];
+    const ax = gp.axes[0] || 0;
+    const mag = Math.abs(ax);
+    padB.axisX = mag <= DEAD ? 0 : (ax < 0 ? -1 : 1) * Math.min(1, (mag - DEAD) / (1 - DEAD));
+    padB.left = btn(14) || ax < -DEAD;
+    padB.right = btn(15) || ax > DEAD;
+    padB.up = btn(12);
+    padB.down = btn(13);
+    padB.jumpHeld = btn(MAP.jump);
+    padB.jump = edge(MAP.jump);
+    padB.roll = edge(MAP.roll);
+    padB.light = edge(MAP.light);
+    padB.heavy = edge(MAP.heavy);
+    padB.cast = edge(MAP.cast);
+    padB.flask = edge(MAP.flask);
+    padB.interact = edge(MAP.interact);
+    padB.build = edge(MAP.build);
+    padB.pause = edge(MAP.pause);
+    for (let i = 0; i < 16; i++) prevB[i] = btn(i);
   }
 
   // add the pad to whatever the keyboard already does
@@ -283,9 +365,11 @@
   // The shipped player code has one walking speed. Keep its acceleration and
   // cap the speed to how far the stick is pushed, so half a stick is half speed.
   const baseUpdatePlayer = updatePlayer;
-  updatePlayer = function (g, dt) {
-    const p = g && g.player;
-    baseUpdatePlayer(g, dt);
+  updatePlayer = function (g, dt, who) {
+    const p = who || (g && g.player);
+    baseUpdatePlayer(g, dt, who);
+    // the analog cap is Player 1's pad only; Player 2 uses its own state
+    if (who && who !== g.player) return;
     if (!p || !connected || p.dead) return;
     if (keyboardX() !== 0) return;              // a key always wins
     if (p.state !== 'move' && p.state !== 'idle') return;
@@ -301,6 +385,7 @@
   const baseUpdate = update;
   update = function (dt) {
     poll();
+    pollB();
     polled = true;
     const g = GAME;
     if (g && g.mode === 'paused' && g.level) {
@@ -324,6 +409,7 @@
   render = function () {
     // a co-op guest sends input from render time: read the pad there too
     if (!polled) poll();
+    pollB();
     polled = false;
     baseRender();
     const g = (typeof GAME === 'object' && GAME) ? GAME : null;
@@ -352,15 +438,31 @@
   });
 
   window.addEventListener('gamepaddisconnected', () => {
-    connected = false;
-    lastGp = null;
-    markPad(false);
-    clear();
+    // a pad that leaves only takes its own knight's input with it
+    const list = padList();
+    connected = list.length > 1 || list.length === 1;
+    if (!list.length) { connected = false; lastGp = null; markPad(false); clear(); }
+    connectedB = padList().length > 1;
+    if (!connectedB) clearB();
   });
 
   // let the test harness drive a fake pad
+  window.__pad2 = {
+    state: padB,
+    get connected() { return connectedB; },
+    btn: i => { const gp = lastGpB; if (!gp) return false; const b = gp.buttons[i]; return !!(b && (b.pressed || b.value > 0.5)); }
+  };
+
   window.__pad = {
     state: pad,
+    get swapped() { return swapped; },
+    swap: () => { swapped = !swapped; writeSwap(); return swapped; },
+    info: () => {
+      const list = padList();
+      if (!list.length) return 'NO PADS  ·  PLAYER 2 USES THE SECOND KEYS';
+      if (list.length < 2) return 'ONE PAD  ·  PLAYER 2 USES THE SECOND KEYS';
+      return 'P1 = PAD ' + (swapped ? 2 : 1) + '  ·  P2 = PAD ' + (swapped ? 1 : 2);
+    },
     poll: poll,
     map: MAP,
     defaults: DEFAULTS,

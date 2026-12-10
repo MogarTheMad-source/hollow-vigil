@@ -184,7 +184,10 @@
     const hall = !!(window.__valhalla && window.__valhalla.stage);
 
     // reaching the hall is the reward; the other three pay on a win
-    if (hall && !wasHall && isOwned('winged')) equip('winged');
+    if (hall && !wasHall) {
+      unlock('winged');
+      if (isOwned('winged')) equip('winged');
+    }
     if (rift && !wasRift && isOwned('rift')) equip('rift');
     if (past && !wasPast && isOwned('tyrant')) equip('tyrant');
     if (hunter && !wasHunter && isOwned('silver')) equip('silver');
@@ -218,6 +221,7 @@
     if (!b || !b.dead) return;
     if (b.blackbeard) return;
     if (b.billy) return;
+    if (b.raiderking) return;   // a wasteland warlord, not one of the thirteen
     if (window.__valhalla && window.__valhalla.stage) return;
     if (g && g.level && g.level.def && (g.level.def.name === 'Valhalla' || g.level.def.name === 'The Black Tide')) return;
     recordBoss(g ? g.levelIndex : -1);

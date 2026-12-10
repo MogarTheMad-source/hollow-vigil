@@ -4,12 +4,20 @@
    existing event, boss or item. Nothing here gives rewards, changes odds or
    touches combat. The journal is kept in this browser and survives new runs.
 
-   The book has seven sections. MAIN CAMPAIGN BOSSES holds the thirteen bosses
+   The book has nine sections. MAIN CAMPAIGN BOSSES holds the thirteen bosses
    of the campaign and nothing else: they are read from the helmet store, which
    records one index per level boss. Every optional fight (random events, the
    bride's list, the Hell Warden, the leprechaun king, the silver man) lives in
    RANDOM EVENT BOSSES or SIDE QUESTS. Each entry names its own art, so a new
-   event only needs one entry and one small drawing. */
+   event only needs one entry and one small drawing.
+
+   The book is the one encyclopedia of the game. The old main-menu index pages
+   (UNLOCKS, WEAPONS, ENEMIES, BOSSES, FRIENDS) now live here: the six helmets
+   and the record in UNLOCKS, the fourteen melee types and the five rarities in
+   WEAPONS, the four roaming enemies in ENEMIES, and the vigil's helpers beside
+   the companions in FRIENDS AND COMPANIONS. Those pages are reference pages:
+   they are always readable, they show live unlock state, and they never add to
+   the written count. */
 (function () {
   'use strict';
   if (typeof GAME === 'undefined' || typeof render !== 'function') return;
@@ -19,9 +27,11 @@
   const CATS = [
     { id: 'main', label: 'MAIN CAMPAIGN BOSSES' },
     { id: 'eventbosses', label: 'RANDOM EVENT BOSSES' },
+    { id: 'weapons', label: 'WEAPONS' },
+    { id: 'enemies', label: 'ENEMIES' },
+    { id: 'companions', label: 'FRIENDS AND COMPANIONS' },
+    { id: 'unlocks', label: 'UNLOCKS' },
     { id: 'sidequests', label: 'SIDE QUESTS' },
-    { id: 'companions', label: 'COMPANIONS' },
-    { id: 'rewards', label: 'WEAPONS AND REWARDS' },
     { id: 'events', label: 'RANDOM EVENTS' },
     { id: 'discoveries', label: 'SECRETS AND DISCOVERIES' }
   ];
@@ -47,6 +57,106 @@
     return false;
   }
 
+  // ---------------------------------------------------------------- reference data
+  // The old index pages read their numbers from the live tables, so the book can
+  // never drift from the game. These pages are always readable, they show the
+  // live unlock state, and they never add to the written count.
+  const TOTAL_BOSSES = (typeof LEVEL_TOTAL === 'number') ? LEVEL_TOTAL : 13;
+
+  const AI_NAME = {
+    brute: 'BRUTE', caster: 'CASTER', flyer: 'FLYER', duelist: 'DUELIST',
+    summoner: 'SUMMONER', lord: 'LORD'
+  };
+
+  const MELEE_NOTE = {
+    longsword: 'The plain one. It does everything well and nothing badly. I keep coming back to it.',
+    cleaver: 'Heavy, ugly, and honest about it. It opens armour the way a key opens a door.',
+    rapier: 'Light and quick. It rewards a man who does not stand still.',
+    hammer: 'Slow as a sermon and twice as heavy. What it hits does not get up.',
+    scythe: 'Long reach, wide swing. Good for a crowd. Bad for a narrow hall.',
+    spear: 'The oldest answer to a longer reach: a longer stick with a point.',
+    axe: 'A working tool that learned a second job. It bites deep and comes back slow.',
+    greataxe: 'Two hands, one idea. The idea is that everything in front of me should stop.',
+    mace: 'No edge, no problem. It does not need to cut what it can crush.',
+    flail: 'A weight on a chain. It goes around shields and finds the ribs behind them.',
+    katana: 'Fast, fine, and sharp enough to make a man polite. My favourite kind of argument.',
+    daggers: 'Two short blades. You have to be close, and you have to be quick, and I am both.',
+    halberd: 'Axe, spear and hook on one shaft. It keeps the world at a distance.',
+    greatsword: 'The long answer. Heavy, wide, and it ends most conversations in one swing.'
+  };
+
+  const MELEE_TINT = {
+    longsword: '#c8d0e0', cleaver: '#b8a08a', rapier: '#e0e8f0', hammer: '#8a8a98',
+    scythe: '#9aa1bb', spear: '#c8bca4', axe: '#a88a6a', greataxe: '#8a7a66',
+    mace: '#a0a0b0', flail: '#8a8a98', katana: '#e8d76a', daggers: '#c0c8d8',
+    halberd: '#a8b0c0', greatsword: '#d8e0f0'
+  };
+
+  const MELEE = (typeof WEAPON_BASE !== 'undefined' ? WEAPON_BASE : []).map(w => ({
+    id: w.id, name: w.name, dmg: w.dmg, spd: w.spd, reach: w.reach,
+    tint: MELEE_TINT[w.id] || '#c8d0e0',
+    text: MELEE_NOTE[w.id] || 'A blade I have carried and used.'
+  }));
+
+  const ENEMY_NOTE = {
+    husk: 'WALKS AT YOU AND SWINGS', cultist: 'KEEPS ITS DISTANCE AND CASTS',
+    bat: 'FLIES, DIVES FROM ABOVE', brute: 'SLOW, SLAMS AND SENDS WAVES OUT'
+  };
+
+  function enemyStats(id) {
+    const t = (typeof ENEMY_TYPES !== 'undefined') ? ENEMY_TYPES[id] : null;
+    if (!t) return '';
+    return 'HP ' + t.hp + '  ·  DMG ' + t.dmg + '  ·  SPEED ' + t.speed + '  ·  GOLD ' + t.gold;
+  }
+
+  function helmetOwned(id) {
+    const h = seam('__helmets');
+    return !!(h && h.owned && h.owned.indexOf(id) >= 0);
+  }
+
+  function helmetStatus(id, how) {
+    const h = seam('__helmets');
+    if (h && helmetOwned(id)) return h.equipped === id ? 'WORN NOW' : 'OWNED · NOT WORN';
+    return 'LOCKED · ' + how;
+  }
+
+  // a helmet page: helm-rift holds the id rift, so the page can put it on
+  function pageHelm(e) {
+    if (!e || typeof e.id !== 'string' || e.id.indexOf('helm-') !== 0) return null;
+    return e.id.slice(5);
+  }
+
+  // wearing one from its own page: the same store the KNIGHT page writes
+  function equipPage() {
+    const rows = list();
+    const id = pageHelm(rows[sel]);
+    const h = seam('__helmets');
+    if (!id || !h) return false;
+    if (!helmetOwned(id)) { try { sfx('miss'); } catch (e) { /* no audio */ } return false; }
+    if (h.equipped === id) return true;
+    h.equip(id);
+    return true;
+  }
+
+  function recordLines() {
+    const h = seam('__helmets');
+    const r = seam('__runs');
+    const s = seam('__save');
+    const owned = (h && h.owned) ? h.owned.length : 0;
+    const total = (h && h.list) ? h.list.length : 6;
+    const bosses = (h && h.bosses) ? h.bosses.length : 0;
+    const runs = (r && r.count) || 0;
+    let save = 'NONE';
+    try {
+      const i = (s && s.info) ? s.info() : null;
+      if (i) save = 'LEVEL ' + (i.level + 1) + ' · ' + i.gold + ' GOLD';
+    } catch (e) { save = 'NONE'; }
+    return [
+      'HELMETS ' + owned + '/' + total + '  ·  BOSSES ' + bosses + '/' + TOTAL_BOSSES + '  ·  RUNS ' + runs,
+      'SAVED GAME ' + save
+    ];
+  }
+
   // the thirteen campaign bosses, in level order
   const MAIN = (typeof LEVELS !== 'undefined' && LEVELS.length) ? LEVELS : [];
 
@@ -61,10 +171,12 @@
 
   function mainEntry(i, art, text) {
     const def = MAIN[i];
+    const b = def ? def.boss : null;
     return {
       id: 'main-' + i, cat: 'main', art,
-      title: def ? def.boss.name.toUpperCase() : 'BOSS ' + (i + 1),
+      title: b ? b.name.toUpperCase() : 'BOSS ' + (i + 1),
       text,
+      stats: b ? ('HP ' + b.hp + '  ·  DMG ' + b.dmg + '  ·  ' + (AI_NAME[b.ai] || String(b.ai).toUpperCase())) : '',
       check: () => mainBeaten(i)
     };
   }
@@ -78,6 +190,104 @@
       p(8, 8, 16, 3, '#e8bd63'); p(9, 12, 14, 5, '#10141c');
       p(11, 13, 4, 2, '#8fe8ff'); p(17, 13, 4, 2, '#8fe8ff');
       p(14, 20, 4, 6, '#6a7284'); p(9, 25, 14, 5, '#3f4659');
+    },
+    godzilla(p) {
+      // a hill with a tail, plates down the back, and two lit eyes
+      p(4, 26, 26, 6, '#1a1a16');
+      p(9, 8, 12, 18, '#2a2a24');
+      p(11, 4, 8, 6, '#2a2a24');
+      p(12, 6, 2, 2, '#ffb03d'); p(17, 6, 2, 2, '#ffb03d');
+      p(10, 10, 10, 2, '#3a3a32');
+      p(22, 18, 3, 10, '#2a2a24'); p(26, 22, 3, 6, '#2a2a24');
+      p(4, 12, 5, 14, '#2a2a24');
+      p(7, 8, 2, 3, '#6a7a86'); p(7, 12, 2, 4, '#6a7a86'); p(7, 17, 2, 3, '#6a7a86');
+      p(6, 24, 4, 3, '#c8c2a8'); p(15, 24, 4, 3, '#c8c2a8');
+      p(12, 18, 6, 1, '#3a3a32');
+    },
+    heaven(p) {
+      // two gold gates, a high light, and the cloud sea under them
+      p(0, 27, 32, 5, '#ffffff');
+      p(3, 9, 26, 18, '#f4ecd8');
+      p(6, 6, 20, 4, '#ffe9a8');
+      p(8, 12, 6, 15, '#e8bd63'); p(18, 12, 6, 15, '#e8bd63');
+      p(9, 13, 4, 13, '#fff6e2'); p(19, 13, 4, 13, '#fff6e2');
+      p(14, 14, 4, 11, '#fffbe8');
+      p(13, 1, 6, 5, '#fffbe8'); p(11, 3, 10, 2, '#fff3c4');
+      p(2, 24, 6, 3, '#e0d6be'); p(24, 24, 6, 3, '#e0d6be');
+      p(9, 27, 14, 3, '#f6f0c8');
+    },
+    favor(p) {
+      // a golden blessing: a halo over a quiet flame
+      p(9, 3, 14, 2, '#ffe9a8'); p(8, 5, 2, 3, '#ffd76a'); p(22, 5, 2, 3, '#ffd76a');
+      p(12, 8, 8, 10, '#ffd76a'); p(10, 12, 12, 6, '#fff3c4');
+      p(15, 9, 2, 8, '#fffbe8');
+      p(14, 18, 4, 5, '#c8a03a'); p(11, 23, 10, 2, '#e8bd63');
+      p(4, 21, 5, 2, '#fff3c4'); p(23, 21, 5, 2, '#fff3c4');
+      p(7, 27, 18, 2, '#d8c8a4');
+    },
+    trial(p) {
+      // three candles of three heights on a marble step
+      p(2, 26, 28, 4, '#e0d2b4');
+      p(5, 13, 6, 13, '#f6ecd2'); p(7, 9, 2, 5, '#ffd76a');
+      p(13, 9, 6, 17, '#f6ecd2'); p(15, 5, 2, 5, '#ffd76a');
+      p(21, 17, 6, 9, '#f6ecd2'); p(23, 13, 2, 5, '#ffd76a');
+      p(4, 12, 8, 1, '#e8c86a'); p(12, 8, 8, 1, '#e8c86a'); p(20, 16, 8, 1, '#e8c86a');
+    },
+    scale(p, tint) {
+      // one heavy plate, ridged
+      const c = tint || '#5a7a7a';
+      p(6, 6, 20, 22, c);
+      p(6, 6, 20, 3, '#9ab0b0');
+      p(8, 10, 16, 2, '#3a5252');
+      p(8, 15, 16, 2, '#3a5252');
+      p(8, 20, 16, 2, '#3a5252');
+      p(6, 26, 20, 2, '#2a3a3a');
+      p(10, 2, 4, 5, '#9ab0b0'); p(18, 2, 4, 5, '#9ab0b0');
+    },
+    claw(p, tint) {
+      // a heavy curved claw with three points
+      const c = tint || '#e8dcc0';
+      p(6, 20, 16, 6, '#6a4a34');
+      p(8, 16, 12, 5, '#8a6a4a');
+      p(10, 10, 8, 7, c);
+      p(9, 6, 3, 6, c); p(14, 4, 3, 8, c); p(19, 6, 3, 6, c);
+      p(9, 6, 1, 4, '#ffffff'); p(14, 4, 1, 5, '#ffffff');
+      p(6, 24, 20, 3, '#4a3222');
+      p(12, 18, 4, 4, '#3a2a1e');
+    },
+    fish(p, tint) {
+      const body = tint || '#a8ecff';
+      p(5, 12, 16, 8, body); p(7, 10, 12, 3, body); p(7, 19, 12, 2, body);
+      p(2, 8, 4, 7, body); p(2, 16, 4, 7, body); p(4, 12, 3, 7, '#0d1418');
+      p(8, 14, 3, 3, '#0d1418'); p(9, 15, 1, 1, '#ffffff');
+      p(13, 12, 6, 1, '#e6faff'); p(14, 22, 6, 2, '#3f7f92');
+      p(21, 5, 2, 2, body); p(23, 3, 2, 2, body);
+    },
+    wasteland(p) {
+      // a dead city and the small sun that ended it
+      p(1, 22, 30, 8, '#4a3a2a');
+      p(2, 16, 5, 7, '#3a3028'); p(8, 12, 4, 11, '#3a3028');
+      p(13, 18, 6, 5, '#3a3028'); p(20, 14, 4, 9, '#3a3028');
+      p(25, 19, 5, 4, '#3a3028');
+      p(3, 18, 1, 2, '#241e18'); p(9, 14, 1, 2, '#241e18');
+      p(21, 16, 1, 2, '#241e18'); p(26, 20, 1, 2, '#241e18');
+      p(17, 3, 6, 5, '#ffd9a0'); p(15, 6, 10, 3, '#e0a060');
+      p(18, 8, 4, 6, '#c88a4a'); p(19, 14, 2, 8, '#a07a4a');
+      p(12, 9, 3, 2, '#c88a4a'); p(25, 8, 3, 2, '#c88a4a');
+      p(9, 24, 2, 2, '#c8e06a'); p(23, 25, 2, 2, '#c8e06a');
+    },
+    raiderking(p) {
+      // the helmet of a walking tank, with the visor lit
+      p(7, 4, 18, 4, '#8a8a76');
+      p(6, 8, 20, 14, '#6a6a5a');
+      p(8, 11, 16, 4, '#1a1a14');
+      p(8, 11, 16, 2, '#c8e06a');
+      p(9, 16, 3, 3, '#3a3a30'); p(13, 16, 3, 3, '#3a3a30');
+      p(17, 16, 3, 3, '#3a3a30'); p(21, 16, 2, 3, '#3a3a30');
+      p(5, 22, 22, 3, '#3a3a30');
+      p(4, 25, 6, 4, '#6a6a5a'); p(22, 25, 6, 4, '#6a6a5a');
+      p(9, 25, 14, 3, '#8a5a2a');
+      p(8, 1, 3, 4, '#8a8a76'); p(14, 0, 3, 5, '#8a8a76'); p(20, 1, 3, 4, '#8a8a76');
     },
     skull(p) {
       p(8, 5, 16, 13, '#e0d6c0'); p(10, 18, 12, 5, '#e0d6c0');
@@ -237,6 +447,86 @@
       p(13, 14, 6, 6, '#e8bd63'); p(15, 16, 2, 3, '#3a2a18');
       p(5, 24, 22, 3, '#5a3a18');
     },
+    mimic(p) {
+      p(4, 9, 24, 15, '#6a4322'); p(4, 7, 24, 4, '#8a5a2a');
+      p(4, 24, 24, 4, '#3a2412');
+      p(7, 15, 18, 8, '#150d07');
+      for (let i = 0; i < 5; i++) { p(8 + i * 4, 15, 2, 3, '#f4ecd8'); p(8 + i * 4, 20, 2, 3, '#f4ecd8'); }
+      p(14, 18, 6, 4, '#c8515a');
+      p(4, 10, 2, 6, '#6d7482'); p(26, 10, 2, 6, '#6d7482');
+      p(9, 8, 4, 2, '#ffd76a'); p(19, 8, 4, 2, '#ffd76a');
+      p(1, 17, 3, 2, '#f4ecd8'); p(28, 17, 3, 2, '#f4ecd8');
+    },
+    mimic_pal(p) {
+      p(8, 13, 16, 10, '#6a4322'); p(8, 11, 16, 3, '#8a5a2a');
+      p(8, 22, 16, 3, '#3a2412'); p(10, 17, 12, 4, '#150d07');
+      for (let i = 0; i < 3; i++) p(11 + i * 4, 16, 2, 3, '#f4ecd8');
+      p(12, 12, 3, 2, '#ffd76a'); p(18, 12, 3, 2, '#ffd76a');
+    },
+    mimic_tooth(p) {
+      p(10, 5, 12, 15, '#ffd76a'); p(12, 8, 8, 10, '#ffe9a8');
+      p(13, 13, 6, 10, '#e8bd63'); p(15, 22, 2, 4, '#c9971f');
+      p(11, 5, 10, 2, '#fff4cc');
+    },
+    giant(p) {
+      p(4, 18, 24, 8, '#5a5b4a'); p(8, 12, 16, 6, '#6d6e5a');
+      p(6, 20, 20, 4, '#4a4b3a'); p(10, 8, 12, 4, '#8a8b74');
+      p(8, 6, 6, 4, '#8a8b74'); p(18, 6, 6, 4, '#8a8b74');
+      p(11, 9, 3, 2, '#e8e0a0'); p(18, 9, 3, 2, '#e8e0a0');
+      p(13, 14, 6, 3, '#3f4034'); p(7, 16, 4, 4, '#5a7a3a');
+      p(22, 15, 4, 5, '#5a7a3a');
+    },
+    giant_armor(p) {
+      p(9, 4, 14, 6, '#8a8b74'); p(8, 10, 16, 10, '#a4a58c');
+      p(10, 12, 12, 6, '#8a8b74'); p(12, 13, 8, 2, '#6d6e5a');
+      p(6, 12, 3, 8, '#6d6e5a'); p(23, 12, 3, 8, '#6d6e5a');
+      p(11, 21, 4, 6, '#8a8b74'); p(17, 21, 4, 6, '#8a8b74');
+      p(9, 5, 4, 2, '#d8e0b0'); p(19, 5, 3, 2, '#d8e0b0');
+    },
+    kraken(p) {
+      p(5, 12, 22, 12, '#13343c'); p(8, 6, 16, 8, '#25606a');
+      p(10, 3, 12, 5, '#3f8a94'); p(4, 22, 24, 4, '#0a2228');
+      p(9, 10, 5, 3, '#d8fbff'); p(18, 10, 5, 3, '#d8fbff');
+      p(11, 11, 2, 2, '#101c20'); p(20, 11, 2, 2, '#101c20');
+      p(12, 17, 8, 3, '#0a1418');
+      p(2, 24, 4, 5, '#25606a'); p(26, 24, 4, 5, '#25606a');
+      p(7, 26, 3, 4, '#13343c'); p(22, 26, 3, 4, '#13343c');
+    },
+    pelican(p) {
+      p(4, 14, 24, 8, '#5a6a5a'); p(8, 8, 16, 8, '#6a7a68');
+      p(10, 4, 12, 6, '#7a8a76'); p(4, 14, 24, 2, '#8a9a86');
+      p(6, 22, 6, 4, '#8fe8ff'); p(20, 22, 6, 4, '#8fe8ff');
+      p(12, 10, 8, 4, '#2a3a3a'); p(13, 11, 6, 2, '#8fe8ff');
+      p(4, 18, 5, 6, '#3a4a3a');
+    },
+    chief(p) {
+      p(9, 4, 14, 8, '#3a6a3a'); p(8, 12, 16, 10, '#4a7a4a');
+      p(10, 14, 12, 6, '#2a5a2a'); p(11, 6, 10, 3, '#ffd76a');
+      p(6, 12, 3, 7, '#4a7a4a'); p(23, 12, 3, 7, '#4a7a4a');
+      p(11, 22, 4, 6, '#2a4a2a'); p(17, 22, 4, 6, '#2a4a2a');
+      p(24, 14, 6, 2, '#3a4a4a'); p(28, 14, 2, 2, '#8fe8ff');
+    },
+    zealot(p) {
+      p(10, 4, 12, 8, '#5a4a8a'); p(8, 2, 16, 4, '#8a7aff');
+      p(11, 8, 4, 2, '#8fe8ff'); p(18, 8, 4, 2, '#8fe8ff');
+      p(8, 12, 16, 12, '#5a4a8a'); p(6, 12, 4, 6, '#8a7aff');
+      p(22, 12, 4, 6, '#8a7aff'); p(11, 24, 4, 6, '#2a1a4a');
+      p(18, 24, 4, 6, '#2a1a4a'); p(26, 10, 3, 16, '#d8c8ff');
+      p(25, 8, 5, 3, '#ffffff');
+    },
+    ma5(p) {
+      p(3, 12, 22, 4, '#3a4a4a'); p(3, 12, 22, 1, '#5a6a6a');
+      p(6, 16, 5, 6, '#2a3a3a'); p(13, 16, 4, 5, '#2a3a3a');
+      p(23, 11, 6, 3, '#2a3a3a'); p(27, 11, 2, 2, '#8fe8ff');
+      p(8, 9, 8, 3, '#4a5a5a'); p(16, 10, 4, 2, '#8fe8ff');
+    },
+    kraken_maw(p) {
+      p(4, 12, 22, 4, '#13343c'); p(4, 12, 22, 1, '#2a6a72');
+      p(6, 8, 3, 4, '#d8e8e8'); p(11, 8, 3, 4, '#d8e8e8'); p(16, 8, 3, 4, '#d8e8e8');
+      p(6, 16, 3, 4, '#d8e8e8'); p(11, 16, 3, 4, '#d8e8e8'); p(16, 16, 3, 4, '#d8e8e8');
+      p(2, 13, 3, 2, '#0a2228'); p(25, 13, 3, 2, '#0a2228');
+      p(9, 13, 12, 2, '#5fc8d8');
+    },
     ufo(p) {
       p(6, 14, 20, 5, '#9aa1bb'); p(10, 10, 12, 5, '#c8d0e0');
       p(12, 12, 8, 3, '#8fe8ff'); p(10, 19, 3, 3, '#ffd76a');
@@ -279,6 +569,11 @@
     coin(p) {
       p(10, 8, 12, 16, '#e8bd63'); p(12, 10, 8, 12, '#a8862e');
       p(14, 12, 4, 8, '#ffd76a'); p(8, 24, 16, 3, '#8a6a1e');
+    },
+    ember(p) {
+      p(14, 6, 4, 10, '#ffd76a'); p(11, 12, 10, 8, '#ff8a3d');
+      p(9, 18, 14, 6, '#ff5c2b'); p(6, 24, 20, 3, '#3a3a44');
+      p(15, 8, 2, 6, '#fff2c0');
     }
   };
 
@@ -345,6 +640,11 @@
       check: g => bossDead(g, 'The Alien Queen')
     },
     {
+      id: 'rancor', cat: 'eventbosses', art: 'claw', title: 'THE RANCOR',
+      text: 'The Rancor is dead. It took a long time and most of my flasks. It fell in its own pit, which feels right. I took a claw on the way out.',
+      check: g => { const r = seam('__rancor'); return !!(r && r.done); }
+    },
+    {
       id: 'aquaman', cat: 'eventbosses', art: 'trident', title: 'AQUAMAN',
       text: 'Aquaman fell. I took his trident. He will not need it where he is going, and I needed it where I was standing.',
       check: g => bossDead(g, 'Aquaman')
@@ -352,7 +652,7 @@
     {
       id: 'gym', cat: 'eventbosses', art: 'badge', title: 'THE GYM LEADER',
       text: 'Beat the gym leader. He gave me a badge and a look that said "never come back". I took both.',
-      check: g => bossDead(g, 'Gym Leader')
+      check: g => { const b = seam('__gb'); return bossDead(g, 'Gym Leader') || !!(b && b.champion); }
     },
     {
       id: 'billy', cat: 'eventbosses', art: 'gun', title: 'BILLY THE KID',
@@ -365,6 +665,26 @@
       check: g => { const c = seam('__clover'); return !!(c && c.king); }
     },
     {
+      id: 'mimic-king', cat: 'eventbosses', art: 'mimic', title: 'THE MIMIC KING',
+      text: 'Found a treasure chest following me today. Turns out it had teeth. Killed the bastard. Kept his kid. The kid seems useful.',
+      check: g => { const m = seam('__mimic'); return !!(m && m.king); }
+    },
+    {
+      id: 'giant-boss', cat: 'eventbosses', art: 'giant', title: 'THE ANCIENT GIANT',
+      text: 'Thought I found a mountain. Turns out it was a sleeping giant. Woke him up. He was understandably upset. Took his clothes afterward. I\'m beginning to see a pattern.',
+      check: g => { const gi = seam('__giant'); return !!(gi && gi.beaten); }
+    },
+    {
+      id: 'pelican-zealot', cat: 'eventbosses', art: 'zealot', title: 'THE ELITE ZEALOT',
+      text: 'A Covenant commander with a sword of light and a shield that laughed at my first ten hits. The green soldier and I put it down together. It did not laugh after that.',
+      check: g => { const p = seam('__pelican'); return !!(p && p.beaten); }
+    },
+    {
+      id: 'kraken-boss', cat: 'eventbosses', art: 'kraken', title: 'THE KRAKEN',
+      text: 'Found myself in the middle of a storm. Something grabbed my leg. Then another something grabbed the boat. There was a giant squid. Killed it. Took its teeth. Lovely vacation.',
+      check: g => { const k = seam('__kraken'); return !!(k && k.beaten); }
+    },
+    {
       id: 'hellwarden', cat: 'eventbosses', art: 'demon', title: 'THE HELL WARDEN',
       text: 'The gate at the end of hell had a keeper. It had a hammer, a temper and a great many teeth. I took its gate, its hammer and its blade, and left it the teeth.',
       check: g => !!(g && g.run && g.run.hellWarden)
@@ -373,6 +693,11 @@
       id: 't1000', cat: 'eventbosses', art: 'robot', title: 'THE SILVER MAN',
       text: 'It came through a tear and it has not stopped since. Bullets annoy it. Swords annoy it. I am running out of ideas.',
       check: g => { const h = seam('__hunter'); return !!(h && h.active); }
+    },
+    {
+      id: 'raiderking', cat: 'eventbosses', art: 'raiderking', title: 'THE RAIDER KING',
+      text: 'The king of the wastes wore a tank like a coat. He hit me with a fist the size of a door, then with the ground itself. I hit him back until the tank was mine. It fits.',
+      check: g => !!(g && g.run && g.run.t45)
     },
 
     // ---- side quests: the bride's list
@@ -443,50 +768,128 @@
       text: 'One of the little green men follows me now. He does not fight. He steals. Coins find their way out of dead men\'s pockets and into mine. I have decided not to ask.',
       check: g => { const c = seam('__clover'); return !!(c && c.pal); }
     },
-
-    // ---- weapons and rewards
     {
-      id: 'lasersword', cat: 'rewards', art: 'sword', tint: '#8fe8ff', title: 'THE LASER SWORD',
+      id: 'mimic-pal', cat: 'companions', art: 'mimic_pal', title: 'THE MIMIC KID',
+      text: 'The king had a small one. It follows me now, digs up coins and looks at me with those little gold eyes. It has not bitten me. Yet.',
+      check: g => { const m = seam('__mimic'); return !!(m && m.pal); }
+    },
+
+    // ---- friends and companions: the vigil's helpers (was the menu's FRIENDS page)
+    {
+      id: 'vigil-keeper', cat: 'companions', art: 'knight', ref: true, title: 'THE VIGIL KEEPER',
+      text: 'You. The one who keeps getting up. Die and your gear waits where you fell.',
+      status: () => 'ALWAYS WITH YOU',
+      check: () => true
+    },
+    {
+      id: 'ember', cat: 'companions', art: 'ember', ref: true, title: 'THE EMBER',
+      text: 'A lit waypoint in each level. It refills your flasks: three of 48 HP.',
+      status: () => 'ONE IN EVERY LEVEL',
+      check: () => true
+    },
+    {
+      id: 'chest', cat: 'companions', art: 'chest', ref: true, title: 'THE CHEST',
+      text: 'Three per level, free to open. Gear and gold, if you live to reach them.',
+      status: () => 'THREE IN EVERY LEVEL',
+      check: () => true
+    },
+    {
+      id: 'corpse', cat: 'companions', art: 'skull', ref: true, title: 'YOUR CORPSE',
+      text: 'Your old body, lying where you died. Walk to it and take every item back.',
+      status: () => 'NOTHING IS LOST FOR GOOD',
+      check: () => true
+    },
+
+    // ---- weapons: the fourteen melee types and the five rarities
+    //      (was the menu's WEAPONS page; always readable, never counted)
+    ...MELEE.map(w => ({
+      id: 'melee-' + w.id, cat: 'weapons', art: 'sword', tint: w.tint, ref: true,
+      title: w.name.toUpperCase(),
+      text: w.text,
+      stats: () => 'DMG ' + w.dmg + '  ·  SPD ' + w.spd.toFixed(2) + '  ·  REACH ' + w.reach.toFixed(2),
+      check: () => true
+    })),
+    {
+      id: 'rarities', cat: 'weapons', art: 'coin', ref: true, title: 'THE FIVE RARITIES',
+      text: 'A drop is one type at one rarity. Rarity multiplies damage. You start with the Chipped Blade: damage 6. Gear is never lost on death.',
+      status: () => ['WORN ×1.00  ·  FINE ×1.22  ·  RARE ×1.50', 'CURSED ×1.86  ·  RELIC ×2.25'],
+      check: () => true
+    },
+    {
+      id: 'godsbane', cat: 'weapons', art: 'sword', tint: '#ffe9a8', title: 'GODSBANE',
+      text: 'The smith of the Hollow Keep forged it to kill a god, and it worked. He will not say which god. It hangs warm by the forge, and it is the best blade in the Keep.',
+      stats: () => 'DMG 30  ·  SPD 0.95  ·  REACH 1.12  ·  LEGENDARY',
+      check: g => hasBase(g, 'godsbane')
+    },
+
+    // ---- weapons: the named finds from the events
+    {
+      id: 'lasersword', cat: 'weapons', art: 'sword', tint: '#8fe8ff', title: 'THE LASER SWORD',
       text: 'Took a laser sword from the alien queen. It hums. It cuts. It is better than mine, and mine was expensive.',
       check: g => hasBase(g, 'laserblade')
     },
     {
-      id: 'trident', cat: 'rewards', art: 'trident', title: 'THE TRIDENT',
+      id: 'trident', cat: 'weapons', art: 'trident', title: 'THE TRIDENT',
       text: 'Aquaman\'s trident. Three points, no mercy. The sea gave it up and the sea can have it back when I am dead.',
       check: g => hasBase(g, 'trident')
     },
     {
-      id: 'revolver', cat: 'rewards', art: 'gun', title: 'THE REVOLVER',
+      id: 'revolver', cat: 'weapons', art: 'gun', title: 'THE REVOLVER',
       text: 'A revolver. Six shots, one hand, no manners. The West taught me and I paid attention.',
       check: g => hasBase(g, 'revolver')
     },
     {
-      id: 'mjolnir', cat: 'rewards', art: 'hammer', title: 'MJOLNIR',
+      id: 'mjolnir', cat: 'weapons', art: 'hammer', title: 'MJOLNIR',
       text: 'I am carrying Mjolnir. Yes, that one. No, I will not give it back. He can come and ask for it.',
       check: g => hasBase(g, 'mjolnir')
     },
     {
-      id: 'crown', cat: 'rewards', art: 'crown', title: 'A CROWN',
+      id: 'crown', cat: 'weapons', art: 'crown', title: 'A CROWN',
       text: 'Won a crown. It is heavy, it is gold, and it does nothing at all. I wear it anyway. It suits me.',
       check: g => { const h = seam('__helmets'); return !!(h && h.owned && h.owned.length); }
     },
     {
-      id: 'bride-katana', cat: 'rewards', art: 'sword', tint: '#e8d76a', title: "THE BRIDE'S KATANA",
+      id: 'bride-katana', cat: 'weapons', art: 'sword', tint: '#e8d76a', title: "THE BRIDE'S KATANA",
       text: 'Her katana. Sharp, light, and very rude to armour. It cuts better than it talks.',
       check: g => hasItem(g, 'beatrix')
     },
     {
-      id: 'clover-blade', cat: 'rewards', art: 'sword', tint: '#e8bd63', title: 'CROOKED GOLD',
+      id: 'rancor-claw', cat: 'weapons', art: 'claw', tint: '#ff9a5c', title: "RANCOR'S CLAW",
+      text: 'A claw the length of my arm, still heavy with the thing it came from. Slow to lift, and it ends fights in one or two swings.',
+      check: g => hasItem(g, 'rancor')
+    },
+    {
+      id: 'clover-blade', cat: 'weapons', art: 'sword', tint: '#e8bd63', title: 'CROOKED GOLD',
       text: 'A golden sword with a crooked edge. It cuts well enough. It also feels like stolen money, because it is.',
       check: g => hasItem(g, 'clover')
     },
     {
-      id: 'clover-charm', cat: 'rewards', art: 'clover', title: 'THE LUCKY CHARM',
+      id: 'clover-charm', cat: 'weapons', art: 'clover', title: 'THE LUCKY CHARM',
       text: 'A small four-leaf clover on a string. Supposedly it brings luck. Supposedly the last owner was a king. He is dead, so I have doubts.',
       check: g => { const c = seam('__clover'); return !!(c && c.charm); }
     },
     {
-      id: 'hellfire', cat: 'rewards', art: 'sword', tint: '#ff8a3d', title: 'THE HELLFIRE BLADE',
+      id: 'mimic-hoard', cat: 'weapons', art: 'mimic_tooth', title: "THE KING'S TOOTH",
+      text: 'Took a golden tooth from the hoard. It is too big for my mouth and too soft to cut with. I keep it anyway. Some things you keep because you won.',
+      check: g => { const m = seam('__mimic'); return !!(m && m.hoard); }
+    },
+    {
+      id: 'giant-armor', cat: 'weapons', art: 'giant_armor', title: "THE GIANT'S ARMOR",
+      text: 'Stone armor from the mountain that walked. Helm, chest, gauntlets and legs. Too big for me. I took it anyway. It fits better than it should.',
+      check: g => hasItem(g, 'giant')
+    },
+    {
+      id: 'pelican-ma5', cat: 'weapons', art: 'ma5', title: 'MA5 ASSAULT RIFLE',
+      text: 'A rifle from a war I do not understand. Thirty-two rounds, a light that shows where it points, and a kick like a mule. The green soldier gave it to me without a word.',
+      check: g => hasItem(g, 'pelican')
+    },
+    {
+      id: 'kraken-maw', cat: 'weapons', art: 'kraken_maw', title: "KRAKEN'S MAW",
+      text: 'A jaw of black brine, still wet, still warm. It cuts like the sea hates what it touches. I took its teeth. It is becoming a habit.',
+      check: g => hasItem(g, 'kraken')
+    },
+    {
+      id: 'hellfire', cat: 'weapons', art: 'sword', tint: '#ff8a3d', title: 'THE HELLFIRE BLADE',
       text: 'The warden\'s blade. It is warm to the touch and it hums when it cuts. I earned it in the worst place I have ever been.',
       check: g => hasBase(g, 'hellfire')
     },
@@ -543,9 +946,14 @@
       check: g => { const s = seam('__sea'); return !!(s && s.active); }
     },
     {
+      id: 'wasteland', cat: 'events', art: 'wasteland', title: 'THE WASTELAND',
+      text: 'Found a wasteland full of lunatics. Watched a miniature sun rise in the distance. Got attacked by raiders. Their leader was wearing an entire walking tank. Killed him. Took the tank. Honestly, not the worst day.',
+      check: g => { const w = seam('__wasteland'); return !!(g && g.run && (g.run.wasteland || (w && w.active))); }
+    },
+    {
       id: 'gameboy', cat: 'events', art: 'handheld', title: 'THE SMALL MACHINE',
-      text: 'Found a small machine in a chest. It pulled me inside and made me fight a gym leader. I caught a monster. Do not ask me to explain.',
-      check: g => { const b = seam('__gb'); return !!(b && b.active); }
+      text: 'Found a small machine in a chest. It pulled me into a green world of tall grass and monsters. I caught some. Do not ask me to explain.',
+      check: g => { const b = seam('__gb'); return !!(b && (b.active || b.found || b.count > 0)); }
     },
     {
       id: 'secret', cat: 'events', art: 'door', title: 'A CRACK IN THE WALL',
@@ -562,8 +970,114 @@
       text: 'Tried to take a pot of gold. Six small men in green took offence. They hit like wasps and shouted like drunks. I am still finding coins in my boots.',
       check: g => { const c = seam('__clover'); return !!(c && c.active && c.stage === 'ambush'); }
     },
+    {
+      id: 'godzilla', cat: 'events', art: 'godzilla', title: 'THE KING OF MONSTERS',
+      text: 'I was walking peacefully when a fucking mountain started chasing me. It destroyed half the countryside. I ran. I am not ashamed. Some things are above my pay grade.',
+      check: g => {
+        const gz = seam('__godzilla');
+        return !!(gz && (gz.active || (g && g.run && (g.run.godzillaSeen || g.run.godzillaDone))));
+      }
+    },
+    {
+      id: 'godzilla-scale', cat: 'events', art: 'scale', tint: '#5a7a7a', title: "GODZILLA'S SCALE",
+      text: 'A plate the size of a door, off the back of the mountain. I carry a strip of it now. It is heavier than it looks and it stops a blade dead.',
+      check: g => hasItem(g, 'godzilla')
+    },
+    {
+      id: 'heaven', cat: 'events', art: 'heaven', tint: '#ffe9a8', title: 'THE CELESTIAL SANCTUARY',
+      text: 'Apparently, even death has its benefits. Woke up in Heaven. Angels were singing, the clouds were beautiful, and nobody tried to kill me. Had to solve three bloody puzzles to get through the front door. Got a blessing out of it, though. Might consider coming back. Preferably without dying.',
+      check: g => {
+        const hv = seam('__heaven');
+        return !!(hv && (hv.active || (g && g.run && g.run.heavenSeen)));
+      }
+    },
+    {
+      id: 'heaven-trials', cat: 'events', art: 'trial', title: 'WISDOM HAS OPENED THE GATES',
+      text: 'Three trials: three candles, a riddle about a map, and three angels arguing about doors. The doubter told the truth by accident, which I have decided not to think about. The gates opened and nobody hit me. I could get used to this.',
+      check: g => { const hv = seam('__heaven'); return !!(hv && hv.completed); }
+    },
+    {
+      id: 'divine-favor', cat: 'events', art: 'favor', tint: '#ffd76a', title: 'DIVINE FAVOR',
+      text: 'A blessing from the other side, worn as a relic. It is warm, it is quiet, and it has one promise in it. When death comes knocking, the heavens may answer the door instead.',
+      check: g => { const hv = seam('__heaven'); return !!(hv && hv.favor); }
+    },
+    {
+      id: 'stepped-on', cat: 'events', art: 'skull', title: 'STEPPED ON',
+      text: 'The mountain stepped on me. I woke in hell again. The Warden asked what did it. I told him. He did not know the name. I do not think he gets out much.',
+      check: g => !!(g && g.run && g.run.steppedOn)
+    },
+    {
+      id: 'rancor-pit', cat: 'events', art: 'skull', title: 'THE RANCOR PIT',
+      text: 'Fell into a pit. Found myself in some underground creature arena. There was a giant monster waiting for me. Killed it. Took one of its claws. Starting to think people need better security around their holes.',
+      check: g => { const r = seam('__rancor'); return !!(r && (r.active || (g && g.run && g.run.rancorSeen))); }
+    },
+    {
+      id: 'pizza-run', cat: 'events', art: 'chest', title: 'PIZZA TIME',
+      text: 'Got hired to deliver a pizza to four giant turtles living in the sewers. Nearly lost the entire order several times. They tipped me with weapons. Honestly, best delivery job I\'ve ever had.',
+      check: g => { const pz = seam('__pizza'); return !!(pz && (pz.active || (g && g.run && g.run.pizzaSeen))); }
+    },
+    {
+      id: 'pizza-win', cat: 'events', art: 'chest', title: 'TIP WELL EARNED',
+      text: 'The box arrived intact. Four turtles, one pizza, no complaints. They paid me in steel and told me to come back. I may have found a second job.',
+      check: g => { const pz = seam('__pizza'); return !!(pz && pz.won); }
+    },
+    {
+      id: 'pizza-lose', cat: 'events', art: 'skull', title: 'THE ORDER WAS LOST',
+      text: 'The pizza did not survive the street. The turtles were polite about it, which was worse. No tip. No weapon. I walked home with an empty box and a lesson.',
+      check: g => { const pz = seam('__pizza'); return !!(pz && pz.failed); }
+    },
+    {
+      id: 'mimic-stalk', cat: 'events', art: 'chest', title: 'THE CHEST THAT FOLLOWED',
+      text: 'Found a chest with no owner. It was gone when I turned around, then it was behind me again. Either I am losing my mind, or that treasure has legs.',
+      check: g => { const m = seam('__mimic'); return !!(m && m.seen); }
+    },
+    {
+      id: 'giant-seen', cat: 'events', art: 'giant', title: 'THE STRANGE MOUNTAIN',
+      text: 'Found a mountain with a face in it. The mountain was breathing. I told myself it was the wind. The wind did not have a nose.',
+      check: g => { const gi = seam('__giant'); return !!(gi && gi.seen); }
+    },
+    {
+      id: 'pelican-abduct', cat: 'events', art: 'pelican', title: 'THE FLYING METAL CARRIAGE',
+      text: 'Got abducted by a flying metal carriage. Ended up defending some enormous spaceship with a green armored soldier. He barely spoke. Good fighter, though. Took his rifle. I think he likes me.',
+      check: g => { const p = seam('__pelican'); return !!(p && p.seen); }
+    },
+    {
+      id: 'pelican-chief', cat: 'events', art: 'chief', title: 'THE GREEN SOLDIER',
+      text: 'A soldier in green armor, with a gold face and a rifle that never stops. He says little. He shoots a great deal. I have decided to trust him.',
+      check: g => { const p = seam('__pelican'); return !!(p && p.chiefSeen); }
+    },
+    {
+      id: 'kraken-seen', cat: 'events', art: 'kraken', title: 'THE DROWNED STORM',
+      text: 'The road turned to water. The rain came up from below. I stepped into a hole in the world and the world was an ocean.',
+      check: g => { const k = seam('__kraken'); return !!(k && k.seen); }
+    },
+    {
+      id: 'kraken-survive', cat: 'events', art: 'kraken', title: 'WHAT THE WATER SENT',
+      text: 'The water threw arms at me. Big ones. I cut what I could and jumped the rest. The sea kept coming and I kept standing.',
+      check: g => { const k = seam('__kraken'); return !!(k && k.survived); }
+    },
+    {
+      id: 'kraken-emerge', cat: 'events', art: 'kraken', title: 'IT CAME UP',
+      text: 'The whole sea stood up. Eyes like lamps, a beak like a door. It looked at me the way a man looks at a snack.',
+      check: g => { const k = seam('__kraken'); return !!(k && k.bossSeen); }
+    },
+    {
+      id: 'giant-wake', cat: 'events', art: 'giant', title: 'THE MOUNTAIN STOOD UP',
+      text: 'Touched the mountain. The mountain stood up. The birds left in a hurry. I should have followed them.',
+      check: g => { const gi = seam('__giant'); return !!(gi && gi.awake); }
+    },
 
     // ---- secrets and discoveries
+    {
+      id: 'fish', cat: 'discoveries', art: 'fish', tint: '#a8ecff', title: 'THE DIPLOMATIC FISH',
+      text: 'Met a strange man who told me life has many doors. Then he gave me a fish. Apparently, monsters respect diplomacy now. I have questions.',
+      status: () => {
+        const r = (typeof GAME !== 'undefined' && GAME.run) ? GAME.run : null;
+        const n = (r && r.peace) ? r.peace.length : 0;
+        return n ? ['KINGS PARLEYED: ' + n + '  ·  NOT ONE BLOW STRUCK'] : ['A PERMANENT RELIC  ·  WEAR IT TO TALK'];
+      },
+      check: () => { const f = seam('__fish'); return !!(f && f.owned()); }
+    },
     {
       id: 'hoardplace', cat: 'discoveries', art: 'chest', title: 'THE WORLD IN THE CHEST',
       text: 'There is a world inside the chests. Gold, bones, and a dragon. I have a map now. It is in my head and it is not for sale.',
@@ -603,6 +1117,81 @@
       id: 'keeper', cat: 'discoveries', art: 'coin', title: 'THE KEEPER',
       text: 'A keeper appeared by the gate and sold me a sword for gold. He knew my name. I did not ask how. I paid and left.',
       check: g => { const s = seam('__shop'); return !!(s && s.keeper); }
+    },
+
+    // ---- unlocks: the six helmets and the record (was the menu's UNLOCKS page)
+    {
+      id: 'helm-vigil', cat: 'unlocks', art: 'knight', ref: true, title: 'VIGIL HELM',
+      text: 'The one I woke up in. It fits, which is more than I can say for the rest of this place.',
+      status: () => helmetStatus('vigil', 'YOURS FROM THE START'),
+      check: () => helmetOwned('vigil')
+    },
+    {
+      id: 'helm-rift', cat: 'unlocks', art: 'rift', ref: true, title: 'RIFT VISOR',
+      text: 'Glass from the tear. I pulled it out of a world that should not have been there, and it has not stopped humming.',
+      status: () => helmetStatus('rift', 'WIN THE RIFT EVENT'),
+      check: () => helmetOwned('rift')
+    },
+    {
+      id: 'helm-tyrant', cat: 'unlocks', art: 'rex', ref: true, title: 'TYRANT CREST',
+      text: 'A bone from the far past, worn as a crown. The thing it came from was bigger than the door I found it behind.',
+      status: () => helmetStatus('tyrant', 'PUT DOWN THE TYRANT KING'),
+      check: () => helmetOwned('tyrant')
+    },
+    {
+      id: 'helm-silver', cat: 'unlocks', art: 'robot', ref: true, title: 'SILVER SKULL',
+      text: 'It fits too well. I try not to think about why a machine would have a head my size.',
+      status: () => helmetStatus('silver', 'PUT DOWN THE SILVER MAN'),
+      check: () => helmetOwned('silver')
+    },
+    {
+      id: 'helm-winged', cat: 'unlocks', art: 'wing', ref: true, title: 'WINGED HELM',
+      text: 'From the hall of the slain. The heroes there had no use for it. They were already dead, and loud about it.',
+      status: () => helmetStatus('winged', 'REACH VALHALLA'),
+      check: () => helmetOwned('winged')
+    },
+    {
+      id: 'helm-thorns', cat: 'unlocks', art: 'crown', ref: true, title: 'CROWN OF THORNS',
+      text: 'Thirteen kings paid for this. It is the last helmet, and the only one that is not given. It is taken.',
+      status: () => {
+        const h = seam('__helmets');
+        if (h && helmetOwned('thorns')) return h.equipped === 'thorns' ? 'WORN NOW' : 'OWNED';
+        const bosses = (h && h.bosses) ? h.bosses.length : 0;
+        return 'LOCKED · ' + bosses + ' OF ' + TOTAL_BOSSES + ' KINGS BEATEN';
+      },
+      check: () => helmetOwned('thorns')
+    },
+    {
+      id: 'record', cat: 'unlocks', art: 'crown', ref: true, title: 'THE RECORD',
+      text: 'What this browser has earned, kept between visits: the helmets I own, the kings I have beaten, the runs I have started, and the game I left saved. It saves at each level and at an ember: S on the pause screen.',
+      status: () => recordLines(),
+      check: () => true
+    },
+
+        // ---- enemies: the four kinds that roam the levels (was the menu's ENEMIES page)
+    {
+      id: 'husk', cat: 'enemies', art: 'skull', ref: true, title: 'HUSK',
+      text: 'WALKS AT YOU AND SWINGS. Every level adds +9% damage and +2% speed to them. The last level is 3× harder than the first.',
+      stats: () => enemyStats('husk'),
+      check: () => true
+    },
+    {
+      id: 'cultist', cat: 'enemies', art: 'demon', ref: true, title: 'CULTIST',
+      text: 'KEEPS ITS DISTANCE AND CASTS. Close the gap before it finishes the words.',
+      stats: () => enemyStats('cultist'),
+      check: () => true
+    },
+    {
+      id: 'bat', cat: 'enemies', art: 'raven', ref: true, title: 'BAT',
+      text: 'FLIES, DIVES FROM ABOVE. Fast and weak. Watch the ceiling.',
+      stats: () => enemyStats('bat'),
+      check: () => true
+    },
+    {
+      id: 'brute', cat: 'enemies', art: 'beast', ref: true, title: 'BRUTE',
+      text: 'SLOW, SLAMS AND SENDS WAVES OUT. Roll through the wave, then hit back.',
+      stats: () => enemyStats('brute'),
+      check: () => true
     }
   ];
 
@@ -654,7 +1243,7 @@
 
   function record(id, quiet) {
     const e = BY_ID[id];
-    if (!e || seen[id]) return false;
+    if (!e || e.ref || seen[id]) return false;
     seen[id] = Date.now();
     save();
     if (!quiet) {
@@ -675,7 +1264,14 @@
 
   function countIn(cat) {
     let n = 0;
-    for (const e of ENTRIES) if (e.cat === cat && seen[e.id]) n++;
+    for (const e of ENTRIES) {
+      if (e.cat !== cat) continue;
+      if (e.ref) {
+        let ok = false;
+        try { ok = !!e.check(GAME); } catch (err) { ok = false; }
+        if (ok) n++;
+      } else if (seen[e.id]) n++;
+    }
     return n;
   }
 
@@ -691,12 +1287,19 @@
     return n;
   }
 
+  // pages that are always readable and never counted as written
+  function writable() {
+    let n = 0;
+    for (const e of ENTRIES) if (!e.ref) n++;
+    return n;
+  }
+
   // the watcher: read the live game, never change it
   function watch(g) {
     if (!g || !g.run) return;
     if (window.__journal && window.__journal.disabled) return;
     for (const e of ENTRIES) {
-      if (seen[e.id]) continue;
+      if (seen[e.id] || e.ref) continue;
       let hit = false;
       try { hit = !!e.check(g); } catch (err) { hit = false; }
       if (hit) record(e.id);
@@ -757,7 +1360,8 @@
 
   function openJournal() {
     if (open) return;
-    returnMode = (GAME.mode === 'play' || GAME.mode === 'paused' || GAME.mode === 'build') ? 'paused' : 'title';
+    returnMode = (GAME.mode === 'keep') ? 'keep'
+      : (GAME.mode === 'play' || GAME.mode === 'paused' || GAME.mode === 'build') ? 'paused' : 'title';
     open = true;
     cat = 0;
     sel = 0;
@@ -800,16 +1404,34 @@
     if (just.ArrowLeft) moveCat(-1);
     if (just.ArrowRight) moveCat(1);
     if (just.Escape || just.Backspace || just.KeyJ) { closeJournal(); return; }
+    // an owned helmet page puts the helmet on the knight
+    if (just.Enter || just.Space || just.KeyE) { equipPage(); return; }
     if (mouse.justDown) {
       const c = catAt(mouse.x, mouse.y);
       if (c >= 0) { cat = c; sel = 0; scroll = 0; try { sfx('swing'); } catch (e) {} return; }
       const i = entryAt(mouse.x, mouse.y);
-      if (i >= 0) { sel = i; try { sfx('swing'); } catch (e) {} return; }
+      if (i >= 0) {
+        const again = i === sel;                 // a tap on the open page wears it
+        sel = i;
+        if (again && typeof TOUCH_UI !== 'undefined' && TOUCH_UI) equipPage();
+        else { try { sfx('swing'); } catch (e) { /* no audio */ } }
+        return;
+      }
+      if (mouse.x >= DX - 10 && mouse.x <= DX + DW && mouse.y >= DY + 186 && mouse.y <= DY + 216) {
+        equipPage();
+        return;
+      }
       if (mouse.x >= PX + PW - 92 && mouse.x <= PX + PW - 16 && mouse.y >= PY + PH - 28 && mouse.y <= PY + PH - 8) {
         closeJournal();
         return;
       }
     }
+  }
+
+  function knightName() {
+    const nm = (typeof window !== 'undefined') ? window.__name : null;
+    const s = (nm && nm.text) ? String(nm.text) : 'THE KNIGHT';
+    return s.toUpperCase();
   }
 
   function drawJournal() {
@@ -823,10 +1445,12 @@
       rect(cx, cy, 3, 3, 'rgba(232,189,99,0.6)');
     }
 
-    // header
-    text("THE KNIGHT'S JOURNAL", PX + 18, PY + 10, 18, '#f0cd7c');
-    text('WRITTEN BY THE KNIGHT, AGAINST HIS WILL', PX + 18, PY + 32, 6, '#8b93a6');
-    const all = ENTRIES.length;
+    // header: the book belongs to the knight who keeps it
+    const who = knightName();
+    const head = who + "'S JOURNAL";
+    text(head, PX + 18, PY + 10, textWidth(head, 18) > 340 ? 12 : 18, '#f0cd7c');
+    text('WRITTEN BY ' + who + ', AGAINST HIS WILL', PX + 18, PY + 32, 6, '#8b93a6');
+    const all = writable();
     const got = totalSeen();
     text(got + ' / ' + all + ' WRITTEN', PX + PW - 18, PY + 12, 8, '#e8bd63', 'right');
     rect(PX + 18, PY + 42, PW - 36, 1, 'rgba(232,189,99,0.3)');
@@ -853,14 +1477,19 @@
       const e = rows[idx];
       const ry = LY + i * RH;
       const on = idx === sel;
-      const known = !!seen[e.id];
+      const known = !!seen[e.id] || !!e.ref;
       if (on) {
         rect(LX - 8, ry - 3, LW + 12, 14, 'rgba(232,189,99,0.10)');
         rect(LX - 8, ry - 3, 2, 14, '#e8bd63');
       }
       drawArt(e.art, LX, ry - 1, ART_SMALL, known, e.tint);
       text(known ? e.title : '???', LX + ART_SMALL + 6, ry, 7, known ? (on ? '#ffe6a8' : '#c8d0e0') : '#4a5262');
-      if (known) rect(LX + LW - 4, ry + 2, 3, 3, '#7fd2a0');
+      if (known) {
+        const hid = pageHelm(e);
+        const h = hid ? seam('__helmets') : null;
+        if (h && h.equipped === hid) text('WORN', LX + LW - 9, ry + 1, 6, '#e8bd63', 'right');
+        else rect(LX + LW - 4, ry + 2, 3, 3, '#7fd2a0');
+      }
     }
     if (rows.length > VISIBLE) {
       text((scroll + 1) + '-' + Math.min(rows.length, scroll + VISIBLE) + ' OF ' + rows.length,
@@ -873,7 +1502,7 @@
     rect(DX - 10, DY - 10, 1, PH - 96, 'rgba(232,189,99,0.25)');
     if (!e) {
       text('NOTHING HERE', DX, DY, 8, '#5f6879');
-    } else if (!seen[e.id]) {
+    } else if (!seen[e.id] && !e.ref) {
       drawArt(e.art, DX, DY, ART_BIG, false);
       text('???', DX + ART_BIG + 10, DY + 6, 14, '#4a5262');
       text('NOT YET WRITTEN', DX + ART_BIG + 10, DY + 26, 6, '#5f6879');
@@ -888,17 +1517,36 @@
       text(catLabel, DX + ART_BIG + 10, DY + 6 + tl.length * 13, 6, '#8b93a6');
       const top = DY + ART_BIG + 16;
       const lines = wrap(e.text, DW - 6, 7);
-      for (let i = 0; i < lines.length && top + i * 11 < DY + 206; i++) {
+      for (let i = 0; i < lines.length && top + i * 11 < DY + 176; i++) {
         text(lines[i], DX, top + i * 11, 7, '#c8d0e0');
       }
-      const d = new Date(seen[e.id]);
-      const stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-      text('WRITTEN ' + stamp, DX, DY + 214, 6, '#5f6879');
+      const st = (typeof e.stats === 'function') ? e.stats() : e.stats;
+      if (st) text(st, DX, DY + 180, 7, '#ffd76a');
+      if (e.ref) {
+        const note = (typeof e.status === 'function') ? e.status() : 'REFERENCE PAGE · ALWAYS IN THE BOOK';
+        const arr = Array.isArray(note) ? note : [note];
+        for (let i = 0; i < arr.length; i++) text(arr[i], DX, DY + 194 + i * 10, 6, '#e8bd63');
+        // an owned helmet is a cosmetic: wear it from here
+        const hid = pageHelm(e);
+        if (hid && helmetOwned(hid)) {
+          const h = seam('__helmets');
+          const worn = h && h.equipped === hid;
+          const touch = (typeof TOUCH_UI !== 'undefined' && TOUCH_UI);
+          if (!worn) {
+            text(touch ? 'TAP THE PAGE TO WEAR IT' : 'ENTER OR E TO WEAR IT',
+              DX, DY + 210, 6, '#ffe6a8');
+          }
+        }
+      } else {
+        const d = new Date(seen[e.id]);
+        const stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        text('WRITTEN ' + stamp, DX, DY + 206, 6, '#5f6879');
+      }
     }
 
     // footer
     rect(PX + 18, PY + PH - 40, PW - 36, 1, 'rgba(120,132,156,0.2)');
-    text('ARROWS  MOVE     ESC  CLOSE', PX + 18, PY + PH - 32, 6, '#6f7a90');
+    text((typeof TOUCH_UI !== 'undefined' && TOUCH_UI) ? 'TAP A SECTION OR A PAGE' : 'ARROWS  MOVE     ESC  CLOSE', PX + 18, PY + PH - 32, 6, '#6f7a90');
     text(got + ' OF ' + all + ' ENTRIES  ·  KEPT IN THIS BROWSER', PX + PW - 100, PY + PH - 32, 6, '#6f7a90', 'right');
     rect(PX + PW - 92, PY + PH - 28, 76, 20, 'rgba(232,189,99,0.12)');
     rect(PX + PW - 92, PY + PH - 28, 76, 1, 'rgba(232,189,99,0.5)');
@@ -964,6 +1612,7 @@
     get isOpen() { return open; },
     get seen() { return Object.keys(seen); },
     get total() { return ENTRIES.length; },
+    get written() { return writable(); },
     get found() { return totalSeen(); },
     get toast() { return toast ? toast.title : null; },
     get cat() { return CATS[cat] ? CATS[cat].id : null; },

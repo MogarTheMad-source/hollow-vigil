@@ -56,9 +56,42 @@ function createPlayer(g) {
   };
 }
 
+// ---------------------------------------------------------------- two players
+// The second player is a real knight in the world, not a copy of the first.
+// Each one keeps its own stats, input and health; these helpers are the only
+// way the rest of the game asks "which knight?".
+function playerStats(g, p) {
+  return (p && p.stats) || g.stats;
+}
+
+function alivePlayers(g) {
+  const out = [];
+  if (g.player && !g.player.dead) out.push(g.player);
+  if (g.p2 && !g.p2.dead) { if (g.player !== g.p2) out.push(g.p2); }
+  return out;
+}
+
+// the closest living knight to a point: enemies and bosses hunt this one
+function nearestPlayer(g, x) {
+  const list = alivePlayers(g);
+  if (!list.length) return null;
+  let best = list[0];
+  for (const p of list) if (Math.abs(p.x - x) < Math.abs(best.x - x)) best = p;
+  return best;
+}
+
+// the knight the other player controls, used for reviving and for the camera
+function otherPlayer(g, p) {
+  if (g.p2 && p !== g.p2) return g.p2;
+  if (g.player && p !== g.player) return g.player;
+  return null;
+}
+
+function inputOf(p) { return (p && p.input) || K; }
+
 function attackHitbox(g, p) {
   const heavy = p.attackType === 'heavy';
-  const w = (heavy ? 40 : 28) * g.stats.reach;
+  const w = (heavy ? 40 : 28) * playerStats(g, p).reach;
   return {
     x: p.face > 0 ? p.x + p.w - 2 : p.x - w + 2,
     y: p.y - (heavy ? 4 : 0) + 2,
@@ -67,15 +100,16 @@ function attackHitbox(g, p) {
   };
 }
 
-function playerDamage(g, heavy) {
-  let dmg = g.stats.dmg * (heavy ? 1.8 : 1);
-  const crit = Math.random() < g.stats.crit;
+function playerDamage(g, heavy, p) {
+  const st = playerStats(g, p);
+  let dmg = st.dmg * (heavy ? 1.8 : 1);
+  const crit = Math.random() < st.crit;
   if (crit) dmg *= 1.85;
   return { dmg: Math.max(1, Math.round(dmg)), crit };
 }
 
-function healPlayer(g, n) {
-  const p = g.player;
+function healPlayer(g, n, target) {
+  const p = target || g.player;
   if (!p || p.dead) return;
   const before = p.hp;
   p.hp = Math.min(p.maxHp, p.hp + n);
@@ -89,7 +123,7 @@ function startAttack(g, p, type) {
   p.state = 'attack';
   p.t = 0;
   p.attackType = type;
-  p.dur = (type === 'heavy' ? 0.6 : 0.34) / (g.stats.atkSpd || 1);
+  p.dur = (type === 'heavy' ? 0.6 : 0.34) / (playerStats(g, p).atkSpd || 1);
   p.hitSet = new Set();
   sfx('swing');
 }
@@ -123,7 +157,7 @@ function startCast(g, p) {
 function castEffect(g, p) {
   const sp = SPELLS[p.spell];
   if (!sp) return;
-  const st = g.stats;
+  const st = playerStats(g, p);
   if (sp.id === 'bolt') {
     proj(g, {
       x: p.x + p.w / 2 + p.face * 10, y: p.y + p.h / 2 - 2,
@@ -135,8 +169,8 @@ function castEffect(g, p) {
     const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
     const dmg = Math.round(sp.dmg + st.dmg);
     const box = { x: cx - 68, y: cy - 68, w: 136, h: 136 };
-    for (const e of g.enemies) if (!e.dead && overlap(box, e)) damageEnemy(g, e, dmg, cx, false);
-    if (g.boss && !g.boss.dead && overlap(box, g.boss)) damageBoss(g, g.boss, dmg, cx, false);
+    for (const e of g.enemies) if (!e.dead && overlap(box, e)) damageEnemy(g, e, dmg, cx, false, p);
+    if (g.boss && !g.boss.dead && overlap(box, g.boss)) damageBoss(g, g.boss, dmg, cx, false, p);
     for (let k = 0; k < 22; k++) {
       const a = (k / 22) * Math.PI * 2;
       g.particles.push({
@@ -175,10 +209,10 @@ function drinkFlask(g, p) {
   sfx('flask');
 }
 
-function damagePlayer(g, dmg, srcX) {
-  const p = g.player;
+function damagePlayer(g, dmg, srcX, target) {
+  const p = target || g.player;
   if (!p || p.dead || p.iframes > 0) return false;
-  const st = g.stats;
+  const st = playerStats(g, p);
   let mult = 1 - clamp(st.armor / (st.armor + 55), 0, 0.65);
   if (p.ward > 0) mult *= 0.35;
   const final = Math.max(1, Math.round(dmg * mult));
@@ -195,16 +229,20 @@ function damagePlayer(g, dmg, srcX) {
   spark(g, p.x + p.w / 2, p.y + p.h / 2, 10, '#ff8a8a', 130, 0.35);
   if (st.thorns > 0) {
     for (const e of g.enemies) {
-      if (!e.dead && Math.abs(e.x - p.x) < 70 && Math.abs(e.y - p.y) < 50) damageEnemy(g, e, st.thorns, p.x + p.w / 2, false);
+      if (!e.dead && Math.abs(e.x - p.x) < 70 && Math.abs(e.y - p.y) < 50) damageEnemy(g, e, st.thorns, p.x + p.w / 2, false, p);
     }
   }
   if (p.hp <= 0) { p.hp = 0; p.dead = true; }
   return true;
 }
 
-function updatePlayer(g, dt) {
-  const p = g.player, lv = g.level, run = g.run, st = g.stats;
+function updatePlayer(g, dt, who) {
+  const p = who || g.player;
   if (!p || p.dead) return;
+  const lv = g.level, run = g.run, st = playerStats(g, p);
+  const IN = inputOf(p);
+  const press = n => !!(IN[n] && IN[n]());
+  const held = n => !!(IN[n] && IN[n]());
 
   p.iframes = Math.max(0, p.iframes - dt);
   p.flash = Math.max(0, p.flash - dt);
@@ -212,9 +250,9 @@ function updatePlayer(g, dt) {
   p.t += dt;
   p.anim += dt;
 
-  if (K.s1()) p.spell = 0;
-  if (K.s2() && run.spells > 1) p.spell = 1;
-  if (K.s3() && run.spells > 2) p.spell = 2;
+  if (press('s1')) p.spell = 0;
+  if (press('s2') && run.spells > 1) p.spell = 1;
+  if (press('s3') && run.spells > 2) p.spell = 2;
   if (p.spell >= run.spells) p.spell = run.spells - 1;
 
   const resting = p.state === 'idle' || p.state === 'move';
@@ -226,7 +264,7 @@ function updatePlayer(g, dt) {
   }
   p.mp = Math.min(p.maxMp, p.mp + (2.4 + st.manaRegen) * dt);
 
-  const ax = (K.right() ? 1 : 0) - (K.left() ? 1 : 0);
+  const ax = (held('right') ? 1 : 0) - (held('left') ? 1 : 0);
 
   if (resting) {
     if (ax !== 0) p.face = ax;
@@ -234,20 +272,20 @@ function updatePlayer(g, dt) {
     p.vx = approach(p.vx, ax * spd, (p.onGround ? 1500 : 900) * dt);
     p.state = ax !== 0 ? 'move' : 'idle';
 
-    if ((p.onGround || p.coyote > 0) && K.jump()) {
+    if ((p.onGround || p.coyote > 0) && press('jump')) {
       p.vy = -352;
       p.onGround = false;
       p.coyote = 0;
       sfx('jump');
       spark(g, p.x + p.w / 2, p.y + p.h, 5, '#cfd6e6', 60, 0.25);
     }
-    if (!K.jumpHeld() && p.vy < -120) p.vy += 1500 * dt;
+    if (!held('jumpHeld') && p.vy < -120) p.vy += 1500 * dt;
 
-    if (K.light()) startAttack(g, p, 'light');
-    else if (K.heavy()) startAttack(g, p, 'heavy');
-    else if (K.roll()) startRoll(g, p);
-    else if (K.cast()) startCast(g, p);
-    else if (K.flask()) drinkFlask(g, p);
+    if (press('light')) startAttack(g, p, 'light');
+    else if (press('heavy')) startAttack(g, p, 'heavy');
+    else if (press('roll')) startRoll(g, p);
+    else if (press('cast')) startCast(g, p);
+    else if (press('flask')) drinkFlask(g, p);
   } else if (p.state === 'attack') {
     p.vx = approach(p.vx, p.face * 55, 700 * dt);
     if (p.t > 0.06 && p.t < 0.22) {
@@ -256,14 +294,14 @@ function updatePlayer(g, dt) {
         if (e.dead || p.hitSet.has(e)) continue;
         if (overlap(hb, e)) {
           p.hitSet.add(e);
-          const d = playerDamage(g, p.attackType === 'heavy');
-          damageEnemy(g, e, d.dmg, p.x + p.w / 2, d.crit);
+          const d = playerDamage(g, p.attackType === 'heavy', p);
+          damageEnemy(g, e, d.dmg, p.x + p.w / 2, d.crit, p);
         }
       }
       if (g.boss && !g.boss.dead && !p.hitSet.has(g.boss) && overlap(hb, g.boss)) {
         p.hitSet.add(g.boss);
-        const d = playerDamage(g, p.attackType === 'heavy');
-        damageBoss(g, g.boss, d.dmg, p.x + p.w / 2, d.crit);
+        const d = playerDamage(g, p.attackType === 'heavy', p);
+        damageBoss(g, g.boss, d.dmg, p.x + p.w / 2, d.crit, p);
       }
     }
     if (p.t >= p.dur) { p.state = 'idle'; p.t = 0; }
@@ -313,8 +351,9 @@ function createEnemy(type, x, y, level) {
   };
 }
 
-function damageEnemy(g, e, dmg, srcX, crit) {
+function damageEnemy(g, e, dmg, srcX, crit, src) {
   if (!e || e.dead) return;
+  const st = src ? playerStats(g, src) : g.stats;
   e.hp -= dmg;
   e.hurt = 0.14;
   e.iframes = 0.05;
@@ -323,22 +362,24 @@ function damageEnemy(g, e, dmg, srcX, crit) {
   spark(g, e.x + e.w / 2, e.y + e.h / 2, crit ? 12 : 7, '#ffd9a0', 120, 0.3);
   g.shake = Math.min(7, g.shake + (crit ? 5 : 3));
   sfx('hit');
-  if (g.stats.lifesteal > 0) healPlayer(g, Math.max(1, Math.round(dmg * g.stats.lifesteal)));
-  if (e.hp <= 0) killEnemy(g, e);
+  if (st.lifesteal > 0) healPlayer(g, Math.max(1, Math.round(dmg * st.lifesteal)), src);
+  if (e.hp <= 0) killEnemy(g, e, src);
 }
 
-function killEnemy(g, e) {
+function killEnemy(g, e, src) {
   e.dead = true;
   spark(g, e.x + e.w / 2, e.y + e.h / 2, 16, e.color, 170, 0.55);
   g.run.gold += e.gold;
   floatText(g, e.x + e.w / 2, e.y - 14, '+' + e.gold + 'g', '#e8bd63', 7);
-  if (g.stats.healOnKill > 0) healPlayer(g, g.stats.healOnKill);
+  const st = src ? playerStats(g, src) : g.stats;
+  if (st.healOnKill > 0) healPlayer(g, st.healOnKill, src);
   sfx('die');
 }
 
 function updateEnemy(g, e, dt) {
   if (e.dead) return;
-  const p = g.player;
+  // both knights are valid prey; the near one is hunted this frame
+  const p = nearestPlayer(g, e.x);
   if (e.iframes > 0) e.iframes -= dt;
   if (e.hurt > 0) e.hurt -= dt;
   e.t += dt;
@@ -366,7 +407,8 @@ function updateEnemy(g, e, dt) {
 }
 
 function aiHusk(g, e, dt) {
-  const p = g.player;
+  const p = nearestPlayer(g, e.x);
+  if (!p) return;
   const dx = (p.x + p.w / 2) - (e.x + e.w / 2);
   const adx = Math.abs(dx), ady = Math.abs((p.y + p.h) - (e.y + e.h));
   e.vx = 0;
@@ -382,7 +424,7 @@ function aiHusk(g, e, dt) {
     if (!e.fired) {
       e.fired = true;
       const hb = { x: e.face > 0 ? e.x + e.w : e.x - 24, y: e.y + 2, w: 24, h: e.h - 4 };
-      if (overlap(hb, p)) damagePlayer(g, e.dmg, e.x + e.w / 2);
+      if (overlap(hb, p)) damagePlayer(g, e.dmg, e.x + e.w / 2, p);
     }
     if (e.t > 0.18) { e.state = 'rec'; e.t = 0; }
   } else if (e.state === 'rec') {
@@ -391,7 +433,8 @@ function aiHusk(g, e, dt) {
 }
 
 function aiCultist(g, e, dt) {
-  const p = g.player;
+  const p = nearestPlayer(g, e.x);
+  if (!p) return;
   const dx = (p.x + p.w / 2) - (e.x + e.w / 2);
   const adx = Math.abs(dx);
   e.cool -= dt;
@@ -420,13 +463,14 @@ function aiCultist(g, e, dt) {
 }
 
 function aiBat(g, e, dt) {
-  const p = g.player;
+  const p = nearestPlayer(g, e.x);
+  if (!p) return;
   const dx = (p.x + p.w / 2) - (e.x + e.w / 2);
   const dy = (p.y + p.h / 2) - (e.y + e.h / 2);
   e.cool -= dt;
   e.face = sign(dx);
   if (e.state === 'dive') {
-    if (overlap(e, p)) damagePlayer(g, e.dmg, e.x + e.w / 2);
+    if (overlap(e, p)) damagePlayer(g, e.dmg, e.x + e.w / 2, p);
     if (e.t > 0.5) { e.state = 'idle'; e.t = 0; e.cool = 1.3; e.vx *= 0.3; e.vy *= 0.3; }
     return;
   }
@@ -442,7 +486,8 @@ function aiBat(g, e, dt) {
 }
 
 function aiBrute(g, e, dt) {
-  const p = g.player;
+  const p = nearestPlayer(g, e.x);
+  if (!p) return;
   const dx = (p.x + p.w / 2) - (e.x + e.w / 2);
   const adx = Math.abs(dx);
   e.cool -= dt;
@@ -458,7 +503,7 @@ function aiBrute(g, e, dt) {
     if (!e.fired) {
       e.fired = true;
       const hb = { x: e.x - 30, y: e.y + e.h - 20, w: e.w + 60, h: 30 };
-      if (overlap(hb, p)) damagePlayer(g, e.dmg, e.x + e.w / 2);
+      if (overlap(hb, p)) damagePlayer(g, e.dmg, e.x + e.w / 2, p);
       g.shake = Math.max(g.shake, 6);
       spark(g, e.x + e.w / 2, e.y + e.h, 12, e.accent, 140, 0.4);
       proj(g, { x: e.x + e.w / 2, y: e.y + e.h - 8, vx: 175, vy: 0, r: 6, dmg: e.dmg * 0.7, color: e.accent, life: 1.1, kind: 'wave' });
@@ -483,7 +528,8 @@ function updateProjectile(g, pr, dt) {
   pr.life -= dt;
   if (pr.life <= 0) { pr.dead = true; return; }
   if (pr.homing) {
-    const p = g.player;
+    const p = nearestPlayer(g, pr.x) || g.player;
+    if (!p) { pr.dead = true; return; }
     const a = Math.atan2((p.y + p.h / 2) - pr.y, (p.x + p.w / 2) - pr.x);
     const sp = Math.hypot(pr.vx, pr.vy) || 120;
     pr.vx = approach(pr.vx, Math.cos(a) * sp, pr.homing * 340 * dt);
@@ -508,22 +554,25 @@ function updateProjectile(g, pr, dt) {
 
   const box = { x: pr.x - pr.r, y: pr.y - pr.r, w: pr.r * 2, h: pr.r * 2 };
   if (pr.team === 'enemy') {
-    const p = g.player;
-    if (p && !p.dead && overlap(box, p)) {
-      damagePlayer(g, pr.dmg, pr.x);
+    // one bolt can find either knight, never the same one twice
+    for (const p of [g.player, g.p2]) {
+      if (!p || p === g.player && g.p2 === g.player) continue;
+      if (p.dead || !overlap(box, p)) continue;
+      damagePlayer(g, pr.dmg, pr.x, p);
       pr.dead = true;
       spark(g, pr.x, pr.y, 6, pr.color, 100, 0.25);
+      break;
     }
   } else {
     for (const e of g.enemies) {
       if (!e.dead && overlap(box, e)) {
-        damageEnemy(g, e, pr.dmg, pr.x, false);
+        damageEnemy(g, e, pr.dmg, pr.x, false, pr.src);
         pr.dead = true;
         break;
       }
     }
     if (!pr.dead && g.boss && !g.boss.dead && overlap(box, g.boss)) {
-      damageBoss(g, g.boss, pr.dmg, pr.x, false);
+      damageBoss(g, g.boss, pr.dmg, pr.x, false, pr.src);
       pr.dead = true;
     }
   }
@@ -544,7 +593,7 @@ function createBoss(def, level) {
   };
 }
 
-function damageBoss(g, b, dmg, srcX, crit) {
+function damageBoss(g, b, dmg, srcX, crit, src) {
   if (!b || b.dead) return;
   b.hp -= dmg;
   b.hurt = 0.12;
@@ -552,7 +601,8 @@ function damageBoss(g, b, dmg, srcX, crit) {
   spark(g, b.x + b.w / 2, b.y + b.h / 2, crit ? 10 : 6, '#ffe6b0', 130, 0.28);
   g.shake = Math.min(8, g.shake + (crit ? 4 : 2));
   sfx('hit');
-  if (g.stats.lifesteal > 0) healPlayer(g, Math.max(1, Math.round(dmg * g.stats.lifesteal)));
+  const st2 = src ? playerStats(g, src) : g.stats;
+  if (st2.lifesteal > 0) healPlayer(g, Math.max(1, Math.round(dmg * st2.lifesteal)), src);
   if (b.hp <= 0) { b.hp = 0; bossDie(g, b); }
 }
 
@@ -975,13 +1025,13 @@ function drawPlayer(g, p) {
     ctx.save();
     ctx.translate(9, 13);
     ctx.rotate(swing);
-    rect(0, -1, 20 * g.stats.reach, 2, p.attackType === 'heavy' ? '#ffe6b0' : blade);
+    rect(0, -1, 20 * playerStats(g, p).reach, 2, p.attackType === 'heavy' ? '#ffe6b0' : blade);
     rect(0, 1, 4, 2, '#8b6b3f');
     ctx.restore();
     ctx.globalAlpha = 0.18;
     ctx.fillStyle = accent;
     ctx.beginPath();
-    ctx.arc(9, 13, 22 * g.stats.reach, -1.2, swing);
+    ctx.arc(9, 13, 22 * playerStats(g, p).reach, -1.2, swing);
     ctx.lineTo(9, 13);
     ctx.fill();
     ctx.globalAlpha = 1;

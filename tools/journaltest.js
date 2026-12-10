@@ -68,10 +68,44 @@ function scenario(name, fn) {
 const A = make();
 const runA = A.run;
 
-scenario('the book has the seven sections', () => {
+scenario('the book has the nine sections', () => {
   const out = runA('__journal.cats.map(c => c.id)');
-  check('seven sections', out.length === 7, out.length);
-  check('in the right order', out.join(',') === 'main,eventbosses,sidequests,companions,rewards,events,discoveries', out.join(','));
+  check('nine sections', out.length === 9, out.length);
+  check('in the right order', out.join(',') === 'main,eventbosses,weapons,enemies,companions,unlocks,sidequests,events,discoveries', out.join(','));
+});
+
+scenario('the old index pages live in the book', () => {
+  const out = runA(`(() => {
+    const inCat = id => __journal.entries.filter(e => e.cat === id);
+    const ids = __journal.entries.map(e => e.id);
+    return {
+      unlocks: inCat('unlocks').map(e => e.id),
+      enemies: inCat('enemies').map(e => e.id),
+      melee: inCat('weapons').filter(e => e.id.indexOf('melee-') === 0).length,
+      friends: inCat('companions').filter(e => e.ref).map(e => e.id),
+      rewards: inCat('weapons').filter(e => !e.ref).length,
+      dupes: ids.filter((id, i) => ids.indexOf(id) !== i),
+      cats: __journal.cats.map(c => c.id)
+    };
+  })()`);
+  check('six helmets and the record', out.unlocks.length === 7, out.unlocks);
+  check('four enemies', out.enemies.join(',') === 'husk,cultist,bat,brute', out.enemies);
+  check('fourteen melee types', out.melee === 14, out.melee);
+  check('four vigil helpers', out.friends.length === 4, out.friends);
+  check('the named finds are still there', out.rewards === 15, out.rewards);
+  check('no duplicate pages after the merge', out.dupes.length === 0, out.dupes);
+  check('no old rewards section is left', out.cats.indexOf('rewards') < 0, out.cats);
+});
+
+scenario('the main menu no longer lists the indexes', () => {
+  const out = runA(`(() => ({
+    rows: __menu.menu.map(r => r.id),
+    unlocks: __journal.entries.filter(e => e.cat === 'unlocks').length
+  }))()`);
+  check('six rows', out.rows.length === 6, out.rows);
+  check('no index rows are left', ['unlocks', 'weapons', 'enemies', 'bosses', 'friends'].every(id => out.rows.indexOf(id) < 0), out.rows);
+  check('play, keep, continue, journal, knight, controls', out.rows.join(',') === 'play,keep,continue,journal,knight,controls', out.rows);
+  check('the unlocks are readable in the book', out.unlocks === 7, out.unlocks);
 });
 
 scenario('the main list is the thirteen campaign bosses', () => {
@@ -151,15 +185,16 @@ scenario('an optional kill never lands in the main list', () => {
     GAME.mode = 'play';
     __gb.disabled = false;
     __gb.enter();
-    GAME.player.x = GAME.level.arenaStart + 120;
-    GAME.player.y = GAME.level.groundY - 22;
-    for (let i = 0; i < 10; i++) __tick(1 / 60);
-    damageBoss(GAME, GAME.boss, 99999, GAME.player.x, false);
+    __gb.starter();
+    __gb.fight('gym');
+    __gb.winNow();
+    __gb.closeBattle();
+    __gb.leave();
     __tick(1 / 60);
     const main = __journal.entries.filter(e => e.cat === 'main').filter(e => __journal.has(e.id)).length;
-    return { gym: __journal.has('gym'), main, cat: (__journal.entries.filter(e => e.id === 'gym')[0] || {}).cat };
+    return { gym: __journal.has('gym'), champ: __gb.champion, mons: __gb.count, main, cat: (__journal.entries.filter(e => e.id === 'gym')[0] || {}).cat };
   })()`);
-  check('the gym leader is written', out.gym === true);
+  check('the gym leader is written', out.gym === true, out);
   check('he sits in random event bosses', out.cat === 'eventbosses', out.cat);
   check('the main list stays empty', out.main === 0, out.main);
 });
@@ -196,10 +231,10 @@ scenario('every page draws without an error', () => {
       for (let i = 0; i < rows; i++) { render(); pages++; }
     }
     __journal.close();
-    return { pages, found: __journal.found, total: __journal.total };
+    return { pages, found: __journal.found, total: __journal.total, written: __journal.written };
   })()`);
   check('all pages render', out.pages === out.total, out.pages + '/' + out.total);
-  check('all pages are written', out.found === out.total, out.found);
+  check('every writable page is written', out.found === out.written, out.found + '/' + out.written);
 });
 
 scenario('old progress loads in the new book', () => {
@@ -228,6 +263,37 @@ scenario('a new record is saved for the next session', () => {
   })()`);
   check('the store is written', out.has === true);
   check('the store carries a version', out.v === 2, out.v);
+});
+
+scenario('a helmet page wears the helmet', () => {
+  const out = runA(`(() => {
+    __helmets.reset();
+    __helmets.unlock('rift', true);
+    startNewGame();
+    GAME.mode = 'paused';
+    __journal.open();
+    __journal.cat = 'unlocks';
+    const rows = __journal.entries.filter(e => e.cat === 'unlocks');
+    const toPage = id => {
+      const at = rows.findIndex(e => e.id === id);
+      __journal.cat = 'unlocks';
+      for (let i = 0; i < at; i++) { just.ArrowDown = true; __tick(1 / 60); just.ArrowDown = false; }
+      return __journal.sel;
+    };
+    const before = __helmets.equipped;
+    toPage('helm-rift');
+    just.Enter = true; __tick(1 / 60); just.Enter = false;
+    const afterRift = __helmets.equipped;
+    // a locked one cannot be worn
+    toPage('helm-silver');
+    just.Enter = true; __tick(1 / 60); just.Enter = false;
+    const afterLocked = __helmets.equipped;
+    __journal.close();
+    return { before, afterRift, afterLocked, owned: __helmets.owned };
+  })()`);
+  check('the knight starts in the vigil helm', out.before === 'vigil', out.before);
+  check('enter wears the owned helmet', out.afterRift === 'rift', out);
+  check('a locked helmet stays off', out.afterLocked === 'rift', out);
 });
 
 console.log('');

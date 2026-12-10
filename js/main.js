@@ -152,10 +152,12 @@ function restAtEmber(g) {
   const em = g.level.ember;
   if (em.used) { msg(g, 'THE EMBER IS COLD', '#8a7a5a'); return; }
   em.used = true;
-  const p = g.player;
-  p.hp = p.maxHp;
-  p.mp = p.maxMp;
-  p.stam = p.maxStam;
+  for (const p of [g.player, g.p2]) {
+    if (!p || p.dead) continue;
+    p.hp = p.maxHp;
+    p.mp = p.maxMp;
+    p.stam = p.maxStam;
+  }
   g.run.flasks = g.run.maxFlasks;
   sfx('ember');
   spark(g, em.x, em.y, 26, '#ffb35c', 150, 0.8);
@@ -230,8 +232,11 @@ function bossDie(g, b) {
   if ((g.levelIndex + 1) % 3 === 0) run.maxFlasks = Math.min(8, run.maxFlasks + 1);
   if (g.levelIndex === 3 || g.levelIndex === 7) run.spells = Math.min(3, run.spells + 1);
   refreshStats();
-  g.player.hp = g.player.maxHp;
-  g.player.mp = g.player.maxMp;
+  for (const p of [g.player, g.p2]) {
+    if (!p || p.dead) continue;
+    p.hp = p.maxHp;
+    p.mp = p.maxMp;
+  }
   g.level.gateOpen = true;
   g.banner = {
     text: 'BOSS SLAIN',
@@ -266,9 +271,46 @@ function msg(g, s, color) {
 }
 
 // ---------------------------------------------------------------- update
+function tryInteract(g, p) {
+  if (!p || p.dead) return false;
+  const IN = inputOf(p);
+  if (!(IN.interact && IN.interact())) return false;
+  let used = false;
+  for (const c of g.level.chests) {
+    if (!c.opened && Math.abs(c.x - (p.x + p.w / 2)) < 32 && Math.abs(c.y - (p.y + p.h / 2)) < 46) {
+      openChest(g, c);
+      used = true;
+      break;
+    }
+  }
+  const em = g.level.ember;
+  if (!used && Math.abs(em.x - (p.x + p.w / 2)) < 38 && Math.abs(em.y - (p.y + p.h / 2)) < 48) {
+    restAtEmber(g);
+    used = true;
+  }
+  // the gate is used on the press, never held: an event that owns the gate
+  // (the sea lift, the Valhalla door) gets the press first
+  if (!used && partyAtGate(g, p)) {
+    nextLevel(g);
+    return true;
+  }
+  return used;
+}
+
+// the gate opens for the whole party: every living knight must stand on it
+function partyAtGate(g, p) {
+  if (!g.level.gateOpen || !p || p.dead) return false;
+  if (Math.abs(g.level.gate.x - (p.x + p.w / 2)) > 50) return false;
+  const other = otherPlayer(g, p);
+  if (other && !other.dead) return Math.abs(g.level.gate.x - (other.x + other.w / 2)) <= 90;
+  return true;
+}
+
 function updatePlay(g, dt) {
   const p = g.player;
+  const lvIndex = g.levelIndex;
   updatePlayer(g, dt);
+  if (g.p2) updatePlayer(g, dt, g.p2);
   for (const e of g.enemies) updateEnemy(g, e, dt);
   if (g.enemies.some(e => e.dead)) {
     g.enemies = g.enemies.filter(e => !e.dead);
@@ -287,39 +329,32 @@ function updatePlay(g, dt) {
     if (Math.abs(c.x - p.x) < 26 && Math.abs(c.y - p.y) < 42) reclaimCorpse(g, i);
   }
 
-  // interactions
-  if (K.interact()) {
-    let used = false;
-    for (const c of g.level.chests) {
-      if (!c.opened && Math.abs(c.x - (p.x + p.w / 2)) < 32 && Math.abs(c.y - (p.y + p.h / 2)) < 46) {
-        openChest(g, c);
-        used = true;
-        break;
-      }
-    }
-    const em = g.level.ember;
-    if (!used && Math.abs(em.x - (p.x + p.w / 2)) < 38 && Math.abs(em.y - (p.y + p.h / 2)) < 48) {
-      restAtEmber(g);
-      used = true;
-    }
-    if (!used && g.level.gateOpen && Math.abs(g.level.gate.x - (p.x + p.w / 2)) < 48) {
-      nextLevel(g);
-      return;
-    }
-  }
+  // interactions: each knight opens its own chest, rests at the ember and
+  // takes the gate. The party leaves together.
+  tryInteract(g, p);
+  if (g.levelIndex !== lvIndex) return;
+  if (g.p2) tryInteract(g, g.p2);
+  if (g.levelIndex !== lvIndex) return;
   if (just.KeyG) buyFlask(g);
 
   checkBossTrigger(g);
 
-  if (p.dead) { playerDie(g); return; }
+  // one death is not the end of the run when a friend still stands
+  if (p.dead && (!g.p2 || g.p2.dead)) { playerDie(g); return; }
 
-  const target = clamp(p.x + p.w / 2 - W * 0.45, 0, Math.max(0, g.level.width - W));
+  // the camera sits between the two knights, so both stay in view. A fallen
+  // Player 1 hands the camera to Player 2 instead of freezing it.
+  let mid = p.x + p.w / 2;
+  if (p.dead && g.p2 && !g.p2.dead) mid = g.p2.x + g.p2.w / 2;
+  else if (g.p2 && !g.p2.dead) mid = (mid + g.p2.x + g.p2.w / 2) / 2;
+  const target = clamp(mid - W * 0.45, 0, Math.max(0, g.level.width - W));
   g.cam.x = lerp(g.cam.x, target, 1 - Math.pow(0.0016, dt));
 }
 
 function checkBossTrigger(g) {
   if (g.boss || g.bossDefeated) return;
-  if (g.player.x > g.level.arenaStart + 70) {
+  const lead = g.p2 && !g.p2.dead ? Math.max(g.player.x, g.p2.x) : g.player.x;
+  if (lead > g.level.arenaStart + 70) {
     g.boss = createBoss(g.level.boss, g.levelIndex);
     g.bossIntro = 1.8;
     g.fogActive = true;
@@ -771,8 +806,15 @@ function drawDeath(g) {
 
 function drawWin(g) {
   rect(0, 0, W, H, 'rgba(10,8,2,0.86)');
+  try {
+    const nm = (typeof window !== 'undefined') ? window.__name : null;
+    const who = (nm && nm.text) ? String(nm.text).toUpperCase() : 'THE KNIGHT';
+    text(who + ' KEEPS THE VIGIL', W / 2, 78, 10, '#8b93a6', 'center');
+  } catch (e) { /* the name is optional here */ }
   text('THE VIGIL ENDS', W / 2, 96, 26, '#ffd76a', 'center');
-  text('THE HOLLOW KING FALLS. THE THRONE IS COLD.', W / 2, 136, 8, '#d8c39a', 'center');
+  text((g.run && g.run.peace && g.run.peace.indexOf(12) >= 0)
+    ? 'THE HOLLOW KING STEPS ASIDE. THE THRONE IS COLD.'
+    : 'THE HOLLOW KING FALLS. THE THRONE IS COLD.', W / 2, 136, 8, '#d8c39a', 'center');
   text('Deaths: ' + g.deaths, W / 2, 176, 9, '#c3cad8', 'center');
   text('Levels cleared: ' + LEVEL_TOTAL, W / 2, 194, 9, '#c3cad8', 'center');
   text('Gold: ' + g.run.gold, W / 2, 212, 9, '#e8bd63', 'center');

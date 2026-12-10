@@ -3,11 +3,20 @@
    Bindings are saved in this browser. */
 (function () {
   const STORE = 'hv-keys-v1';
+  const STORE2 = 'hv-keys-p2-v1';
 
   const DEFAULTS = {
     left: 'KeyA', right: 'KeyD', jump: 'Space', light: 'KeyJ', heavy: 'KeyK',
     roll: 'ShiftLeft', cast: 'KeyF', flask: 'KeyQ', interact: 'KeyE',
     build: 'Tab', pause: 'Escape'
+  };
+
+  // Player 2's own keys. The arrows are free for Player 2 during local co-op,
+  // and the punctuation row sits next to them.
+  const DEFAULTS2 = {
+    left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', light: 'Period',
+    heavy: 'Slash', roll: 'Comma', cast: 'Semicolon', flask: 'Quote',
+    interact: 'Backslash', build: 'Numpad0', pause: 'NumpadEnter'
   };
 
   const ACTIONS = [
@@ -53,29 +62,39 @@
   }
 
   const BINDS = Object.assign({}, DEFAULTS);
-  (function load() {
+  const BINDS2 = Object.assign({}, DEFAULTS2);
+  function loadMap(table, defaults, key) {
     const s = store();
     if (!s) return;
     try {
-      const raw = s.getItem(STORE);
+      const raw = s.getItem(key);
       if (!raw) return;
       const o = JSON.parse(raw);
-      for (const k in DEFAULTS) if (typeof o[k] === 'string' && o[k]) BINDS[k] = o[k];
+      for (const k in defaults) if (typeof o[k] === 'string' && o[k]) table[k] = o[k];
     } catch (e) { /* bad save: keep defaults */ }
-  })();
+  }
+  loadMap(BINDS, DEFAULTS, STORE);
+  loadMap(BINDS2, DEFAULTS2, STORE2);
 
-  function save() {
+  function save(map, key) {
     const s = store();
     if (!s) return;
-    try { s.setItem(STORE, JSON.stringify(BINDS)); } catch (e) { /* private mode */ }
+    try { s.setItem(key || STORE, JSON.stringify(map || BINDS)); } catch (e) { /* private mode */ }
   }
 
   // ---- bind the game's input helpers to the saved keys
   const pressed = code => !!code && !!just[code];
   const held = code => !!code && !!keys[code];
 
-  K.left = () => held(BINDS.left) || held('ArrowLeft');
-  K.right = () => held(BINDS.right) || held('ArrowRight');
+  // In local co-op the arrows belong to Player 2, so Player 1 must not read
+  // them. Outside co-op they keep working for the single knight.
+  function twoKnights() {
+    const c = window.__coop;
+    return !!(c && (c.local || c.p2));
+  }
+
+  K.left = () => held(BINDS.left) || (!twoKnights() && held('ArrowLeft'));
+  K.right = () => held(BINDS.right) || (!twoKnights() && held('ArrowRight'));
   K.jumpHeld = () => held(BINDS.jump);
   K.jump = () => pressed(BINDS.jump);
   K.light = () => pressed(BINDS.light) || !!just.MouseLeft;
@@ -128,7 +147,12 @@
 
   // ---- controls screen
   let sel = 0, waiting = false, deny = 0;
+  let who = 0;                  // 0 = Player 1, 1 = Player 2
   const PX = 52, PY = 34, PW = 536, PH = 268, TOP = PY + 72, ROWH = 24;
+
+  function mapFor(w) { return w ? BINDS2 : BINDS; }
+  function storeFor(w) { return w ? STORE2 : STORE; }
+  function defaultsFor(w) { return w ? DEFAULTS2 : DEFAULTS; }
 
   function rowAt(x, y) {
     for (let i = 0; i < ACTIONS.length; i++) {
@@ -142,12 +166,13 @@
   }
 
   function bind(id, code) {
-    const old = BINDS[id] || null;
-    for (const k in BINDS) {
-      if (k !== id && BINDS[k] === code) BINDS[k] = old;
+    const map = mapFor(who);
+    const old = map[id] || null;
+    for (const k in map) {
+      if (k !== id && map[k] === code) map[k] = old;
     }
-    BINDS[id] = code;
-    save();
+    map[id] = code;
+    save(map, storeFor(who));
   }
 
   function drawKeys(g) {
@@ -163,6 +188,8 @@
     text('CONTROLS', W / 2, PY + 10, 22, '#f0cd7c', 'center');
     rect(PX + 20, PY + 40, PW - 40, 1, 'rgba(232,189,99,0.3)');
     text('CLICK A CONTROL, THEN PRESS A KEY', W / 2, PY + 46, 7, '#8b93a6', 'center');
+    text(who ? 'PLAYER 2 KEYS' : 'PLAYER 1 KEYS', PX + 24, PY + 30, 8, who ? '#a8ecff' : '#e8bd63');
+    text('[1] PLAYER 1   [2] PLAYER 2', PX + PW - 24, PY + 30, 7, '#8b93a6', 'right');
 
     for (let i = 0; i < ACTIONS.length; i++) {
       const col = i < 6 ? 0 : 1;
@@ -177,7 +204,7 @@
       }
       text(ACTIONS[i].label, lx, ry + 1, 8, on ? '#ffe6a8' : '#9aa3b2');
       const live = on && waiting;
-      const txt = live ? (deny > 0 ? 'NOT ALLOWED' : 'PRESS A KEY') : keyName(BINDS[ACTIONS[i].id]);
+      const txt = live ? (deny > 0 ? 'NOT ALLOWED' : 'PRESS A KEY') : keyName(mapFor(who)[ACTIONS[i].id]);
       const cw = live ? 98 : 66;
       rect(kx - cw, ry - 3, cw, 16, live ? 'rgba(232,189,99,0.22)' : 'rgba(255,255,255,0.05)');
       rect(kx - cw, ry - 3, cw, 1, live ? '#e8bd63' : 'rgba(255,255,255,0.10)');
@@ -197,6 +224,8 @@
   function updateKeys(g) {
     const n = ACTIONS.length;
     if (deny > 0) deny = Math.max(0, deny - 1 / 60);
+    if (!waiting && just.Digit1) { who = 0; sel = 0; sfx('swing'); return; }
+    if (!waiting && just.Digit2) { who = 1; sel = 0; sfx('swing'); return; }
     if (waiting) {
       if (just.Escape) { waiting = false; sfx('miss'); return; }
       const code = Object.keys(just).filter(c => c !== 'MouseLeft')[0];
@@ -222,8 +251,8 @@
     }
     if (just.Enter || just.Space) { waiting = true; sfx('cast'); return; }
     if (just.KeyR) {
-      Object.assign(BINDS, DEFAULTS);
-      save();
+      Object.assign(mapFor(who), defaultsFor(who));
+      save(mapFor(who), storeFor(who));
       sfx('flask');
       return;
     }
@@ -280,6 +309,30 @@
     }
   };
 
+  // ---- Player 2's key set, read only by Player 2's input object
+  function p2held(id) { return held(BINDS2[id]); }
+  function p2pressed(id) { return pressed(BINDS2[id]); }
+
   // let the test harness reach the bindings
-  window.__keys = { binds: BINDS, defaults: DEFAULTS, name: keyName };
+  window.__keys = {
+    binds: BINDS,
+    binds2: BINDS2,
+    defaults: DEFAULTS,
+    defaults2: DEFAULTS2,
+    name: keyName,
+    p2: {
+      left: () => p2held('left'),
+      right: () => p2held('right'),
+      jumpHeld: () => p2held('jump'),
+      jump: () => p2pressed('jump'),
+      light: () => p2pressed('light'),
+      heavy: () => p2pressed('heavy'),
+      roll: () => p2pressed('roll'),
+      cast: () => p2pressed('cast'),
+      flask: () => p2pressed('flask'),
+      interact: () => p2pressed('interact'),
+      build: () => p2pressed('build'),
+      pause: () => p2pressed('pause')
+    }
+  };
 })();

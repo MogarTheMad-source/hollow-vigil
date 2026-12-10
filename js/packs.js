@@ -10,7 +10,7 @@
     { kind: 'armor', label: 'ARMOR' },
     { kind: 'relic', label: 'RELICS' }
   ];
-  const PER_PAGE = 10;
+  const ROWS = 10;   // rows that fit on screen; the list scrolls past them
   const LIST_X = 316, ROW_Y = 78, ROW_H = 20, ROW_W = 288;
   const TAB_Y = 52, TAB_H = 22, TAB_W = 92, TAB_GAP = 4;
 
@@ -28,31 +28,44 @@
     return inv.filter(it => it && it.kind === kind);
   }
 
-  function pagesFor(g, kind) {
-    return Math.max(1, Math.ceil(listFor(g, kind).length / PER_PAGE));
+  function maxOffset(g, kind) {
+    return Math.max(0, listFor(g, kind).length - ROWS);
   }
 
-  function pageFor(g, kind) {
-    if (!g.buildPages) g.buildPages = {};
-    const p = g.buildPages[kind] || 0;
-    const page = clamp(p, 0, pagesFor(g, kind) - 1);
-    g.buildPages[kind] = page;
-    return page;
+  // how many rows the open tab is scrolled down
+  function offsetFor(g, kind) {
+    if (!g.buildScroll) g.buildScroll = {};
+    const off = clamp(g.buildScroll[kind] || 0, 0, maxOffset(g, kind));
+    g.buildScroll[kind] = off;
+    return off;
   }
 
-  // the visible rows of the open tab, in page order
+  function setOffset(g, kind, v) {
+    g.buildScroll = g.buildScroll || {};
+    g.buildScroll[kind] = clamp(v, 0, maxOffset(g, kind));
+    g.buildPage = 0;   // old field kept for anything that still reads it
+    return g.buildScroll[kind];
+  }
+
+  // the visible rows of the open tab, in scroll order
   function visible(g) {
     if (!g || !g.run) return [];
     const kind = activeTab(g);
-    const page = pageFor(g, kind);
-    return listFor(g, kind).slice(page * PER_PAGE, page * PER_PAGE + PER_PAGE);
+    const off = offsetFor(g, kind);
+    return listFor(g, kind).slice(off, off + ROWS);
   }
   window.hvBuildList = function (g) { return visible(g); };
+  window.hvBuildScroll = function (g, n) {
+    const kind = activeTab(g);
+    const before = offsetFor(g, kind);
+    const after = setOffset(g, kind, before + n);
+    if (after !== before) { try { sfx('swing'); } catch (e) { /* no audio */ } }
+    return after;
+  };
 
   function setTab(g, kind) {
     if (activeTab(g) === kind) return;
     g.buildTab = kind;
-    g.buildPage = pageFor(g, kind);
     try { sfx('swing'); } catch (e) { /* no audio */ }
   }
 
@@ -71,7 +84,7 @@
   function rowAt(x, y) {
     if (x < LIST_X - 4 || x > LIST_X + ROW_W + 4) return -1;
     const r = Math.floor((y - (ROW_Y - 4)) / ROW_H);
-    return r >= 0 && r < PER_PAGE ? r : -1;
+    return r >= 0 && r < ROWS ? r : -1;
   }
 
   // the screen opens on the weapons tab the first time and keeps the last one after
@@ -95,29 +108,26 @@
     }
 
     const cur = activeTab(g);
-    const pages = pagesFor(g, cur);
-    if (K.scrollUp()) {
-      g.buildPages[cur] = Math.max(0, pageFor(g, cur) - 1);
-      try { sfx('swing'); } catch (e) { /* no audio */ }
-    }
-    if (K.scrollDown()) {
-      g.buildPages[cur] = Math.min(pages - 1, pageFor(g, cur) + 1);
-      try { sfx('swing'); } catch (e) { /* no audio */ }
-    }
-    g.buildPage = pageFor(g, cur);
+    const off = offsetFor(g, cur);
+    // one row per press or wheel notch, so every item can be reached
+    if (K.scrollUp()) window.hvBuildScroll(g, -1);
+    if (K.scrollDown()) window.hvBuildScroll(g, 1);
 
+    // the < > buttons move a whole screen
     if (mouse.justDown && mouse.y > 26 && mouse.y < 48) {
-      if (mouse.x > 548 && mouse.x < 576) {
-        g.buildPages[cur] = Math.max(0, g.buildPage - 1);
-        g.buildPage = g.buildPages[cur];
-        return;
-      }
-      if (mouse.x > 578 && mouse.x < 606) {
-        g.buildPages[cur] = Math.min(pages - 1, g.buildPage + 1);
-        g.buildPage = g.buildPages[cur];
-        return;
-      }
+      if (mouse.x > 548 && mouse.x < 576) { setOffset(g, cur, offsetFor(g, cur) - ROWS); return; }
+      if (mouse.x > 578 && mouse.x < 606) { setOffset(g, cur, offsetFor(g, cur) + ROWS); return; }
     }
+
+    // click the scroll track to jump through a long list
+    if (mouse.justDown && mouse.x >= 607 && mouse.x <= 618 &&
+        mouse.y >= ROW_Y - 2 && mouse.y <= ROW_Y + ROWS * ROW_H) {
+      const max = maxOffset(g, cur);
+      const k = clamp((mouse.y - (ROW_Y - 2)) / (ROWS * ROW_H), 0, 1);
+      setOffset(g, cur, Math.round(k * max));
+      return;
+    }
+    if (off !== offsetFor(g, cur)) return;   // the wheel moved the list this frame
 
     if (mouse.justDown) {
       const r = rowAt(mouse.x, mouse.y);
@@ -150,7 +160,10 @@
     }
 
     text('ARMAMENTS', px + 18, py + 12, 28, '#f0cd7c');
-    text(TOUCH_UI ? 'TAP A ROW TO EQUIP' : 'CLICK OR 1-9 TO EQUIP', px + pw - 18, py + 16, 7, '#7b8497', 'right');
+    try {
+      const nm = (typeof window !== 'undefined') ? window.__name : null;
+      if (nm && nm.text) text(String(nm.text).toUpperCase(), px + pw - 18, py + 10, 9, '#8fd8ff', 'right');
+    } catch (e) { /* the name is optional here */ }
     rect(px + 16, py + 46, pw - 32, 1, 'rgba(120,132,156,0.22)');
 
     // equipped cards
@@ -198,18 +211,20 @@
     text('+' + run.boons.mana + ' MANA', px + 172, 288, 7, '#ffd76a');
     text('LOST GEAR: ' + (g.corpses.length ? g.corpses.map(c => 'L' + (c.level + 1)).join(', ') : 'NONE'), px + 16, 304, 7, '#ff9a6a');
 
-    // ---- right side: page, tabs, rows
+    // ---- right side: scroll, tabs, rows
     const kind = activeTab(g);
     const list = listFor(g, kind);
-    const page = pageFor(g, kind);
-    const pages = pagesFor(g, kind);
-    g.buildPage = page;
+    const off = offsetFor(g, kind);
+    const max = maxOffset(g, kind);
+    const shown = Math.min(ROWS, Math.max(0, list.length - off));
+    g.buildPage = 0;
 
-    text('PAGE ' + (page + 1) + '/' + pages, 540, 31, 7, '#7b8497', 'right');
-    rect(548, 26, 26, 20, page > 0 ? 'rgba(232,189,99,0.16)' : 'rgba(255,255,255,0.03)');
-    text('<', 561, 29, 10, page > 0 ? '#f0cd7c' : '#3b4152', 'center');
-    rect(578, 26, 26, 20, page < pages - 1 ? 'rgba(232,189,99,0.16)' : 'rgba(255,255,255,0.03)');
-    text('>', 591, 29, 10, page < pages - 1 ? '#f0cd7c' : '#3b4152', 'center');
+    const label = list.length > ROWS ? (off + 1) + '-' + (off + shown) + ' OF ' + list.length : list.length + ' ITEMS';
+    text(label, 540, 31, 7, '#7b8497', 'right');
+    rect(548, 26, 26, 20, off > 0 ? 'rgba(232,189,99,0.16)' : 'rgba(255,255,255,0.03)');
+    text('<', 561, 29, 10, off > 0 ? '#f0cd7c' : '#3b4152', 'center');
+    rect(578, 26, 26, 20, off < max ? 'rgba(232,189,99,0.16)' : 'rgba(255,255,255,0.03)');
+    text('>', 591, 29, 10, off < max ? '#f0cd7c' : '#3b4152', 'center');
 
     for (let i = 0; i < TABS.length; i++) {
       const b = tabBox(i);
@@ -229,8 +244,8 @@
     }
 
     let hovered = null;
-    for (let i = 0; i < PER_PAGE; i++) {
-      const it = list[page * PER_PAGE + i];
+    for (let i = 0; i < ROWS; i++) {
+      const it = list[off + i];
       const y = ROW_Y + i * ROW_H;
       const hover = mouse.x > ix - 4 && mouse.x < 600 && mouse.y > y - 4 && mouse.y < y + 15;
       if (hover) {
@@ -247,6 +262,17 @@
       if (equipped) text('EQUIPPED', 596, y + 4, 7, '#7fd2a0', 'right');
     }
 
+    // a scroll bar shows where you are in a long list
+    if (list.length > ROWS) {
+      const trackY = ROW_Y - 2, trackH = ROWS * ROW_H - 2;
+      rect(610, trackY, 4, trackH, 'rgba(255,255,255,0.06)');
+      rect(610, trackY, 1, trackH, 'rgba(0,0,0,0.4)');
+      const thumbH = Math.max(18, Math.round(trackH * ROWS / list.length));
+      const thumbY = trackY + Math.round((trackH - thumbH) * (max ? off / max : 0));
+      rect(610, thumbY, 4, thumbH, 'rgba(232,189,99,0.6)');
+      rect(610, thumbY, 4, 1, '#ffe6a8');
+    }
+
     // rarity legend + hover detail
     text('RARITY', ix, 288, 7, '#6f7a90');
     for (let i = 0; i < RARITY.length; i++) {
@@ -254,7 +280,7 @@
       text(RARITY[i].name.toUpperCase(), ix + 50 + i * 44, 288, 7, RARITY[i].color);
     }
     if (hovered) text(itemDesc(hovered), ix, 304, 7, '#c9d2e4');
-    text(TOUCH_UI ? 'TAP A TAB TO SWITCH  ·  TAP A ROW TO EQUIP' : 'LEFT / RIGHT SWITCH TAB  ·  UP / DOWN PAGE  ·  TAB / ESC CLOSE',
+    text(TOUCH_UI ? 'TAP < > FOR MORE  ·  TAP A ROW TO EQUIP' : 'LEFT / RIGHT TAB  ·  UP / DOWN OR WHEEL SCROLLS  ·  TAB / ESC CLOSE',
       px + pw / 2, 322, 7, '#5f6879', 'center');
   };
 

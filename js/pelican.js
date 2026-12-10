@@ -1,0 +1,1307 @@
+/* Hollow Vigil: the Pelican.
+   One run in a hundred, a UNSC dropship falls out of the sky, takes the knight
+   aboard and drops him on Reach. Help the green soldier hold the line, put the
+   Elite Zealot down, take the rifle, and ride home. */
+(function () {
+  'use strict';
+  if (typeof GAME === 'undefined' || typeof update !== 'function') return;
+  if (typeof createBoss !== 'function' || typeof updateBoss !== 'function') return;
+
+  const CHANCE = 0.01;
+  const BATTLE_NAME = 'Reach: The Last Line';
+  const ARRIVE_TIME = 1.7;
+  const ABDUCT_TIME = 2.4;
+  const INTRO_TIME = 2.6;
+  const DEATH_TIME = 3.0;
+  const LEAVE_TIME = 3.0;
+
+  let stage = 'none';   // none | arrive | abduct | battle | zealot | dying | reward | leaving
+  let back = null;
+  let pelican = null;   // { x, y, t, hatch }
+  let lift = 0;
+  let arriveT = 0;
+  let abductT = 0;
+  let introT = 0;
+  let deathT = 0;
+  let leaveT = 0;
+  let wave = 0;         // 0..4 waves, then the zealot
+  let waveT = 0;
+  let waveGap = 0;
+  let chief = null;     // the ally in the field
+  let chiefShot = 0;
+  let bubble = null;
+  let lineT = 0;
+  let lineStep = 0;
+  let zealot = null;
+  let grenade = null;
+  let shieldHit = 0;
+  let rewardGiven = false;
+
+  function say(s) {
+    try { sfx(s); } catch (e) { /* no audio */ }
+  }
+
+  function banner(t, sub, c) {
+    GAME.banner = { text: t, sub: sub || '', t: 3.8, color: c || '#8fe8ff' };
+  }
+
+  function note(id) {
+    try {
+      if (window.__journal && window.__journal.record && !window.__journal.disabled) window.__journal.record(id);
+    } catch (e) { /* the journal is optional */ }
+  }
+
+  function mainLevel(i) {
+    return typeof LEVELS !== 'undefined' && !!LEVELS[i] && !!LEVELS[i].name;
+  }
+
+  function isBattle(lv) {
+    return !!(lv && lv.def && lv.def.name === BATTLE_NAME);
+  }
+
+  // ---------------------------------------------------------------- the field
+  function battleLevel(g) {
+    const groundY = 300;
+    const width = 1700;
+    const plats = [
+      { x: -80, y: -400, w: 80, h: H + 800, wall: true },
+      { x: 0, y: groundY, w: width, h: 74, g: true },
+      { x: width, y: -400, w: 80, h: H + 800, wall: true }
+    ];
+    for (const px of [250, 560, 900, 1180]) {
+      plats.push({ x: px, y: 252, w: 110, h: 14, oneway: true });
+    }
+    plats.push({ x: 420, y: 210, w: 90, h: 12, oneway: true });
+    plats.push({ x: 1040, y: 206, w: 90, h: 12, oneway: true });
+    return {
+      index: g.levelIndex,
+      def: {
+        name: BATTLE_NAME,
+        sky: ['#2a3a4a', '#5a6a72'],
+        far: '#3a4a52', mid: '#4a5a60',
+        stone: '#5a6a6a', stoneDark: '#2e3a3c', top: '#8a9a96',
+        accent: '#8fe8ff'
+      },
+      width, groundY,
+      plats, grounds: [plats[1]], deco: [],
+      arenaStart: width + 900,
+      spawn: { x: 120, y: groundY - 40 },
+      ember: { x: 170, y: groundY - 24, used: false },
+      chests: [],
+      gate: { x: 52, y: groundY - 78 },
+      gateOpen: false,
+      boss: null
+    };
+  }
+
+  function makeChief(g) {
+    const p = g.player;
+    return {
+      x: p.x + 40, y: p.y, w: 14, h: 24, face: 1,
+      hp: 400, maxHp: 400, shootT: 0.8, anim: 0, muzzle: 0, aim: 0, tgt: null, atk: 0
+    };
+  }
+
+  function enterBattle(g) {
+    if (!g || !g.run || !g.player || !g.level) return false;
+    if (isBattle(g.level)) return false;
+    const p = g.player;
+    back = {
+      level: g.level, index: g.levelIndex, boss: g.boss, bossDefeated: g.bossDefeated,
+      enemies: g.enemies, corpses: g.corpses, gateOpen: g.level.gateOpen,
+      x: p.x, y: p.y, cam: g.cam.x
+    };
+    const lv = battleLevel(g);
+    g.level = lv;
+    g.levelIndex = back.index;
+    g.enemies = [];
+    g.projectiles = [];
+    g.particles = [];
+    g.boss = null;
+    g.bossDefeated = false;
+    g.fogActive = false;
+    g.bossIntro = 0;
+    p.dead = false;
+    p.hp = p.maxHp;
+    p.mp = p.maxMp;
+    p.stam = p.maxStam;
+    p.x = lv.spawn.x;
+    p.y = lv.spawn.y;
+    p.vx = 0;
+    p.vy = 0;
+    p.state = 'idle';
+    p.t = 0;
+    p.iframes = 2;
+    p.safeX = p.x;
+    p.safeY = p.y;
+    g.cam.x = 0;
+    g.shake = 8;
+    chief = makeChief(g);
+    zealot = null;
+    grenade = null;
+    wave = 0;
+    waveT = 0;
+    waveGap = 1.2;
+    rewardGiven = false;
+    stage = 'battle';
+    g.run.pelican = 'active';
+    g.run.pelicanSeen = true;
+    g.run.pelicanChief = true;
+    banner('REACH: THE LAST LINE', 'HELP THE GREEN SOLDIER HOLD THE LINE', '#8fe8ff');
+    bubble = { text: 'Well. That is a lot of sky.', t: 3.6 };
+    note('pelican-abduct');
+    note('pelican-chief');
+    say('boss');
+    return true;
+  }
+
+  function leaveBattle(g) {
+    if (!g || !back) return false;
+    const s = back;
+    back = null;
+    stage = 'none';
+    chief = null;
+    zealot = null;
+    grenade = null;
+    const p = g.player;
+    g.level = s.level;
+    g.levelIndex = s.index;
+    g.boss = s.boss;
+    g.bossDefeated = s.bossDefeated;
+    g.enemies = (s.enemies || []).filter(e => e && !e.dead);
+    g.corpses = s.corpses || [];
+    g.projectiles = [];
+    g.particles = [];
+    p.dead = false;
+    p.x = s.x;
+    p.y = s.y;
+    p.vx = 0;
+    p.vy = 0;
+    p.state = 'idle';
+    p.t = 0;
+    p.iframes = 1.6;
+    p.safeX = p.x;
+    p.safeY = p.y;
+    g.cam.x = clamp(s.cam, 0, Math.max(0, g.level.width - W));
+    g.shake = 0;
+    g.mode = 'play';
+    bubble = null;
+    g.run.pelican = 'won';
+    banner('THE PELICAN SETS YOU DOWN', 'BACK ON THE ROAD  ·  THE RIFLE IS YOURS', '#8fe8ff');
+    say('level');
+    return true;
+  }
+
+  // ---------------------------------------------------------------- the reward
+  function ma5Item() {
+    return {
+      uid: ITEM_UID++, kind: 'weapon', rarity: 4, base: 'ma5',
+      firearm: true, name: 'MA5 Assault Rifle', dmg: 18, spd: 1.0, reach: 1.0,
+      pelican: true, desc: 'UNSC issue. Thirty-two rounds. The green soldier did not say goodbye.'
+    };
+  }
+
+  function giveReward(g) {
+    if (!g || !g.run || rewardGiven) return false;
+    rewardGiven = true;
+    g.run.pelicanMaw = true;
+    g.run.pelicanRifle = true;
+    g.run.chief = true;
+    g.run.chiefOn = true;
+    if (!g.run.inventory.some(it => it && it.base === 'ma5')) {
+      const rifle = ma5Item();
+      g.run.inventory.push(rifle);
+      equipItem(g, rifle);
+    }
+    g.run.boons.hp += 10;
+    g.run.boons.dmg += 1;
+    refreshStats();
+    if (g.player) {
+      g.player.hp = g.player.maxHp;
+      g.player.mp = g.player.maxMp;
+    }
+    note('pelican-ma5');
+    try { if (window.__save && window.__save.save) window.__save.save(); } catch (e) { /* no save */ }
+    banner('MA5 ASSAULT RIFLE', 'MASTER CHIEF CAN BE SUMMONED  ·  THE PELICAN IS WAITING', '#8fe8ff');
+    say('pickup');
+    return true;
+  }
+
+  // ---------------------------------------------------------------- the waves
+  const COVENANT = [
+    { type: 'husk', name: 'GRUNT', color: '#8a7a4a', accent: '#5a4a2a', hp: 0.8, dmg: 0.8 },
+    { type: 'husk', name: 'JACKAL', color: '#6a7a5a', accent: '#3a4a2a', hp: 1.0, dmg: 0.9 },
+    { type: 'brute', name: 'ELITE', color: '#5a4a8a', accent: '#2a1a4a', hp: 1.3, dmg: 1.1 }
+  ];
+
+  function spawnWave(g) {
+    const n = wave < 2 ? 4 : 5;
+    const lv = g.levelIndex || 0;
+    for (let i = 0; i < n; i++) {
+      const kind = wave < 2 ? COVENANT[i % 2] : COVENANT[i % 3];
+      const x = 980 + i * 90 + rand(-20, 20);
+      const e = createEnemy(kind.type, x, g.level.groundY, lv);
+      e.covenant = true;
+      e.covName = kind.name;
+      e.color = kind.color;
+      e.accent = kind.accent;
+      e.hp = Math.round(e.hp * kind.hp * (1 + wave * 0.12));
+      e.maxHp = e.hp;
+      e.dmg = Math.round(e.dmg * kind.dmg);
+      e.gold = 4 + wave;
+      g.enemies.push(e);
+    }
+    wave++;
+    waveT = 0;
+    banner(wave <= 2 ? 'HOLD THE PERIMETER' : 'THE ASSAULT', 'WAVE ' + wave + '  ·  COVENANT INBOUND', '#8fe8ff');
+    say('boss');
+  }
+
+  function startZealot(g) {
+    stage = 'zealot';
+    introT = INTRO_TIME;
+    const def = {
+      name: 'Elite Zealot', ai: 'zealot', color: '#8a5aff',
+      hp: Math.round(520 * (1 + (g.levelIndex || 0) * 0.05)),
+      dmg: 20 + Math.floor((g.levelIndex || 0) * 1.2),
+      w: 54, h: 92, x: g.level.width - 360, y: g.level.groundY - 92
+    };
+    const b = createBoss(def, g.levelIndex);
+    b.zealot = true;
+    b.shield = 260;
+    b.maxShield = 260;
+    b.shieldT = 0;
+    b.rise = INTRO_TIME;
+    b.state = 'intro';
+    b.attack = 'sword';
+    b.hp = def.hp;
+    b.maxHp = def.hp;
+    g.boss = b;
+    g.bossIntro = 0;
+    g.fogActive = false;
+    zealot = b;
+    g.run.pelicanZealot = true;
+    note('pelican-zealot');
+    banner('ELITE ZEALOT', 'THE COVENANT COMMANDER HAS COME FOR THE SHIP', '#8a5aff');
+    bubble = { text: 'Oh, you have got to be kidding me.', t: 4.0 };
+    say('boss');
+  }
+
+  function targetX(b) {
+    const p = GAME && GAME.player;
+    return p ? p.x + p.w / 2 : b.x - 200;
+  }
+
+  function pickAttack(b) {
+    const deck = ['sword', 'lunge', 'grenade'];
+    let a = deck[Math.floor(Math.random() * deck.length)];
+    let guard = 0;
+    while (a === b.attack && guard++ < 5) a = deck[Math.floor(Math.random() * deck.length)];
+    b.attack = a;
+    b.dur = b.enraged ? 0.38 : 0.55;
+    b.did = false;
+    b.fired = 0;
+    setBoss(b, 'tell');
+    say('cast');
+  }
+
+  function zealotAI(g, b, dt) {
+    const p = g.player;
+    if (b.rise > 0) {
+      b.rise -= dt;
+      b.vx = 0;
+      if (b.rise <= 0) {
+        setBoss(b, 'idle');
+        b.cool = 0.7;
+        b.rise = 0;
+        banner('ELITE ZEALOT', 'THE LAST STAND', '#8a5aff');
+        say('boss');
+      }
+      return;
+    }
+    b.t += dt;
+    b.anim += dt;
+    if (b.hurt > 0) b.hurt -= dt;
+    if (b.iframes > 0) b.iframes -= dt;
+    if (b.shieldFlash > 0) b.shieldFlash -= dt;
+    if (b.shieldT > 0) b.shieldT -= dt;
+    if (!b.enraged && b.hp <= b.maxHp * 0.5) {
+      b.enraged = true;
+      b.phase = 2;
+      g.shake = 12;
+      spark(g, b.x + b.w / 2, b.y + 30, 40, '#8a5aff', 240, 0.9);
+      banner("ZEALOT'S FURY", 'THE SWORD IS ALREADY LIT', '#ff8a3d');
+      say('boss');
+    }
+    if (!p || p.dead) return;
+    if (b.state === 'idle') {
+      b.cool -= dt;
+      if (b.cool <= 0) {
+        if (b.shield < b.maxShield * 0.35 && b.shieldT <= 0 && Math.random() < 0.5) {
+          b.attack = 'recharge';
+          b.dur = 0.7;
+          b.did = false;
+          setBoss(b, 'tell');
+        } else pickAttack(b);
+      }
+    } else if (b.state === 'tell') {
+      if (b.t >= (b.dur || 0.55)) setBoss(b, 'act');
+    } else if (b.state === 'act') {
+      runZealotAttack(g, b);
+    } else if (b.state === 'rec') {
+      if (b.t > (b.dur || 0.5)) {
+        setBoss(b, 'idle');
+        b.cool = b.enraged ? rand(0.35, 0.7) : rand(0.8, 1.25);
+      }
+    }
+  }
+
+  function runZealotAttack(g, b) {
+    const p = g.player;
+    const fast = b.enraged;
+    if (b.attack === 'sword') {
+      if (!b.did && b.t > 0.24) {
+        b.did = true;
+        const cx = b.x + b.w / 2;
+        if (p && Math.abs((p.x + p.w / 2) - cx) < 90 && Math.abs((p.y + p.h) - (b.y + b.h)) < 60) {
+          damagePlayer(g, b.dmg, cx);
+        }
+        g.shake = 8;
+        spark(g, cx + (p && p.x < b.x ? -40 : 40), b.y + 50, 12, '#8a5aff', 160, 0.4);
+        say('hit');
+      }
+      if (b.t > (fast ? 0.45 : 0.6)) { setBoss(b, 'rec'); b.dur = 0.4; }
+    } else if (b.attack === 'lunge') {
+      if (!b.did && b.t > 0.2) {
+        b.did = true;
+        const dir = p && p.x < b.x ? -1 : 1;
+        b.vx = dir * (fast ? 620 : 480);
+        b.lungeT = 0.32;
+        say('swing');
+      }
+      if (b.lungeT > 0) {
+        b.lungeT -= 1 / 60;
+        b.x += b.vx / 60;
+        b.x = clamp(b.x, 80, g.level.width - 140);
+        if (p && Math.abs((p.x + p.w / 2) - (b.x + b.w / 2)) < 46 && Math.abs((p.y + p.h) - (b.y + b.h)) < 60) {
+          damagePlayer(g, b.dmg * 0.9, b.x);
+          b.lungeT = 0;
+        }
+      }
+      if (b.t > (fast ? 0.55 : 0.75)) { b.vx = 0; setBoss(b, 'rec'); b.dur = 0.45; }
+    } else if (b.attack === 'grenade') {
+      if (!b.fired && b.t > 0.3) {
+        b.fired = 1;
+        const sx = b.x + b.w / 2, sy = b.y + 20;
+        const tx = p ? p.x + p.w / 2 : b.x - 200;
+        const dx = tx - sx;
+        const t = 0.9;
+        proj(g, {
+          x: sx, y: sy, vx: dx / t, vy: -260, r: 6, dmg: 0,
+          color: '#8a5aff', team: 'enemy', life: 2.2, solid: false,
+          kind: 'plasmagrenade', grav: 520, fuse: 0.9
+        });
+        say('throw');
+      }
+      if (b.t > 0.9) { setBoss(b, 'rec'); b.dur = 0.45; }
+    } else if (b.attack === 'recharge') {
+      if (!b.did && b.t > 0.5) {
+        b.did = true;
+        b.shield = Math.min(b.maxShield, b.shield + 120);
+        b.shieldT = 4;
+        spark(g, b.x + b.w / 2, b.y + 40, 24, '#8fe8ff', 180, 0.7);
+        floatText(g, b.x + b.w / 2, b.y - 10, 'SHIELDS', '#8fe8ff', 8);
+        say('cast');
+      }
+      if (b.t > 1.1) { setBoss(b, 'rec'); b.dur = 0.5; }
+    } else {
+      setBoss(b, 'rec');
+      b.dur = 0.4;
+    }
+  }
+
+  // ---------------------------------------------------------------- the ally
+  function allyStep(g, dt) {
+    if (!chief || !g.player) return;
+    const p = g.player;
+    chief.anim += dt;
+    chief.atk = Math.max(0, (chief.atk || 0) - dt);
+    if (chief.muzzle > 0) chief.muzzle -= dt;
+    const dx = (p.x + p.w / 2) - (chief.x + chief.w / 2);
+    if (Math.abs(dx) > 420) {
+      chief.x = p.x - (p.face >= 0 ? 34 : -34);
+      chief.y = p.y;
+    } else if (Math.abs(dx) > 46) {
+      chief.x += Math.sign(dx) * 90 * dt;
+      chief.face = Math.sign(dx);
+    }
+    chief.y = p.y;
+
+    // the shot lands with the muzzle flash: raise the rifle, then fire
+    if (chief.aim > 0) {
+      chief.aim -= dt;
+      if (chief.aim <= 0 && chief.tgt) chiefFire(g, chief.tgt);
+      if (chief.aim > 0) return;
+    }
+    chief.shootT -= dt;
+    if (chief.shootT > 0) return;
+    // pick the nearest Covenant or the boss
+    let best = null, bd = 460;
+    for (const e of g.enemies || []) {
+      if (!e || e.dead) continue;
+      const d = Math.abs((e.x + e.w / 2) - (chief.x + chief.w / 2));
+      if (d < bd) { bd = d; best = e; }
+    }
+    if (g.boss && !g.boss.dead) {
+      const d = Math.abs((g.boss.x + g.boss.w / 2) - (chief.x + chief.w / 2));
+      if (d < bd) { bd = d; best = g.boss; }
+    }
+    if (!best) { chief.tgt = null; return; }
+    chief.face = best.x > chief.x ? 1 : -1;
+    chief.shootT = 0.78;
+    chief.aim = 0.13;
+    chief.atk = 0.26;                 // raise, burst, lower
+    chief.tgt = best;
+  }
+
+  function chiefFire(g, target) {
+    if (!chief || !target || target.dead) return;
+    chief.muzzle = 0.14;
+    const sx = chief.x + chief.w / 2 + chief.face * 12;
+    const sy = chief.y + 10;
+    const tx = target.x + target.w / 2;
+    const ty = target.y + target.h * 0.4;
+    const a = Math.atan2(ty - sy, tx - sx);
+    proj(g, {
+      x: sx, y: sy, vx: Math.cos(a) * 760, vy: Math.sin(a) * 760,
+      r: 2, dmg: 11 + Math.floor((g.levelIndex || 0) * 0.6), color: '#8fe8ff',
+      team: 'player', life: 0.9, solid: true, kind: 'ma5shot'
+    });
+    spark(g, sx, sy, 5, '#8fe8ff', 100, 0.14);
+    say('hit');
+  }
+
+  // ---------------------------------------------------------------- hooks
+  const baseUpdateBoss = updateBoss;
+  updateBoss = function (g, b, dt) {
+    if (b && b.zealot) { if (!b.dead) zealotAI(g, b, dt); return; }
+    baseUpdateBoss(g, b, dt);
+  };
+
+  const baseDamageBoss = damageBoss;
+  damageBoss = function (g, b, dmg, srcX, crit) {
+    if (b && b.zealot) {
+      if (b.rise > 0 || b.dead || b.state === 'intro') return;
+      if (b.shield > 0) {
+        b.shield = Math.max(0, b.shield - dmg);
+        b.shieldFlash = 0.16;
+        b.shieldT = 4;
+        floatText(g, b.x + b.w / 2, b.y - 8, String(dmg), '#8fe8ff', 8);
+        spark(g, b.x + b.w / 2, b.y + 40, 8, '#8fe8ff', 130, 0.25);
+        sfx('hit');
+        g.shake = Math.min(7, g.shake + 2);
+        return;
+      }
+      b.shieldT = 4;
+    }
+    baseDamageBoss(g, b, dmg, srcX, crit);
+  };
+
+  const baseBossDie = bossDie;
+  bossDie = function (g, b) {
+    if (b && b.zealot) {
+      if (b.dead) return;
+      b.dead = true;
+      b.hp = 0;
+      stage = 'dying';
+      deathT = DEATH_TIME;
+      g.projectiles = [];
+      g.shake = 15;
+      g.bossDefeated = false;
+      g.fogActive = false;
+      if (g.run) { g.run.pelican = 'won'; g.run.pelicanBeaten = true; }
+      note('pelican-zealot');
+      banner('THE ZEALOT FALLS', 'THE LINE HOLDS', '#8fe8ff');
+      spark(g, b.x + b.w / 2, b.y + b.h / 2, 60, '#8a5aff', 280, 1.4);
+      say('bossdie');
+      return;
+    }
+    baseBossDie(g, b);
+  };
+
+  const basePlayerDie = playerDie;
+  playerDie = function (g) {
+    if (stage === 'battle' || stage === 'zealot') {
+      if (g && g.run) g.run.pelican = 'failed';
+    }
+    basePlayerDie(g);
+  };
+
+  function step(g, dt) {
+    if (!g || !g.player || !g.level) return;
+    if (bubble) { bubble.t -= dt; if (bubble.t <= 0) bubble = null; }
+    if (stage === 'arrive') {
+      arriveT -= dt;
+      if (pelican) { pelican.t += dt; pelican.y = Math.min(170, -80 + (1 - arriveT / ARRIVE_TIME) * 250); }
+      if (arriveT <= 0) {
+        stage = 'abduct';
+        abductT = ABDUCT_TIME;
+        lift = 0;
+        banner('UNSC PELICAN', 'REAR HATCH OPEN  ·  YOU ARE BEING TAKEN', '#8fe8ff');
+        bubble = { text: 'A flying metal carriage. Wonderful.', t: 3.2 };
+        say('boss');
+      }
+      return;
+    }
+    if (stage === 'abduct') {
+      abductT -= dt;
+      const p = g.player;
+      p.vx = 0;
+      p.vy = 0;
+      p.state = 'idle';
+      if (pelican) {
+        pelican.y = Math.max(40, pelican.y - dt * 30);
+        p.x = pelican.x - 44;
+        p.y = pelican.y + 14;
+      }
+      lift = 0;
+      if (abductT <= 0) enterBattle(g);
+      return;
+    }
+    if (stage === 'battle') {
+      allyStep(g, dt);
+      if (g.enemies.length === 0) {
+        waveGap -= dt;
+        if (waveGap <= 0) {
+          if (wave < 4) { spawnWave(g); waveGap = 1.6; }
+          else startZealot(g);
+        }
+      }
+      return;
+    }
+    if (stage === 'zealot') {
+      allyStep(g, dt);
+      if (introT > 0) introT -= dt;
+      return;
+    }
+    if (stage === 'dying') {
+      allyStep(g, dt);
+      deathT -= dt;
+      if (deathT <= 0) {
+        if (g.boss) g.boss = null;
+        zealot = null;
+        giveReward(g);
+        stage = 'reward';
+        leaveT = LEAVE_TIME;
+        banner('THE PELICAN RETURNS', 'THE RIFLE IS YOURS  ·  THE GREEN SOLDIER NODS', '#8fe8ff');
+      }
+      return;
+    }
+    if (stage === 'reward') {
+      leaveT -= dt;
+      if (leaveT <= 0) leaveBattle(g);
+    }
+  }
+
+  const baseUpdate = update;
+  update = function (dt) {
+    baseUpdate(dt);
+    const g = GAME;
+    if (!g || !g.player || !g.level) return;
+    if (stage === 'arrive' || stage === 'abduct' || stage === 'battle' || stage === 'zealot' ||
+        stage === 'dying' || stage === 'reward') step(g, dt);
+    else if (stage === 'none' && g.mode === 'play' && g.run && g.run.pelican === 'dormant' &&
+             g.run.pelicanLevel === g.levelIndex && !isBattle(g.level)) {
+      // the dropship comes for the knight a moment after the level starts
+      arriveT = ARRIVE_TIME;
+      pelican = { x: g.player.x + 20, y: -80, t: 0 };
+      stage = 'arrive';
+      g.run.pelican = 'active';
+      g.run.pelicanSeen = true;
+      note('pelican-abduct');
+      banner('A SHIP FALLS OUT OF THE SKY', 'IT IS COMING STRAIGHT FOR YOU', '#8fe8ff');
+      say('boss');
+    }
+  };
+
+  const baseLoadLevel = loadLevel;
+  loadLevel = function (i, fresh) {
+    if (back && (stage === 'battle' || stage === 'zealot')) {
+      if (GAME && GAME.run) GAME.run.pelican = 'failed';
+    }
+    if (GAME && GAME.run && GAME.run.pelican === 'dormant' &&
+        typeof GAME.run.pelicanLevel === 'number' && i > GAME.run.pelicanLevel) {
+      GAME.run.pelican = 'missed';
+    }
+    stage = 'none';
+    back = null;
+    pelican = null;
+    chief = null;
+    zealot = null;
+    grenade = null;
+    bubble = null;
+    lift = 0;
+    baseLoadLevel(i, fresh);
+    const g = GAME;
+    if (!g || !g.run || !g.level || !mainLevel(i)) return;
+    if (g.run.pelican === undefined) {
+      const hit = Math.random() < CHANCE;
+      g.run.pelican = hit ? 'dormant' : 'none';
+      if (hit) {
+        const total = typeof LEVEL_TOTAL === 'number' ? LEVEL_TOTAL : 13;
+        g.run.pelicanLevel = 1 + Math.floor(Math.random() * Math.max(1, total - 3));
+      }
+    }
+  };
+
+  const baseStartNewGame = startNewGame;
+  startNewGame = function () {
+    stage = 'none';
+    back = null;
+    pelican = null;
+    chief = null;
+    zealot = null;
+    grenade = null;
+    bubble = null;
+    lift = 0;
+    baseStartNewGame();
+  };
+
+  // ---------------------------------------------------------------- art
+  function withCam(g, fn) {
+    ctx.save();
+    ctx.translate(-Math.round(g.cam.x || 0), 0);
+    fn();
+    ctx.restore();
+  }
+
+  function drawPelican(g) {
+    if (!pelican || (stage !== 'arrive' && stage !== 'abduct')) return;
+    withCam(g, () => {
+      const x = Math.round(pelican.x), y = Math.round(pelican.y);
+      // thrusters
+      ctx.globalAlpha = 0.5;
+      rect(x - 40, y + 34, 10, 18, '#8fe8ff');
+      rect(x + 30, y + 34, 10, 18, '#8fe8ff');
+      ctx.globalAlpha = 1;
+      // hull
+      rect(x - 52, y - 10, 104, 34, '#5a6a5a');
+      rect(x - 44, y - 22, 88, 16, '#6a7a68');
+      rect(x - 30, y - 30, 60, 10, '#7a8a76');
+      rect(x - 52, y - 10, 104, 4, '#8a9a86');
+      rect(x - 60, y + 2, 10, 14, '#4a5a4a');
+      rect(x + 50, y + 2, 10, 14, '#4a5a4a');
+      // cockpit
+      rect(x + 26, y - 18, 18, 10, '#2a3a3a');
+      rect(x + 28, y - 16, 14, 6, '#8fe8ff');
+      // rear hatch
+      const open = stage === 'abduct' ? 1 : Math.min(1, pelican.t / ARRIVE_TIME);
+      rect(x - 52, y + 8, 18, 16 + open * 10, '#3a4a3a');
+      rect(x - 50, y + 10, 14, 12 + open * 8, open > 0.5 ? '#0a1418' : '#2a3a2a');
+      // UNSC mark
+      rect(x - 8, y + 2, 16, 8, '#2a3a2a');
+      rect(x - 4, y + 4, 8, 4, '#8fe8ff');
+      text('UNSC PELICAN', x, y - 40, 7, '#8fe8ff', 'center');
+    });
+  }
+
+  function drawField(g) {
+    const grd = ctx.createLinearGradient(0, 0, 0, H);
+    grd.addColorStop(0, '#2a3a4a');
+    grd.addColorStop(0.55, '#4a5a62');
+    grd.addColorStop(1, '#2a3438');
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, 0, W, H);
+
+    // the Pillar of Autumn, huge on the horizon
+    const ax = 380 - (g.cam.x * 0.12) % 900;
+    ctx.globalAlpha = 0.55;
+    rect(ax, 90, 300, 60, '#3a4a52');
+    rect(ax + 40, 70, 220, 30, '#46565e');
+    rect(ax + 80, 54, 140, 22, '#52626a');
+    rect(ax + 120, 40, 60, 18, '#5e6e76');
+    rect(ax + 290, 110, 80, 26, '#2e3e46');
+    rect(ax + 20, 150, 260, 10, '#2e3e46');
+    for (let i = 0; i < 8; i++) rect(ax + 30 + i * 32, 100, 10, 8, '#8fe8ff');
+    ctx.globalAlpha = 1;
+
+    // distant hills and smoke
+    for (let i = 0; i < 5; i++) {
+      const x = i * 260 - (g.cam.x * 0.3) % 260;
+      rect(x, 220, 220, 80, '#3a4a44');
+      rect(x + 40, 200, 120, 30, '#42524a');
+    }
+    for (let i = 0; i < 4; i++) {
+      const x = 120 + i * 220 - (g.cam.x * 0.5) % 220;
+      ctx.globalAlpha = 0.18;
+      rect(x, 120 - (i % 2) * 30, 40, 120, '#1a2428');
+      ctx.globalAlpha = 1;
+    }
+
+    // UNSC wall and sandbags on the deck line
+    const y = g.level.groundY;
+    for (let x = Math.floor(g.cam.x / 120) * 120; x < g.cam.x + W + 120; x += 120) {
+      rect(x, y - 34, 90, 34, '#4a5a5a');
+      rect(x, y - 34, 90, 3, '#6a7a76');
+      rect(x + 8, y - 26, 30, 10, '#3a4a4a');
+      rect(x + 50, y - 26, 30, 10, '#3a4a4a');
+    }
+    // wrecked warthog
+    const wx = 760 - (g.cam.x * 0.9) % 1200;
+    if (wx > -120 && wx < W + 120) {
+      rect(wx, y - 30, 70, 22, '#4a5a3a');
+      rect(wx + 8, y - 40, 40, 12, '#3a4a2a');
+      rect(wx + 14, y - 38, 28, 8, '#2a3a2a');
+      rect(wx + 6, y - 10, 14, 10, '#1a2420');
+      rect(wx + 50, y - 10, 14, 10, '#1a2420');
+      rect(wx + 66, y - 26, 18, 8, '#3a4a2a');
+    }
+    // crates
+    for (const cx of [340, 640, 1120, 1420]) {
+      const x = cx - g.cam.x;
+      if (x < -60 || x > W + 60) continue;
+      rect(x, y - 26, 30, 26, '#5a6a4a');
+      rect(x, y - 26, 30, 3, '#7a8a6a');
+      rect(x + 4, y - 18, 22, 2, '#3a4a2a');
+    }
+    // plasma burns
+    for (let i = 0; i < 6; i++) {
+      const x = ((i * 173 + g.time * 6) % (W + 40)) - 20;
+      ctx.globalAlpha = 0.18;
+      rect(x, y - 6, 18, 4, '#8a5aff');
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function drawCovenant(g, e) {
+    const x = Math.round(e.x), y = Math.round(e.y);
+    const hurt = e.hurt > 0;
+    const col = hurt ? '#ffffff' : (e.color || '#5a4a8a');
+    const dark = hurt ? '#ffffff' : (e.accent || '#2a1a4a');
+    const elite = e.type === 'brute';
+    const h = e.h;
+    // legs
+    rect(x + 3, y + h - 10, 4, 10, dark);
+    rect(x + e.w - 7, y + h - 10, 4, 10, dark);
+    // body
+    rect(x + 2, y + 8, e.w - 4, h - 18, col);
+    rect(x + 2, y + 8, e.w - 4, 3, dark);
+    // head and helmet
+    rect(x + 4, y, e.w - 8, 9, col);
+    rect(x + 3, y - 2, e.w - 6, 4, dark);
+    rect(x + 6, y + 3, 3, 2, '#8fe8ff');
+    rect(x + e.w - 9, y + 3, 3, 2, '#8fe8ff');
+    // plasma pistol / rifle
+    rect(x + (e.face > 0 ? e.w - 2 : -6), y + 12, 8, 3, '#3a4a5a');
+    rect(x + (e.face > 0 ? e.w + 4 : -8), y + 12, 3, 3, '#8a5aff');
+    if (elite) {
+      rect(x + 1, y + 6, e.w - 2, 4, '#8a7aff');
+      rect(x + 6, y - 4, e.w - 12, 3, '#8a7aff');
+    }
+    if (hurt) {
+      ctx.globalAlpha = 0.35;
+      rect(x, y, e.w, h, '#ffffff');
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function drawChief(g) {
+    if (!chief) return;
+    const x = Math.round(chief.x), y = Math.round(chief.y);
+    const f = chief.face || 1;
+    // legs
+    rect(x + 3, y + 16, 4, 8, '#2a4a2a');
+    rect(x + 9, y + 16, 4, 8, '#2a4a2a');
+    // body
+    rect(x + 2, y + 6, 12, 12, '#3a6a3a');
+    rect(x + 2, y + 6, 12, 2, '#5a8a4a');
+    rect(x + 4, y + 10, 8, 4, '#2a5a2a');
+    // shoulders
+    rect(x, y + 6, 4, 5, '#4a7a4a');
+    rect(x + 12, y + 6, 4, 5, '#4a7a4a');
+    // helmet with gold visor
+    rect(x + 3, y, 10, 7, '#3a6a3a');
+    rect(x + 4, y + 1, 8, 3, '#ffd76a');
+    rect(x + 5, y + 2, 6, 1, '#fff2b0');
+    // rifle
+    rect(x + (f > 0 ? 13 : -7), y + 9, 8, 3, '#3a4a4a');
+    rect(x + (f > 0 ? 20 : -9), y + 9, 3, 2, '#8fe8ff');
+    if (chief.muzzle > 0) {
+      ctx.globalAlpha = 0.8;
+      rect(x + (f > 0 ? 23 : -12), y + 8, 5, 4, '#8fe8ff');
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function drawZealot(g, b) {
+    const x = Math.round(b.x), y = Math.round(b.y);
+    const hurt = b.hurt > 0;
+    const col = hurt ? '#ffffff' : '#5a4a8a';
+    const light = hurt ? '#ffffff' : '#8a7aff';
+    const dark = hurt ? '#ffffff' : '#2a1a4a';
+    const rise = b.rise > 0 ? b.rise / INTRO_TIME : 0;
+    ctx.save();
+    ctx.translate(0, Math.round(rise * 60));
+    // legs
+    rect(x + 10, y + 62, 12, 30, dark);
+    rect(x + 32, y + 62, 12, 30, dark);
+    rect(x + 6, y + 88, 18, 6, '#1a102a');
+    rect(x + 30, y + 88, 18, 6, '#1a102a');
+    // torso
+    rect(x + 8, y + 24, 38, 42, col);
+    rect(x + 8, y + 24, 38, 5, light);
+    rect(x + 14, y + 34, 26, 6, dark);
+    // shoulders
+    rect(x, y + 22, 12, 16, light);
+    rect(x + 42, y + 22, 12, 16, light);
+    // head and helmet
+    rect(x + 16, y + 6, 22, 18, col);
+    rect(x + 14, y + 2, 26, 8, light);
+    rect(x + 18, y + 12, 18, 5, '#0a1418');
+    rect(x + 20, y + 13, 5, 2, '#8fe8ff');
+    rect(x + 29, y + 13, 5, 2, '#8fe8ff');
+    // mandibles
+    rect(x + 18, y + 20, 4, 4, light);
+    rect(x + 32, y + 20, 4, 4, light);
+    // energy sword
+    const sx = x + (b.face > 0 ? 50 : -22);
+    ctx.globalAlpha = 0.4;
+    rect(sx - 4, y + 30, 8, 34, '#8a5aff');
+    ctx.globalAlpha = 1;
+    rect(sx, y + 32, 3, 30, '#d8c8ff');
+    rect(sx - 1, y + 32, 5, 3, '#ffffff');
+    rect(x + (b.face > 0 ? 44 : 2), y + 40, 8, 4, '#2a1a4a');
+    // shield shimmer
+    if (b.shield > 0) {
+      ctx.globalAlpha = 0.10 + (b.shieldFlash > 0 ? 0.25 : 0) + Math.sin(g.time * 4) * 0.03;
+      rect(x - 4, y - 2, b.w + 8, b.h + 6, '#8fe8ff');
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+    if (b.enraged && !b.dead) {
+      ctx.globalAlpha = 0.10 + Math.sin(g.time * 6) * 0.04;
+      rect(x - 10, y, b.w + 20, b.h, '#ff7a4a');
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function drawGrenade(g) {
+    for (const pr of g.projectiles || []) {
+      if (!pr || pr.dead || pr.kind !== 'plasmagrenade') continue;
+      const x = Math.round(pr.x), y = Math.round(pr.y);
+      rect(x - 5, y - 5, 10, 10, '#3a2a5a');
+      rect(x - 3, y - 3, 6, 6, '#8a5aff');
+      ctx.globalAlpha = 0.3;
+      rect(x - 8, y - 8, 16, 16, '#8a5aff');
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // a richer battlefield pass (overrides the earlier draft)
+  function drawField(g) {
+    const grd = ctx.createLinearGradient(0, 0, 0, H);
+    grd.addColorStop(0, '#1e2a36');
+    grd.addColorStop(0.5, '#4a5a66');
+    grd.addColorStop(1, '#2a3438');
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, 0, W, H);
+
+    // stars
+    for (let i = 0; i < 50; i++) {
+      const x = ((i * 97 - g.cam.x * 0.02) % (W + 20) + W + 20) % (W + 20) - 10;
+      const y = 6 + (i * 37) % 150;
+      ctx.globalAlpha = 0.2 + 0.5 * Math.abs(Math.sin(g.time * 1.2 + i));
+      rect(x, y, i % 7 === 0 ? 2 : 1, i % 7 === 0 ? 2 : 1, '#dce8ff');
+    }
+    ctx.globalAlpha = 1;
+
+    // the Pillar of Autumn, huge on the horizon
+    const ax = 250 - (g.cam.x * 0.06) % 720;
+    ctx.globalAlpha = 0.96;
+    rect(ax - 34, 92, 40, 44, '#24323a');
+    rect(ax - 46, 100, 16, 28, '#8fe8ff');
+    rect(ax - 40, 104, 8, 20, '#d8fbff');
+    rect(ax, 78, 340, 64, '#1a262e');
+    rect(ax + 26, 60, 280, 22, '#24323a');
+    rect(ax + 70, 44, 200, 18, '#2e3e46');
+    rect(ax + 120, 32, 110, 14, '#3a4a52');
+    rect(ax + 336, 88, 54, 30, '#1a262e');
+    rect(ax + 386, 96, 26, 16, '#141e24');
+    rect(ax, 78, 340, 2, '#3a4a52');
+    rect(ax, 140, 340, 2, '#0e161a');
+    for (let i = 0; i < 13; i++) rect(ax + 34 + i * 24, 96, 10, 4, '#8fe8ff');
+    for (let i = 0; i < 9; i++) rect(ax + 80 + i * 24, 66, 8, 3, '#5ac8e8');
+    rect(ax + 150, 108, 90, 3, '#2e3e46');
+    ctx.globalAlpha = 1;
+    text('PILLAR OF AUTUMN', ax + 170, 158, 6, 'rgba(143,232,255,0.55)', 'center');
+
+    // a second frigate and a Covenant phantom
+    const fx = 760 - (g.cam.x * 0.10) % 900;
+    ctx.globalAlpha = 0.5;
+    rect(fx, 70, 120, 18, '#2e3e46');
+    rect(fx + 20, 58, 70, 12, '#3a4a52');
+    rect(fx + 110, 74, 24, 10, '#24323a');
+    for (let i = 0; i < 4; i++) rect(fx + 24 + i * 18, 64, 6, 2, '#8fe8ff');
+    ctx.globalAlpha = 1;
+    const px = 980 - (g.cam.x * 0.16) % 1100;
+    if (px > -80 && px < W + 80) {
+      ctx.globalAlpha = 0.55;
+      rect(px, 54, 70, 14, '#4a3a6a');
+      rect(px + 14, 44, 40, 10, '#5a4a7a');
+      rect(px + 6, 68, 10, 8, '#3a2a5a');
+      rect(px + 54, 68, 10, 8, '#3a2a5a');
+      rect(px + 30, 48, 10, 4, '#8a5aff');
+      ctx.globalAlpha = 1;
+    }
+
+    // distant hills, smoke and fire
+    for (let i = 0; i < 5; i++) {
+      const x = i * 260 - (g.cam.x * 0.3) % 260;
+      rect(x, 220, 220, 80, '#3a4a44');
+      rect(x + 40, 200, 120, 30, '#42524a');
+    }
+    for (let i = 0; i < 5; i++) {
+      const x = 120 + i * 220 - (g.cam.x * 0.5) % 220;
+      ctx.globalAlpha = 0.16;
+      rect(x, 110 - (i % 2) * 30, 40, 130, '#1a2428');
+      ctx.globalAlpha = 1;
+    }
+    // explosions on the horizon
+    for (let i = 0; i < 3; i++) {
+      const ex = 300 + i * 380 - (g.cam.x * 0.4) % 1140;
+      if (ex < -60 || ex > W + 60) continue;
+      const f = 0.5 + 0.5 * Math.sin(g.time * 3 + i * 2.1);
+      ctx.globalAlpha = 0.25 + f * 0.35;
+      rect(ex, 190, 26, 16, '#ff9a4a');
+      rect(ex + 6, 184, 14, 10, '#ffd76a');
+      ctx.globalAlpha = 0.12 + f * 0.1;
+      rect(ex - 6, 150, 38, 40, '#ff7a4a');
+      ctx.globalAlpha = 1;
+    }
+
+    const y = g.level.groundY;
+    // UNSC bunker and tower
+    const bx = 220 - g.cam.x;
+    if (bx > -160 && bx < W + 160) {
+      rect(bx, y - 84, 110, 84, '#3a4a4a');
+      rect(bx, y - 84, 110, 4, '#5a6a6a');
+      rect(bx + 10, y - 60, 26, 60, '#1a2428');
+      rect(bx + 70, y - 70, 24, 16, '#2a3a3a');
+      rect(bx + 74, y - 66, 16, 8, '#8fe8ff');
+      rect(bx + 96, y - 120, 3, 36, '#4a5a5a');
+      ctx.globalAlpha = 0.5;
+      rect(bx + 94, y - 124, 7, 4, '#8fe8ff');
+      ctx.globalAlpha = 1;
+      rect(bx + 30, y - 96, 2, 12, '#4a5a5a');
+      rect(bx + 32, y - 96, 18, 10, '#3a5a7a');
+    }
+    // sandbag line and UNSC troopers
+    for (const sx of [340, 700, 1100, 1460]) {
+      const x = sx - g.cam.x;
+      if (x < -80 || x > W + 80) continue;
+      for (let i = 0; i < 3; i++) rect(x + i * 5, y - 8 - i * 5, 30 - i * 3, 5, '#6a6a4a');
+      rect(x, y - 8, 34, 2, '#8a8a6a');
+      rect(x + 12, y - 26, 8, 18, '#4a5a6a');
+      rect(x + 13, y - 30, 6, 5, '#5a6a7a');
+      rect(x + 14, y - 29, 4, 2, '#8fe8ff');
+      rect(x + 20, y - 22, 8, 2, '#3a4a4a');
+    }
+    // wrecked warthog
+    const wx = 760 - (g.cam.x * 0.9) % 1200;
+    if (wx > -120 && wx < W + 120) {
+      rect(wx, y - 30, 70, 22, '#4a5a3a');
+      rect(wx + 8, y - 40, 40, 12, '#3a4a2a');
+      rect(wx + 14, y - 38, 28, 8, '#2a3a2a');
+      rect(wx + 6, y - 10, 14, 10, '#1a2420');
+      rect(wx + 50, y - 10, 14, 10, '#1a2420');
+      rect(wx + 66, y - 26, 18, 8, '#3a4a2a');
+      ctx.globalAlpha = 0.2;
+      rect(wx + 20, y - 52, 18, 14, '#1a2428');
+      ctx.globalAlpha = 1;
+    }
+    // wrecked scorpion
+    const tx = 1280 - g.cam.x;
+    if (tx > -140 && tx < W + 140) {
+      rect(tx, y - 34, 90, 24, '#3a4a3a');
+      rect(tx + 20, y - 46, 46, 14, '#2e3a2e');
+      rect(tx + 60, y - 30, 40, 8, '#2a3a2a');
+      rect(tx + 8, y - 10, 18, 10, '#1a2420');
+      rect(tx + 62, y - 10, 18, 10, '#1a2420');
+      ctx.globalAlpha = 0.25;
+      rect(tx + 30, y - 60, 20, 16, '#1a2428');
+      ctx.globalAlpha = 1;
+    }
+    // crates
+    for (const cx of [340, 640, 1120, 1420]) {
+      const x = cx - g.cam.x;
+      if (x < -60 || x > W + 60) continue;
+      rect(x, y - 26, 30, 26, '#5a6a4a');
+      rect(x, y - 26, 30, 3, '#7a8a6a');
+      rect(x + 4, y - 18, 22, 2, '#3a4a2a');
+    }
+    // plasma burns
+    for (let i = 0; i < 6; i++) {
+      const x = ((i * 173 + g.time * 6) % (W + 40)) - 20;
+      ctx.globalAlpha = 0.18;
+      rect(x, y - 6, 18, 4, '#8a5aff');
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  const baseDrawBackground = drawBackground;
+  drawBackground = function (g) {
+    if (!isBattle(g.level)) { baseDrawBackground(g); return; }
+    drawField(g);
+  };
+
+  const baseDrawEnemy = drawEnemy;
+  drawEnemy = function (g, e) {
+    if (e && e.covenant) { drawCovenant(g, e); return; }
+    baseDrawEnemy(g, e);
+  };
+
+  const baseDrawBoss = drawBoss;
+  drawBoss = function (g, b) {
+    if (b && b.zealot) {
+      if (b.dead && stage !== 'dying') return;
+      drawZealot(g, b);
+      return;
+    }
+    baseDrawBoss(g, b);
+  };
+
+  const baseDrawProjectiles = drawProjectiles;
+  drawProjectiles = function (g) {
+    baseDrawProjectiles(g);
+    drawGrenade(g);
+  };
+
+  const baseDrawGate = drawGate;
+  drawGate = function (g, open) {
+    if (!isBattle(g.level)) { baseDrawGate(g, open); return; }
+    const x = Math.round(g.level.gate.x), y = Math.round(g.level.gate.y);
+    rect(x - 6, y - 46, 60, 124, '#2a3a3a');
+    rect(x - 2, y - 42, 52, 116, '#3a4a4a');
+    rect(x - 2, y - 42, 52, 2, '#5a6a6a');
+    text('NO WAY BACK', x + 24, y + 82, 6, '#5a6a6a', 'center');
+  };
+
+  // metal decks and grating instead of stone ledges
+  const baseDrawPlats = drawPlats;
+  drawPlats = function (g) {
+    if (!isBattle(g.level)) { baseDrawPlats(g); return; }
+    const y = g.level.groundY;
+    rect(0, y, g.level.width, 74, '#2a3438');
+    rect(0, y, g.level.width, 4, '#5a6a6a');
+    rect(0, y + 4, g.level.width, 2, '#1a2428');
+    for (let x = Math.floor(g.cam.x / 80) * 80; x < g.cam.x + W + 80; x += 80) {
+      rect(x, y + 6, 1, 68, '#1e2a2c');
+      rect(x + 4, y + 10, 30, 2, '#3a4a4a');
+    }
+    for (let x = Math.floor(g.cam.x / 40) * 40; x < g.cam.x + W + 40; x += 40) {
+      rect(x, y + 2, 12, 2, '#c8a24a');
+    }
+    for (const p of g.level.plats) {
+      if (p.wall || p.g) continue;
+      rect(p.x, p.y, p.w, p.h, '#3a4a4a');
+      rect(p.x, p.y, p.w, 2, '#7a8a86');
+      rect(p.x, p.y + p.h - 2, p.w, 2, '#1a2428');
+      for (let x = p.x + 6; x < p.x + p.w - 4; x += 10) rect(x, p.y + 3, 1, p.h - 5, '#2a3a3a');
+      rect(p.x + 4, p.y + 2, 10, 2, '#c8a24a');
+      rect(p.x + p.w - 8, p.y - 3, 3, 3, '#8fe8ff');
+    }
+    rect(-80, 0, 80, H, '#1a2428');
+    rect(g.level.width, 0, 80, H, '#1a2428');
+  };
+
+  // UNSC props instead of torches and banners
+  const baseWallProps = hvWallProps;
+  hvWallProps = function (g) {
+    if (!isBattle(g.level)) { baseWallProps(g); return; }
+    const y = g.level.groundY, t = g.time;
+    for (const x of [180, 620, 1060, 1500]) {
+      if (x < g.cam.x - 60 || x > g.cam.x + W + 60) continue;
+      rect(x, y - 96, 3, 96, '#3a4a4a');
+      rect(x - 6, y - 100, 15, 4, '#2a3a3a');
+      ctx.globalAlpha = 0.5 + Math.sin(t * 2 + x) * 0.1;
+      rect(x - 4, y - 98, 11, 2, '#8fe8ff');
+      ctx.globalAlpha = 1;
+      hvGlow(x + 1, y - 98, 40, '#8fe8ff', 0.10);
+    }
+    for (const x of [380, 820, 1260]) {
+      if (x < g.cam.x - 60 || x > g.cam.x + W + 60) continue;
+      for (let i = 0; i < 3; i++) rect(x + i * 4, y - 10 - i * 5, 26 - i * 2, 5, '#6a6a4a');
+      rect(x, y - 10, 30, 2, '#8a8a6a');
+    }
+    const fx = 520;
+    if (fx > g.cam.x - 40 && fx < g.cam.x + W + 40) {
+      rect(fx, y - 70, 2, 70, '#4a5a5a');
+      rect(fx + 2, y - 68, 22, 12, '#3a5a7a');
+      rect(fx + 6, y - 64, 6, 4, '#8fe8ff');
+    }
+    const bx = 980;
+    if (bx > g.cam.x - 40 && bx < g.cam.x + W + 40) {
+      rect(bx, y - 16, 10, 16, '#3a4a4a');
+      ctx.globalAlpha = 0.4 + Math.abs(Math.sin(t * 3)) * 0.6;
+      rect(bx + 2, y - 20, 6, 5, '#ff7a4a');
+      ctx.globalAlpha = 1;
+    }
+  };
+
+  // the shield bar under the boss plate
+  const baseDrawHUD = drawHUD;
+  drawHUD = function (g) {
+    baseDrawHUD(g);
+    const b = g && g.boss;
+    if (!b || !b.zealot || b.dead || b.state === 'intro') return;
+    const hudY = TOUCH_UI ? 34 : 0;
+    const w = 452, x = W / 2 - w / 2, y = 80 + hudY + 42;
+    rect(x, y, w, 8, 'rgba(6,7,11,0.8)');
+    rect(x, y, w, 1, 'rgba(143,232,255,0.5)');
+    const k = clamp(b.shield / b.maxShield, 0, 1);
+    if (k > 0) rect(x + 2, y + 2, (w - 4) * k, 4, '#8fe8ff');
+    text('SHIELDS', x + 4, y - 8, 6, '#8fe8ff');
+  };
+
+  const baseRender = render;
+  render = function () {
+    baseRender();
+    const g = GAME;
+    if (!g || !g.level || !g.player) return;
+    if (g.mode !== 'play' && g.mode !== 'paused') return;
+    if (isBattle(g.level)) withCam(g, () => drawChief(g));
+    if (!isBattle(g.level) && chief) withCam(g, () => drawChief(g));
+    drawPelican(g);
+    if (stage === 'abduct' && g.player) withCam(g, () => drawPlayer(g, g.player));
+    if (bubble && bubble.t > 0) {
+      const p = g.player;
+      const w = Math.max(120, textWidth(bubble.text, 6) + 16);
+      const x = clamp(p.x + 6 - g.cam.x, w / 2 + 6, W - w / 2 - 6), y = p.y - 28;
+      rect(x - w / 2, y - 12, w, 16, 'rgba(9,11,17,0.9)');
+      rect(x - w / 2, y - 12, 2, 16, '#8fe8ff');
+      text(bubble.text, x, y - 8, 6, '#d8fbff', 'center');
+    }
+  };
+
+  // ---------------------------------------------------------------- the companion
+  function chiefAlly() {
+    return chief;
+  }
+
+  function toggleChief() {
+    const g = GAME;
+    if (!g || !g.run || !g.run.chief) return false;
+    if (chief) {
+      chief = null;
+      g.run.chiefOn = false;
+      banner('MASTER CHIEF STANDS DOWN', 'HE WILL WAIT', '#8fe8ff');
+      return true;
+    }
+    if (!g.player) return false;
+    chief = makeChief(g);
+    chief.x = g.player.x - 30;
+    chief.y = g.player.y;
+    g.run.chiefOn = true;
+    g.run.pal = 'chief';
+    banner('MASTER CHIEF JOINS', 'THE GREEN SOLDIER IS WITH YOU', '#8fe8ff');
+    say('pickup');
+    return true;
+  }
+
+  // the ally follows in normal play too
+  const baseUpdate2 = update;
+  update = function (dt) {
+    baseUpdate2(dt);
+    const g = GAME;
+    if (!g || !g.player || !g.level) return;
+    if (stage === 'none' && g.mode === 'play' && !isBattle(g.level) && chief) {
+      if (window.__summon ? window.__summon.allows('chief') : true) allyStep(g, dt);
+      else { chief = null; if (g.run) g.run.chiefOn = false; }
+    }
+  };
+
+  window.__chief = {
+    get unlocked() { return !!(GAME && GAME.run && GAME.run.chief); },
+    get ally() { return !!chief; },
+    toggle: toggleChief,
+    summon: () => (chief ? true : toggleChief()),
+    dismiss: () => (chief ? toggleChief() : false)
+  };
+
+  // ---------------------------------------------------------------- test hooks
+  window.__pelican = {
+    chance: CHANCE,
+    get stage() { return stage; },
+    get active() { return !!(back || (GAME && GAME.level && isBattle(GAME.level))); },
+    get seen() { return !!(GAME && GAME.run && GAME.run.pelicanSeen); },
+    get chiefSeen() { return !!(GAME && GAME.run && GAME.run.pelicanChief); },
+    get zealotSeen() { return !!(GAME && GAME.run && GAME.run.pelicanZealot); },
+    get beaten() { return !!(GAME && GAME.run && GAME.run.pelicanBeaten); },
+    get rifle() { return !!(GAME && GAME.run && GAME.run.pelicanRifle); },
+    get chief() { return !!(GAME && GAME.run && GAME.run.chief); },
+    get ally() { return !!chief; },
+    chiefAlly: () => chief,
+    spawnChief() {
+      const g = GAME;
+      if (!g || !g.run || !g.run.chief || !g.player) return null;
+      if (!chief) { chief = makeChief(g); g.run.chiefOn = true; }
+      g.run.pal = 'chief';
+      return chief;
+    },
+    dismissChief() {
+      const g = GAME;
+      chief = null;
+      if (g && g.run) g.run.chiefOn = false;
+      return true;
+    },
+    get wave() { return wave; },
+    get boss() { return !!(GAME && GAME.boss && GAME.boss.zealot && !GAME.boss.dead); },
+    get shield() { return GAME && GAME.boss && GAME.boss.zealot ? GAME.boss.shield : 0; },
+    get arena() { return !!(GAME && GAME.level && isBattle(GAME.level)); },
+    get pelican() { return pelican ? { x: pelican.x, y: pelican.y } : null; },
+    start() {
+      const g = GAME;
+      if (!g || !g.player) return false;
+      arriveT = 0.01;
+      pelican = { x: g.player.x + 20, y: 100, t: 1 };
+      stage = 'arrive';
+      g.run.pelican = 'active';
+      g.run.pelicanSeen = true;
+      return true;
+    },
+    enter() { return enterBattle(GAME); },
+    tick(n, dt) { for (let i = 0; i < (n || 1); i++) update(dt || 1 / 60); },
+    attack(name) {
+      const g = GAME, b = g && g.boss;
+      if (!b || !b.zealot || b.dead) return false;
+      b.rise = 0; b.state = 'tell'; b.attack = name; b.t = 0; b.dur = 0.02;
+      b.did = false; b.fired = 0;
+      return true;
+    },
+    hurt(n) {
+      const g = GAME, b = g && g.boss;
+      if (!b || !b.zealot || b.dead) return false;
+      b.rise = 0; b.state = 'idle';
+      damageBoss(g, b, n || 100, b.x, false);
+      return true;
+    },
+    kill() {
+      const g = GAME, b = g && g.boss;
+      if (!b || !b.zealot || b.dead) return false;
+      b.shield = 0;
+      damageBoss(g, b, 99999, b.x, false);
+      return true;
+    },
+    spawnWave() { if (GAME && stage === 'battle') spawnWave(GAME); return true; },
+    zealot() { if (GAME) startZealot(GAME); return true; },
+    toggleChief,
+    leave() { return leaveBattle(GAME); },
+    clear() {
+      stage = 'none'; back = null; pelican = null; chief = null; zealot = null; bubble = null;
+      if (GAME && GAME.run) {
+        GAME.run.pelican = 'none'; GAME.run.pelicanSeen = false; GAME.run.pelicanChief = false;
+        GAME.run.pelicanZealot = false; GAME.run.pelicanBeaten = false; GAME.run.pelicanRifle = false;
+      }
+    }
+  };
+})();

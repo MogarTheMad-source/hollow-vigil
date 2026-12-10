@@ -482,11 +482,13 @@
   // ---------------------------------------------------------------- companion
   function spawnAlly(g) {
     const p = g.player;
-    ally = { x: p.x - 22, y: p.y, cool: 0.9, atk: 0, face: 1 };
+    ally = { x: p.x - 22, y: p.y, cool: 0.6, atk: 0, face: 1, wind: 0, hitDone: true, target: null };
+    return ally;
   }
 
   function updateAlly(g, dt) {
-    if (inQuest || !readCompanion()) { ally = null; return; }
+    const wanted = !!(window.__summon ? window.__summon.allows('beatrix') : true);
+    if (inQuest || !readCompanion() || !wanted) { ally = null; return; }
     if (!g || !g.player || g.mode !== 'play') return;
     if (!ally) spawnAlly(g);
     const p = g.player;
@@ -499,6 +501,24 @@
     a.x += (tx - a.x) * Math.min(1, dt * 4);
     a.y += ((p.y + 2) - a.y) * Math.min(1, dt * 6);
     a.face = p.face;
+
+    // the blade lands on its frame, not on the key press
+    if (a.wind > 0) {
+      a.wind -= dt;
+      if (a.wind <= 0 && a.target && !a.hitDone) {
+        a.hitDone = true;
+        const t = a.target;
+        if (t.dead) { a.target = null; }
+        else {
+          const dmg = 11 + g.levelIndex * 2;
+          if (t === g.boss) damageBoss(g, t, dmg, a.x + 8, false);
+          else damageEnemy(g, t, dmg, a.x + 8, false);
+          spark(g, t.x + t.w / 2, t.y + t.h / 2, 7, '#ffe6a8', 100, 0.28);
+          say('hit');
+        }
+      }
+      if (a.wind > 0) return;
+    }
     if (a.cool > 0) return;
     let best = null;
     let bd = 1e9;
@@ -509,13 +529,11 @@
     }
     if (!best && g.boss && !g.boss.dead && Math.abs(g.boss.x - p.x) < 340) best = g.boss;
     if (!best) { a.cool = 0.3; return; }
-    a.cool = 1.15;
-    a.atk = 0.22;
-    const dmg = 11 + g.levelIndex * 2;
-    const fromX = a.x + 8;
-    if (best === g.boss) damageBoss(g, best, dmg, fromX, false);
-    else damageEnemy(g, best, dmg, fromX, false);
-    spark(g, best.x + best.w / 2, best.y + best.h / 2, 6, '#ffe6a8', 90, 0.25);
+    a.cool = 1.05;
+    a.atk = 0.42;                 // the swing: wind up, cut, recover
+    a.wind = 0.17;
+    a.hitDone = false;
+    a.target = best;
     say('swing');
   }
 
@@ -580,7 +598,9 @@
 
   // ---------------------------------------------------------------- drawing
   function drawBeatrixAt(x, y, face, atk) {
-    const step = Math.sin((atk ? 0 : 1) * 6) * 1.5;
+    const swinging = atk > 0;
+    const k = typeof atk === 'number' && atk > 0 ? clamp(atk / 0.42, 0, 1) : 0;   // 1 = blade high
+    const step = Math.sin((swinging ? 0 : 1) * 6) * 1.5;
     const suit = '#e8c02a';
     rect(x + 2, y + 12 + step, 4, 12, suit);
     rect(x + 9, y + 12 - step, 4, 12, suit);
@@ -590,12 +610,22 @@
     rect(x + 3, y - 2, 9, 6, '#e0bd94');
     rect(x + 2, y - 3, 11, 3, '#1a1612');
     rect(x + 10, y + 0, 2, 2, '#1a1612');
-    const arm = atk ? 8 : 3;
+    const arm = swinging ? 8 : 3;
     rect(x + (face >= 0 ? 12 : -3), y + 6, 4, 3, '#e0bd94');
     rect(x + (face >= 0 ? 15 : -8), y + 6 - arm, 3, 10, '#c8d4e0');
-    if (atk) {
-      ctx.globalAlpha = 0.5;
-      rect(x + (face >= 0 ? 16 : -14), y + 2, 12, 2, '#ffffff');
+    if (swinging) {
+      // the katana: the blade rides high, then sweeps down through the cut
+      const bx = x + (face >= 0 ? 14 : -6);
+      const lift = Math.round(k * 12);
+      for (let i = 0; i < 10; i++) {
+        const px = bx + face * (4 + i);
+        const py = y + 1 + lift - i * (k > 0.45 ? 1 : 2);
+        rect(px, py, 2, 2, i > 6 ? '#ffffff' : '#d8e4f0');
+      }
+      ctx.globalAlpha = 0.55;
+      rect(x + (face >= 0 ? 16 : -24), y + 2, 20, 2, '#ffffff');
+      ctx.globalAlpha = 0.28;
+      rect(x + (face >= 0 ? 18 : -28), y + 8, 22, 2, '#ffffff');
       ctx.globalAlpha = 1;
     }
     if (typeof hvShadowBlob === 'function') hvShadowBlob(x + 7, y + 24, 12, 2, 0.3);
@@ -776,6 +806,12 @@
     get offer() { return offer ? { kind: offer.kind, choice: offer.choice } : null; },
     get ally() { return ally; },
     get companion() { return readCompanion(); },
+    spawn: () => {
+      if (!ally && GAME.player && GAME.level) spawnAlly(GAME);
+      if (ally && GAME.run) GAME.run.pal = 'beatrix';
+      return ally;
+    },
+    dismiss: () => { ally = null; return true; },
     get katana() { return !!(GAME.run && GAME.run.inventory && GAME.run.inventory.some(it => it && it.beatrix)); },
     get back() { return back ? { index: back.index, x: back.x, y: back.y } : null; },
     meet: () => meet(GAME),

@@ -398,6 +398,7 @@
     },
     get boost() { return (GAME.run && GAME.run.goldBoost) || 0; },
     start: () => startRaid(GAME),
+    leave: () => { if (raid) finishRaid(GAME); },
     chance: CHANCE
   };
 })();

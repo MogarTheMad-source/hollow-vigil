@@ -7,8 +7,10 @@
 (function () {
   const step = updatePlayer;
 
-  updatePlayer = function (g, dt) {
-    step(g, dt);
+  updatePlayer = function (g, dt, who) {
+    step(g, dt, who);
+    // the pit is a Player 1 event; Player 2 just walks back with the party
+    if (who && who !== g.player) return;
     const p = g.player;
     if (!p || p.dead || p.y <= H + 90) return;
     p.x = p.safeX;

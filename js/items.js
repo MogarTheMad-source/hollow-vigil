@@ -1,36 +1,46 @@
 'use strict';
 
+// The five tiers keep their names, colours and drop weights. The multiplier is
+// the one balancing rule for every weapon and every armour piece: it lifts the
+// whole budget of an item, so a higher tier is stronger inside every weapon and
+// armour type, and the average of a tier is always above the tier below it.
 const RARITY = [
-  { name: 'Worn', color: '#9aa3b2', mult: 1.00, weight: 46 },
-  { name: 'Fine', color: '#7fd2a0', mult: 1.22, weight: 27 },
-  { name: 'Rare', color: '#6fa8ff', mult: 1.50, weight: 16 },
-  { name: 'Cursed', color: '#c07cff', mult: 1.86, weight: 8 },
-  { name: 'Relic', color: '#ffc94d', mult: 2.25, weight: 3 }
+  { name: 'Worn', color: '#9aa3b2', mult: 1.00, weight: 46, hp: 0 },
+  { name: 'Fine', color: '#7fd2a0', mult: 1.20, weight: 27, hp: 4 },
+  { name: 'Rare', color: '#6fa8ff', mult: 1.44, weight: 16, hp: 8 },
+  { name: 'Cursed', color: '#c07cff', mult: 1.70, weight: 8, hp: 12 },
+  { name: 'Relic', color: '#ffc94d', mult: 2.00, weight: 3, hp: 18 }
 ];
 
+// Every weapon type carries the same damage budget: about ten damage a second
+// before the rarity multiplier, and about one point of reach costs a little
+// damage. Identity lives in speed and reach, never in a hidden damage bonus.
 // melee only: a gun is never a random drop (the rift and the hunter bring those)
 const WEAPON_BASE = [
-  { id: 'longsword', name: 'Longsword', dmg: 9, spd: 1.00, reach: 1.00 },
-  { id: 'cleaver', name: 'Cleaver', dmg: 14, spd: 0.78, reach: 0.94 },
-  { id: 'rapier', name: 'Rapier', dmg: 7, spd: 1.38, reach: 1.12 },
-  { id: 'hammer', name: 'Warhammer', dmg: 19, spd: 0.62, reach: 1.06 },
-  { id: 'scythe', name: 'Scythe', dmg: 12, spd: 0.92, reach: 1.30 },
-  { id: 'spear', name: 'Spear', dmg: 10, spd: 1.08, reach: 1.42 },
-  { id: 'axe', name: 'Axe', dmg: 12, spd: 0.86, reach: 1.02 },
-  { id: 'greataxe', name: 'Greataxe', dmg: 21, spd: 0.58, reach: 1.12 },
-  { id: 'mace', name: 'Mace', dmg: 15, spd: 0.72, reach: 0.98 },
-  { id: 'flail', name: 'Flail', dmg: 16, spd: 0.66, reach: 1.18 },
-  { id: 'katana', name: 'Katana', dmg: 11, spd: 1.20, reach: 1.08 },
-  { id: 'daggers', name: 'Twin Daggers', dmg: 6, spd: 1.55, reach: 0.88 },
-  { id: 'halberd', name: 'Halberd', dmg: 17, spd: 0.74, reach: 1.36 },
-  { id: 'greatsword', name: 'Greatsword', dmg: 20, spd: 0.68, reach: 1.18 }
+  { id: 'longsword', name: 'Longsword', dmg: 10, spd: 1.00, reach: 1.00 },   // 10.0
+  { id: 'cleaver', name: 'Cleaver', dmg: 12, spd: 0.85, reach: 0.94 },       // 10.0
+  { id: 'rapier', name: 'Rapier', dmg: 8, spd: 1.20, reach: 1.12 },          // 10.0, the quick point
+  { id: 'hammer', name: 'Warhammer', dmg: 18, spd: 0.55, reach: 1.06 },      // 10.1, slow and heavy
+  { id: 'scythe', name: 'Scythe', dmg: 10, spd: 0.90, reach: 1.30 },         // 10.0, the long sweep
+  { id: 'spear', name: 'Spear', dmg: 8, spd: 1.08, reach: 1.42 },            // 9.9, the reach is the reward
+  { id: 'axe', name: 'Axe', dmg: 11, spd: 0.90, reach: 1.02 },               // 10.0
+  { id: 'greataxe', name: 'Greataxe', dmg: 18, spd: 0.53, reach: 1.12 },     // 9.9, the hardest single blow
+  { id: 'mace', name: 'Mace', dmg: 14, spd: 0.72, reach: 0.98 },             // 10.0
+  { id: 'flail', name: 'Flail', dmg: 14, spd: 0.67, reach: 1.18 },           // 10.0
+  { id: 'katana', name: 'Katana', dmg: 10, spd: 0.98, reach: 1.08 },         // 10.1, the duelist's edge
+  { id: 'daggers', name: 'Twin Daggers', dmg: 6, spd: 1.70, reach: 0.88 },   // 9.8, the fastest hands
+  { id: 'halberd', name: 'Halberd', dmg: 14, spd: 0.63, reach: 1.36 },       // 9.9, reach over force
+  { id: 'greatsword', name: 'Greatsword', dmg: 16, spd: 0.59, reach: 1.18 }  // 10.0
 ];
 
+// Armour keeps its types: light cloth, mail, heavy plate and scholar robes.
+// A heavy piece stays the most protective; a light piece trades armour for
+// speed, and every tier adds armour and a little health on top.
 const ARMOR_BASE = [
-  { id: 'cloak', name: 'Cloak', armor: 3, mana: 0, spd: 1.00 },
-  { id: 'mail', name: 'Mail', armor: 6, mana: 0, spd: 1.00 },
-  { id: 'plate', name: 'Plate', armor: 10, mana: 0, spd: 0.93 },
-  { id: 'robes', name: 'Robes', armor: 4, mana: 14, spd: 1.00 }
+  { id: 'cloak', name: 'Cloak', armor: 3, mana: 0, spd: 1.00, type: 'LIGHT' },
+  { id: 'mail', name: 'Mail', armor: 6, mana: 0, spd: 1.00, type: 'MEDIUM' },
+  { id: 'plate', name: 'Plate', armor: 10, mana: 0, spd: 0.93, type: 'HEAVY' },
+  { id: 'robes', name: 'Robes', armor: 4, mana: 14, spd: 1.00, type: 'ROBES' }
 ];
 
 const RELIC_BASE = [
@@ -60,17 +70,9 @@ function rollRarity(luck) {
 
 function makeItem(kind, tier, luck) {
   const r = rollRarity(luck);
-  const t = 1 + tier * 0.19;
-  const rm = RARITY[r].mult;
   if (kind === 'armor') {
     const b = pick(ARMOR_BASE);
-    return {
-      uid: ITEM_UID++, kind: 'armor', rarity: r, base: b.id,
-      name: RARITY[r].name + ' ' + b.name,
-      armor: Math.max(1, Math.round(b.armor * t * rm)),
-      mana: Math.round((b.mana || 0) * (1 + tier * 0.12)),
-      spd: b.spd
-    };
+    return makeArmorOf(b.id, r, tier);
   }
   if (kind === 'relic') {
     const b = pick(RELIC_BASE);
@@ -81,11 +83,59 @@ function makeItem(kind, tier, luck) {
     };
   }
   const b = pick(WEAPON_BASE);
+  return makeWeaponOf(b.id, r, tier);
+}
+
+// ---------------------------------------------------------------- the framework
+// One place to read the power of an item and one place to build a new one. Any
+// future weapon or armour piece that goes through these calls lands on the same
+// curve as the rest.
+const WEAPON_BY_ID = {};
+for (const b of WEAPON_BASE) WEAPON_BY_ID[b.id] = b;
+const ARMOR_BY_ID = {};
+for (const b of ARMOR_BASE) ARMOR_BY_ID[b.id] = b;
+
+function rarityInfo(r) {
+  return RARITY[clamp(r | 0, 0, RARITY.length - 1)] || RARITY[0];
+}
+
+function weaponDps(it) {
+  if (!it) return 0;
+  const reach = it.reach || 1;
+  return (it.dmg || 0) * (it.spd || 1) * (1 + (reach - 1) * 0.35);
+}
+
+function armorScore(it) {
+  if (!it) return 0;
+  return ((it.armor || 0) + (it.hp || 0) * 0.4 + (it.mana || 0) * 0.3) *
+    (it.dmgMul || 1) * (it.armorMul || 1);
+}
+
+function makeWeaponOf(baseId, rarity, tier) {
+  const b = WEAPON_BY_ID[baseId];
+  if (!b) return null;
+  const r = clamp(rarity | 0, 0, RARITY.length - 1);
+  const t = 1 + (tier || 0) * 0.19;
   return {
     uid: ITEM_UID++, kind: 'weapon', rarity: r, base: b.id,
     name: RARITY[r].name + ' ' + b.name,
-    dmg: Math.max(2, Math.round(b.dmg * t * rm)),
+    dmg: Math.max(2, Math.round(b.dmg * t * RARITY[r].mult)),
     spd: b.spd, reach: b.reach
+  };
+}
+
+function makeArmorOf(baseId, rarity, tier) {
+  const b = ARMOR_BY_ID[baseId];
+  if (!b) return null;
+  const r = clamp(rarity | 0, 0, RARITY.length - 1);
+  const t = 1 + (tier || 0) * 0.19;
+  return {
+    uid: ITEM_UID++, kind: 'armor', rarity: r, base: b.id,
+    name: RARITY[r].name + ' ' + b.name,
+    armor: Math.max(1, Math.round(b.armor * t * RARITY[r].mult)),
+    mana: Math.round((b.mana || 0) * (1 + (tier || 0) * 0.12)),
+    hp: RARITY[r].hp,
+    spd: b.spd, type: b.type
   };
 }
 
@@ -93,7 +143,7 @@ function makeStarterWeapon() {
   return { uid: ITEM_UID++, kind: 'weapon', rarity: 0, base: 'chipped', name: 'Chipped Blade', dmg: 6, spd: 1, reach: 1 };
 }
 function makeStarterArmor() {
-  return { uid: ITEM_UID++, kind: 'armor', rarity: 0, base: 'rags', name: 'Tattered Rags', armor: 1, mana: 0, spd: 1 };
+  return { uid: ITEM_UID++, kind: 'armor', rarity: 0, base: 'rags', name: 'Tattered Rags', armor: 1, mana: 0, hp: 0, spd: 1, type: 'LIGHT' };
 }
 
 function starterKit() {
@@ -112,13 +162,16 @@ function computeStats(run) {
     s.dmg += w.dmg;
     s.atkSpd *= w.spd || 1;
     s.reach *= w.reach || 1;
-    if (w.rarity === 3) s.maxHp -= 12;
+    if (w.rarity === 3) s.maxHp -= 8;   // a cursed blade costs a little blood
   }
   if (a) {
     s.armor += a.armor;
     s.mana += a.mana || 0;
     s.moveSpd *= a.spd || 1;
-    if (a.rarity === 3) s.maxHp -= 12;
+    s.maxHp += a.hp || 0;               // every tier of armour adds a little health
+    // a set can lift the whole knight, not just its own plate
+    if (a.dmgMul) s.dmg = Math.round(s.dmg * a.dmgMul);
+    if (a.armorMul) s.armor = Math.round(s.armor * a.armorMul);
   }
   if (r) {
     const map = { lifesteal: 'lifesteal', mana: 'manaRegen', armor: 'armor', stamina: 'stamRegen', thorns: 'thorns', crit: 'crit', heal: 'healOnKill' };
@@ -142,7 +195,10 @@ function itemDesc(it) {
     return 'DMG ' + it.dmg + '   SPD ' + it.spd.toFixed(2) + '   RCH ' + it.reach.toFixed(2);
   }
   if (it.kind === 'armor') {
-    return 'ARM ' + it.armor + '   MANA +' + it.mana + (it.spd < 0.99 ? '   HEAVY' : '');
+    return 'ARM ' + it.armor + (it.hp ? '   HP +' + it.hp : '') + '   MANA +' + it.mana +
+      (it.spd < 0.99 ? '   HEAVY' : '') + (it.type ? '   ' + it.type : '') +
+      (it.dmgMul ? '   DMG +' + Math.round((it.dmgMul - 1) * 100) + '%' : '') +
+      (it.armorMul ? '   ARM +' + Math.round((it.armorMul - 1) * 100) + '%' : '');
   }
   return it.desc;
 }
@@ -150,7 +206,7 @@ function itemDesc(it) {
 // value used to auto-highlight upgrades in the build menu
 function itemScore(it) {
   if (!it) return -1;
-  if (it.kind === 'weapon') return it.dmg * it.spd;
-  if (it.kind === 'armor') return it.armor + it.mana * 0.3;
+  if (it.kind === 'weapon') return weaponDps(it);
+  if (it.kind === 'armor') return armorScore(it);
   return 6 + it.rarity * 2;
 }
