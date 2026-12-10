@@ -916,13 +916,14 @@
     rect(BTN.x, BTN.y, BTN.w, BTN.h, 'rgba(232,189,99,0.13)');
     rect(BTN.x, BTN.y, BTN.w, 1, 'rgba(232,189,99,0.55)');
     rect(BTN.x, BTN.y + BTN.h - 1, BTN.w, 1, 'rgba(0,0,0,0.6)');
-    text('SAVE GAME  [S]', BTN.x + BTN.w / 2, BTN.y + 6, 8, '#e8bd63', 'center');
+    // both lines live inside the button, clear of the slots button below
+    text('SAVE GAME  [S]', BTN.x + BTN.w / 2, BTN.y + 3, 8, '#e8bd63', 'center');
     if (info) {
       const n = db.active || 1;
-      text('SLOT ' + n + '  ·  LEVEL ' + (info.level + 1) + '  ·  ' + (info.run.gold | 0) + ' GOLD',
-        BTN.x + BTN.w / 2, BTN.y + BTN.h + 5, 6, '#7fd2a0', 'center');
+      text('SLOT ' + n + ' · LEVEL ' + (info.level + 1) + ' · ' + (info.run.gold | 0) + ' GOLD',
+        BTN.x + BTN.w / 2, BTN.y + 13, 6, '#7fd2a0', 'center');
     } else {
-      text('NO SAVE YET IN THIS SLOT', BTN.x + BTN.w / 2, BTN.y + BTN.h + 5, 6, '#5f6879', 'center');
+      text('NO SAVE YET IN THIS SLOT', BTN.x + BTN.w / 2, BTN.y + 13, 6, '#5f6879', 'center');
     }
     rect(SLOT_BTN.x, SLOT_BTN.y, SLOT_BTN.w, SLOT_BTN.h, 'rgba(232,189,99,0.10)');
     rect(SLOT_BTN.x, SLOT_BTN.y, SLOT_BTN.w, 1, 'rgba(232,189,99,0.45)');

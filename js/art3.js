@@ -149,7 +149,8 @@ function drawTitle(g) {
   hvGlow(W / 2, titleY + 20, 200, '#e8bd63', 0.05);
 
   text('A 64-BIT SOULS-LIKE SIDE-SCROLLER', W / 2, 116, 14, '#aeb8cc', 'center');
-  text('13 LEVELS · 13 BOSSES · EVERY DEATH LEAVES YOUR GEAR BEHIND', W / 2, 136, 7, '#6f7a90', 'center');
+  // the menu panel covers the middle of the screen, so this line sits below it
+  text('13 LEVELS · 13 BOSSES · EVERY DEATH LEAVES YOUR GEAR BEHIND', W / 2, 340, 7, '#6f7a90', 'center');
 
   // the menu (js/menu.js) fills the lower left of this screen
 }

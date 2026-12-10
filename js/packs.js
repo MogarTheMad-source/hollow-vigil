@@ -162,7 +162,8 @@
     text('ARMAMENTS', px + 18, py + 12, 28, '#f0cd7c');
     try {
       const nm = (typeof window !== 'undefined') ? window.__name : null;
-      if (nm && nm.text) text(String(nm.text).toUpperCase(), px + pw - 18, py + 10, 9, '#8fd8ff', 'right');
+      // above the page arrows, so the name never sits on their boxes
+      if (nm && nm.text) text(String(nm.text).toUpperCase(), px + pw - 18, py + 3, 9, '#8fd8ff', 'right');
     } catch (e) { /* the name is optional here */ }
     rect(px + 16, py + 46, pw - 32, 1, 'rgba(120,132,156,0.22)');
 
@@ -179,7 +180,13 @@
       if (it) {
         const many = itemCount(it);
         text(it.name.toUpperCase() + (many > 1 ? '  x' + many : ''), px + 26, cy + 13, 14, itemColor(it));
-        text(itemDesc(it), px + 26, cy + 29, 7, '#8b93a6');
+        // keep the line inside the card: cut long descriptions at the card edge
+        let desc = String(itemDesc(it)).toUpperCase();
+        if (textWidth(desc, 7) > 200) {
+          while (desc.length > 6 && textWidth(desc, 7) > 200) desc = desc.slice(0, -1);
+          desc = desc.replace(/[ ,.;:]+$/, '') + '..';
+        }
+        text(desc, px + 26, cy + 29, 7, '#8b93a6');
         itemIcon(it, px + 238, cy + 8, 24);
       } else {
         text('— EMPTY —', px + 26, cy + 15, 7, '#4a5266');
@@ -219,7 +226,7 @@
     const shown = Math.min(ROWS, Math.max(0, list.length - off));
     g.buildPage = 0;
 
-    const label = list.length > ROWS ? (off + 1) + '-' + (off + shown) + ' OF ' + list.length : list.length + ' ITEMS';
+    const label = list.length > ROWS ? (off + 1) + '-' + (off + shown) + ' OF ' + list.length : list.length + (list.length === 1 ? ' ITEM' : ' ITEMS');
     text(label, 540, 31, 7, '#7b8497', 'right');
     rect(548, 26, 26, 20, off > 0 ? 'rgba(232,189,99,0.16)' : 'rgba(255,255,255,0.03)');
     text('<', 561, 29, 10, off > 0 ? '#f0cd7c' : '#3b4152', 'center');

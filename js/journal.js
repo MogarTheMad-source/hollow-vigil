@@ -29,11 +29,11 @@
     { id: 'eventbosses', label: 'RANDOM EVENT BOSSES' },
     { id: 'weapons', label: 'WEAPONS' },
     { id: 'enemies', label: 'ENEMIES' },
-    { id: 'companions', label: 'FRIENDS AND COMPANIONS' },
+    { id: 'companions', label: 'COMPANIONS' },
     { id: 'unlocks', label: 'UNLOCKS' },
     { id: 'sidequests', label: 'SIDE QUESTS' },
     { id: 'events', label: 'RANDOM EVENTS' },
-    { id: 'discoveries', label: 'SECRETS AND DISCOVERIES' }
+    { id: 'discoveries', label: 'DISCOVERIES' }
   ];
 
   // ---------------------------------------------------------------- helpers
