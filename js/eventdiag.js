@@ -100,12 +100,33 @@
     } catch (err) { return false; }
   }
 
-  // a room row is on only while the hidden room system says that room is open
+  // Which room is open behind a hidden door. Eight of the ten rooms build a
+  // level of their own, so the level name names the room; poker and the dev
+  // room share the plain room level and say so through their own API.
+  const ROOM_NAMES = {
+    'The Last Show on Earth': 'concert',
+    'The Underground Aquarium': 'aquarium',
+    'The Undead Disco': 'disco',
+    'The Fortune Teller': 'fortune',
+    'The Other Knight': 'mirror',
+    'The Lonely Ghost': 'ghost',
+    "FREDDY FAZBEAR'S PIZZA": 'fnaf',
+    'THE LUNAR CHEESE FIELDS': 'lunar'
+  };
+
+  function roomKind() {
+    try {
+      if (!window.__secret || !window.__secret.active) return null;
+      if (window.__poker && window.__poker.active) return 'poker';
+      if (window.__devroom && window.__devroom.active) return 'devroom';
+      const n = GAME && GAME.level && GAME.level.def && GAME.level.def.name;
+      return ROOM_NAMES[n] || 'ordinary';
+    } catch (err) { return null; }
+  }
+
+  // a room row is on only while that room is the one that opened
   function rowActive(e) {
-    if (e.group === 'room') {
-      try { return !!(window.__secret && window.__secret.active && window.__secret.kind === e.id); }
-      catch (err) { return false; }
-    }
+    if (e.group === 'room') return roomKind() === e.id;
     return isActive(e.id);
   }
 
@@ -232,10 +253,7 @@
   // above it rolled and missed. If no room is open, the door was ordinary and
   // every variant rolled and missed.
   function watchRooms() {
-    let kind = null;
-    try {
-      if (window.__secret && window.__secret.active) kind = window.__secret.kind || null;
-    } catch (err) { kind = null; }
+    const kind = roomKind();
     const on = !!kind;
     if (on && !roomOpen) {
       const winner = kind === 'ordinary' ? null : kind;

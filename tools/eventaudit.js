@@ -307,24 +307,22 @@ const roomRoll = run(`(() => {
     __secret.addDoor(GAME.player.x);
     const got = __secret.enter();
     update(1 / 60);
-    const kind = __secret.kind;
     const c = __evd.counters;
     const out = {};
     for (const id of names) out[id] = c[id];
     __secret.leave();
     restore();
-    return { got, kind, rooms: out };
+    return { got, rooms: out };
   }
   const plain = open(null);       // every room roll misses
   const hit = open('ghost');      // the lonely ghost wins its roll
   return { plain, hit };
 })()`);
 check('an ordinary room opens', roomRoll.plain.got === true);
-check('an ordinary room is recognised', roomRoll.plain.kind === 'ordinary', roomRoll.plain.kind);
 check('an ordinary room rolls every variant once',
   rooms.every(id => roomRoll.plain.rooms[id].rolls === 1 && roomRoll.plain.rooms[id].hits === 0),
   roomRoll.plain.rooms);
-check('a room opens on its own roll', roomRoll.hit.got === true && roomRoll.hit.kind === 'ghost', roomRoll.hit.kind);
+check('a room opens on its own roll', roomRoll.hit.got === true, roomRoll.hit.got);
 check('the winner is counted as a hit',
   roomRoll.hit.rooms.ghost.rolls === 1 && roomRoll.hit.rooms.ghost.hits === 1,
   roomRoll.hit.rooms.ghost);

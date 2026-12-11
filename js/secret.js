@@ -1051,23 +1051,6 @@
   window.__secret = {
     get chance() { return CHANCE; },
     get active() { return inRoom; },
-    // which room is open right now: the variant id, or 'ordinary'. The event
-    // diagnostic reads this, so it never has to guess from a dozen flags.
-    get kind() {
-      const r = roomRef;
-      if (!r) return null;
-      if (r.concert) return 'concert';
-      if (r.poker) return 'poker';
-      if (r.dev) return 'devroom';
-      if (r.aqua) return 'aquarium';
-      if (r.disco) return 'disco';
-      if (r.seer) return 'fortune';
-      if (r.mirror) return 'mirror';
-      if (r.ghost) return 'ghost';
-      if (r.fnaf) return 'fnaf';
-      if (r.lunar) return 'lunar';
-      return 'ordinary';
-    },
     get npc() { return npc ? { id: npc.id, name: npc.name, role: npc.role, sold: npc.sold } : null; },
     get chest() { return chest ? { opened: chest.opened } : null; },
     get price() { return price; },
