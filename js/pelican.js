@@ -8,6 +8,7 @@
   if (typeof createBoss !== 'function' || typeof updateBoss !== 'function') return;
 
   const CHANCE = 0.01;
+  const ZDMG = 1.10;      // the Zealot's blows are ten percent heavier
   const BATTLE_NAME = 'Reach: The Last Line';
   const ARRIVE_TIME = 1.7;
   const ABDUCT_TIME = 2.4;
@@ -36,6 +37,9 @@
   let grenade = null;
   let shieldHit = 0;
   let rewardGiven = false;
+  let covShotCount = 0;      // plasma pistol bursts, for the event tester
+  let covWaveLeader = null;  // the Elite a set of Grunts follows
+  let zealotFlips = 0;       // the sword phase may start only once
   let handoffDone = false;   // the rifle is a gift at the start, once per event
   let saidSky = false;       // the second line waits for the first to clear
 
@@ -271,24 +275,164 @@
   function spawnWave(g) {
     const n = wave < 2 ? 4 : 5;
     const lv = g.levelIndex || 0;
+    const squad = [];
     for (let i = 0; i < n; i++) {
       const kind = wave < 2 ? COVENANT[i % 2] : COVENANT[i % 3];
       const x = 980 + i * 90 + rand(-20, 20);
       const e = createEnemy(kind.type, x, g.level.groundY, lv);
       e.covenant = true;
       e.covName = kind.name;
+      e.covType = kind.name === 'GRUNT' ? 'grunt' : (kind.name === 'JACKAL' ? 'jackal' : 'elite');
       e.color = kind.color;
       e.accent = kind.accent;
       e.hp = Math.round(e.hp * kind.hp * (1 + wave * 0.12));
       e.maxHp = e.hp;
       e.dmg = Math.round(e.dmg * kind.dmg);
       e.gold = 4 + wave;
+      e.covCool = rand(0.5, 1.5);
+      e.covAim = 0;
+      e.covMood = 0;
+      e.covShots = 0;
+      e.covWobble = rand(0, 6);
+      e.covLeader = null;
+      e.covBroke = false;
+      e.covFearCool = 0;
+      squad.push(e);
       g.enemies.push(e);
     }
+    // the Grunts follow the biggest soldier in their own wave
+    covWaveLeader = squad.find(e => e.covType === 'elite') || null;
+    for (const e of squad) if (e.covType === 'grunt') e.covLeader = covWaveLeader;
     wave++;
     waveT = 0;
     banner(wave <= 2 ? 'HOLD THE PERIMETER' : 'THE ASSAULT', 'WAVE ' + wave + '  ·  COVENANT INBOUND', '#8fe8ff');
     say('boss');
+  }
+
+  // ---------------------------------------------------------------- Covenant
+  // A wave enemy picks a target from the whole field: either knight, and
+  // Master Chief too. The nearest is usual, but not every Grunt agrees.
+  function covTarget(g, e) {
+    const picks = [];
+    for (const p of pelicanParty(g)) {
+      if (p && !p.dead) picks.push({ p: p, x: p.x + p.w / 2, kind: 'knight' });
+    }
+    if (chief && !chief.dead) picks.push({ p: chief, x: chief.x + chief.w / 2, kind: 'chief' });
+    if (!picks.length) return null;
+    picks.sort((a, b) => Math.abs(a.x - e.x) - Math.abs(b.x - e.x));
+    if (picks.length > 1 && Math.random() < 0.3) return picks[1];
+    return picks[0];
+  }
+
+  // a green plasma pistol bolt, aimed at the chosen body
+  function covShoot(g, e, tgt) {
+    if (!e || e.dead || !tgt) return false;
+    const sx = e.x + e.w / 2 + (e.face > 0 ? 7 : -7);
+    const sy = e.y + 12;
+    const tx = tgt.kind === 'chief' ? chief.x + chief.w / 2 : tgt.p.x + tgt.p.w / 2;
+    const ty = tgt.kind === 'chief' ? chief.y + chief.h * 0.45 : tgt.p.y + tgt.p.h * 0.45;
+    const a = Math.atan2(ty - sy, tx - sx) + rand(-0.025, 0.025);
+    proj(g, {
+      x: sx, y: sy, vx: Math.cos(a) * 340, vy: Math.sin(a) * 340,
+      r: 3, dmg: Math.max(2, Math.round(e.dmg * 0.62)),
+      color: '#7dff6a', team: 'enemy', life: 2.1, solid: false,
+      kind: 'covplasma', cov: true
+    });
+    e.muzzle = 0.14;
+    e.covShots = (e.covShots || 0) + 1;
+    covShotCount++;
+    spark(g, sx, sy, 5, '#7dff6a', 110, 0.2);
+    say('cast');
+    return true;
+  }
+
+  function covStep(g, e, dt) {
+    if (e.dead) return;
+    if (e.iframes > 0) e.iframes -= dt;
+    if (e.hurt > 0) e.hurt -= dt;
+    if (e.muzzle > 0) e.muzzle -= dt;
+    e.t += dt;
+    e.anim += dt;
+    e.vx = 0;
+
+    const tgt = covTarget(g, e);
+    if (!tgt) {
+      e.vy += (g.level.gravity || GRAV) * dt;
+      moveEntity(e, dt, g.level.plats);
+      return;
+    }
+    const center = e.x + e.w / 2;
+    const tx = tgt.kind === 'chief' ? chief.x + chief.w / 2 : tgt.p.x + tgt.p.w / 2;
+    const dx = tx - center;
+    const ad = Math.abs(dx);
+    e.face = sign(dx) || e.face;
+
+    if (e.covFearCool > 0) e.covFearCool -= dt;
+    // an Elite falls, and each Grunt loses its nerve once for a moment
+    if (e.covType === 'grunt' && e.covLeader && e.covLeader.dead && !e.covBroke && e.covMood <= 0 && Math.random() < 0.6) {
+      e.covMood = rand(1.4, 2.8);
+      e.covRegroup = 0;
+      e.covBroke = true;
+      e.state = 'idle';
+      e.t = 0;
+    }
+    // a hurt Grunt may bolt for a step or two, but never in a loop
+    if (e.covType === 'grunt' && e.covMood <= 0 && e.covFearCool <= 0 && e.hp < e.maxHp * 0.4 && Math.random() < 0.006) {
+      e.covMood = rand(0.7, 1.3);
+      e.covFearCool = 8;
+    }
+
+    if (e.covMood > 0) {
+      // panic: turn, run, cower a little. It always ends, then they regroup.
+      e.covMood -= dt;
+      if (e.state !== 'cower') e.state = 'panic';
+      e.vx = -(sign(dx) || 1) * e.speed * 1.25;
+      if (e.state === 'panic' && e.t > 0.4 && Math.random() < 0.006) { e.state = 'cower'; e.t = 0; e.vx = 0; }
+      if (e.state === 'cower' && e.t > 0.4) { e.state = 'panic'; e.t = 0; }
+      if (e.covMood <= 0) { e.covMood = 0; e.covRegroup = 0.9; e.state = 'regroup'; e.t = 0; }
+    } else if (e.covRegroup > 0) {
+      // step back into the line, then fight again
+      e.covRegroup -= dt;
+      e.state = 'regroup';
+      if (ad > 160) e.vx = (sign(dx) || 1) * e.speed * 0.9;
+      e.covCool = Math.max(e.covCool, 0.2);
+      if (e.covRegroup <= 0) { e.covRegroup = 0; e.state = 'idle'; e.covCool = rand(0.4, 0.9); }
+    } else if (e.state === 'aim') {
+      e.covAim -= dt;
+      if (e.covAim <= 0) {
+        covShoot(g, e, tgt);
+        e.state = 'idle';
+        e.t = 0;
+        e.covCool = e.covType === 'grunt' ? rand(0.75, 1.5) : rand(1.0, 1.9);
+      }
+    } else {
+      // move like the rank they are
+      if (e.covType === 'grunt') {
+        const want = 145 + (e.covWobble * 11) % 55;
+        if (ad > want + 40) e.vx = (sign(dx) || 1) * e.speed;
+        else if (ad < want - 45) e.vx = -(sign(dx) || 1) * e.speed * 0.8;
+        else e.vx = (sign(dx) || 1) * e.speed * 0.22 * Math.sin(e.anim * 2.4 + e.covWobble);
+        if (e.onGround && Math.random() < 0.008) e.vy = -190;    // a nervous hop
+      } else if (e.covType === 'elite') {
+        if (ad > 120) e.vx = (sign(dx) || 1) * e.speed;
+        else if (ad < 58) e.vx = -(sign(dx) || 1) * e.speed * 0.55;
+      } else {
+        if (ad > 230) e.vx = (sign(dx) || 1) * e.speed;
+        else if (ad < 140) e.vx = -(sign(dx) || 1) * e.speed * 0.7;
+      }
+      e.covCool -= dt;
+      if (e.covCool <= 0 && ad < 380) {
+        e.state = 'aim';
+        e.t = 0;
+        e.covAim = e.covType === 'grunt' ? 0.22 : 0.30;
+      }
+    }
+
+    e.vy += (g.level.gravity || GRAV) * dt;
+    if (e.state === 'aim' || e.state === 'regroup') e.vx *= 0.3;
+    moveEntity(e, dt, g.level.plats);
+    e.x = clamp(e.x, 60, g.level.width - 80);
+    if (e.y > H + 240) e.dead = true;
   }
 
   function startZealot(g) {
@@ -308,6 +452,8 @@
     b.rise = INTRO_TIME;
     b.state = 'intro';
     b.attack = 'sword';
+    b.phaseFlips = 0;
+    b.rollSeen = 0;
     b.lastAttack = '';
     b.prevAttack = '';
     b.moveT = 0;
@@ -341,34 +487,69 @@
   function zealotTell(a, fast) {
     const base = {
       backhand: 0.30, sword: 0.50, sweep: 0.62, lunge: 0.45,
-      charge: 0.72, plasma: 0.50, grenade: 0.55, recharge: 0.70
+      charge: 0.72, plasma: 0.50, grenade: 0.55, recharge: 0.70,
+      // the wider deck: quick closers, a late heavy blow, and sword chains
+      dash: 0.26, thrust: 0.30, combo: 0.36, feint: 0.85,
+      spin: 0.56, leap: 0.60, flurry: 0.30, guard: 0.34, reposition: 0.20
     }[a] || 0.5;
     return fast ? base * 0.78 : base;
   }
 
   // The player's distance decides the deck: close answers, gap closers and
-  // ranged pressure. The last two attacks are held back, so a pattern never
-  // repeats back to back and the fight cannot settle into a loop.
+  // ranged pressure. Recent dodges change the weights toward late and wide
+  // blows. The previous attack is removed, so a pattern cannot repeat back to
+  // back and the fight cannot settle into a loop.
   function pickAttack(b, p) {
     const d = zealotGap(b, p);
-    const near = d < 105, mid = d < 250;
-    const deck = near
-      ? ['sword', 'sweep', 'backhand', 'sword']
-      : (mid ? ['lunge', 'sword', 'plasma', 'grenade', 'sweep']
-        : ['charge', 'plasma', 'grenade', 'lunge']);
-    let a = null;
-    for (let i = 0; i < 10 && !a; i++) {
-      const c = deck[Math.floor(Math.random() * deck.length)];
-      if (c !== b.lastAttack && c !== b.prevAttack) a = c;
+    const near = d < 105, mid = d < 260;
+    const rolled = (b.rollSeen || 0) > 0;
+    const lowShield = b.shield < b.maxShield * 0.4;
+    const deck = [];
+    const add = (a, w) => {
+      if (!w || w <= 0 || b.lastAttack === a) return;
+      if (b.prevAttack === a) w *= 0.35;
+      if (b.history && b.history.indexOf(a) >= 0) w *= 0.55;
+      deck.push({ a: a, w: w });
+    };
+    if (near) {
+      add('sword', 2.2); add('backhand', 2.4); add('combo', 2.8);
+      add('thrust', 1.8); add('sweep', 1.8); add('spin', 1.2);
+      add('guard', lowShield ? 1.8 : 0.6); add('reposition', 0.5);
+      if (b.enraged) { add('flurry', 3.4); add('spin', 1.6); add('leap', 0.8); }
+      if (rolled) { add('spin', 2.5); add('sweep', 2.2); add('feint', 1.2); }
+    } else if (mid) {
+      add('lunge', 2.4); add('dash', 2.2); add('sword', 1.2);
+      add('plasma', 2.0); add('feint', 1.9); add('leap', 1.5);
+      add('sweep', 1.0); add('grenade', 0.8); add('guard', 0.8);
+      if (b.enraged) { add('dash', 1.6); add('plasma', 1.4); add('flurry', 1.0); }
+      if (rolled) { add('feint', 2.8); add('dash', 1.6); add('leap', 1.5); }
+    } else {
+      add('charge', 2.2); add('dash', 3.0); add('leap', 2.0);
+      add('plasma', 2.2); add('grenade', 1.2); add('feint', 1.2);
+      if (b.enraged) { add('dash', 2.2); add('plasma', 1.2); add('charge', 1.0); }
+      if (rolled) { add('feint', 2.2); add('dash', 1.2); }
     }
-    if (!a) a = deck[Math.floor(Math.random() * deck.length)];
+    let total = 0;
+    for (const e of deck) total += e.w;
+    let r = Math.random() * total;
+    let a = deck.length ? deck[0].a : 'sword';
+    for (const e of deck) { r -= e.w; if (r <= 0) { a = e.a; break; } }
     b.prevAttack = b.lastAttack;
     b.lastAttack = a;
+    b.history = [a].concat((b.history || []).slice(0, 2));
     b.attack = a;
     b.dur = zealotTell(a, b.enraged);
     b.did = false;
     b.fired = 0;
     b.chargeT = 0;
+    b.lungeT = 0;
+    b.dashT = 0;
+    b.thrustT = 0;
+    b.guardT = 0;
+    b.leapAir = false;
+    b.leapT = 0;
+    b.hit2 = false;
+    b.lastHit = null;
     setBoss(b, 'tell');
     say('cast');
   }
@@ -423,6 +604,8 @@
     if (!b.enraged && b.hp <= b.maxHp * 0.5) {
       b.enraged = true;
       b.phase = 2;
+      b.phaseFlips = (b.phaseFlips || 0) + 1;
+      zealotFlips++;
       g.shake = 12;
       spark(g, b.x + b.w / 2, b.y + 30, 40, '#8a5aff', 240, 0.9);
       banner("ZEALOT'S FURY", 'THE SWORD IS ALREADY LIT', '#ff8a3d');
@@ -430,6 +613,14 @@
     }
     if (b.walkT > 0) b.walkT = Math.max(0, b.walkT - dt);
     if (!p || p.dead) return;
+    // a dodge is information: it points the deck at late and wide blows
+    b.rollSeen = Math.max(0, (b.rollSeen || 0) - dt);
+    const nowGap = zealotGap(b, p);
+    if (p.state === 'roll' && nowGap < 260) b.rollSeen = 0.9;
+    else if (Math.abs(p.vx || 0) > 40 && nowGap < 170) {
+      const away = Math.sign((p.x + p.w / 2) - (b.x + b.w / 2)) !== Math.sign(p.vx);
+      if (away) b.rollSeen = Math.max(b.rollSeen, 0.35);
+    }
     if (b.state === 'idle') {
       zealotStep(g, b, p, dt, 1);          // he never waits where the player left him
       b.cool -= dt;
@@ -440,12 +631,19 @@
           b.did = false;
           b.fired = 0;
           setBoss(b, 'tell');
+        } else if (Math.random() < 0.10) {
+          // sometimes he resets his feet instead of swinging
+          b.attack = 'reposition';
+          b.dur = zealotTell('reposition', b.enraged);
+          b.did = false;
+          b.fired = 0;
+          setBoss(b, 'tell');
         } else pickAttack(b, p);
       }
     } else if (b.state === 'tell') {
-      const melee = b.attack === 'sword' || b.attack === 'sweep' || b.attack === 'backhand';
-      if (b.attack === 'charge') zealotStep(g, b, p, dt, 0.12);    // a step while he sets his feet
-      else if (melee) zealotStep(g, b, p, dt, 0.45);               // walk into the swing
+      const melee = ['sword', 'sweep', 'backhand', 'combo', 'spin', 'thrust', 'flurry'].indexOf(b.attack) >= 0;
+      if (b.attack === 'charge' || b.attack === 'dash') zealotStep(g, b, p, dt, 0.12);
+      else if (melee) zealotStep(g, b, p, dt, b.enraged ? 0.55 : 0.45);
       if (b.t >= (b.dur || 0.55)) { b.vx = 0; setBoss(b, 'act'); }
     } else if (b.state === 'act') {
       runZealotAttack(g, b, dt);
@@ -453,7 +651,7 @@
       zealotStep(g, b, p, dt, 0.7);       // he repositions while he recovers
       if (b.t > (b.dur || 0.5)) {
         setBoss(b, 'idle');
-        b.cool = b.enraged ? rand(0.16, 0.34) : rand(0.30, 0.62);
+        b.cool = b.enraged ? rand(0.10, 0.26) : rand(0.30, 0.62);
       }
     }
     // a committed attack can never hold him forever
@@ -470,7 +668,7 @@
   // One committed attack. Every pattern has a clear wind-up, one moment that
   // can hurt, and a recovery long enough for the player to answer it.
   function runZealotAttack(g, b, dt) {
-    const p = g.player;
+    const p = (typeof nearestPlayer === 'function' ? nearestPlayer(g, b.x) : g.player) || g.player;
     const fast = b.enraged;
     const step = dt === undefined ? 1 / 60 : dt;
 
@@ -480,7 +678,10 @@
       for (const q of pelicanParty(g)) {
         if (!q || q.dead) continue;
         if (Math.abs((q.x + q.w / 2) - cx) < range && Math.abs((q.y + q.h) - (b.y + b.h)) < 64) {
-          damagePlayer(g, b.dmg * mult, cx, q);
+          // one multiplier only: the base blow is ten percent heavier
+          const raw = b.dmg * mult * ZDMG;
+          b.lastHit = { attack: b.attack, raw: +raw.toFixed(2), dealt: Math.round(raw) };
+          damagePlayer(g, raw, cx, q);
           hitAny = true;
         }
       }
@@ -519,6 +720,143 @@
         say('hit');
       }
       if (b.t > 0.34) { setBoss(b, 'rec'); b.dur = 0.26; }
+    } else if (b.attack === 'dash') {
+      // a short, fast close: the answer to a knight who keeps his distance
+      if (!b.did && b.t > 0.10) {
+        b.did = true;
+        b.dashDir = p && (p.x + p.w / 2) < (b.x + b.w / 2) ? -1 : 1;
+        b.dashT = 0.24;
+        b.vx = b.dashDir * (fast ? 900 : 780);
+        say('swing');
+      }
+      if (b.dashT > 0) {
+        b.dashT -= step;
+        if (Math.random() < 0.5) spark(g, b.x + b.w / 2, b.y + b.h - 6, 2, '#bfa8ff', 80, 0.16);
+        if (smite(54, 0.78) || b.dashT <= 0) { b.dashT = 0; b.vx = 0; }
+      }
+      if (b.t > (fast ? 0.50 : 0.64)) { b.vx = 0; b.dashT = 0; setBoss(b, 'rec'); b.dur = fast ? 0.30 : 0.44; }
+    } else if (b.attack === 'thrust') {
+      // a quick step-in stab, shorter reach than the lunge but faster
+      if (!b.did && b.t > 0.10) {
+        b.did = true;
+        b.thrustDir = p && (p.x + p.w / 2) < (b.x + b.w / 2) ? -1 : 1;
+        b.vx = b.thrustDir * (fast ? 560 : 470);
+        b.thrustT = 0.18;
+        say('swing');
+      }
+      if (b.thrustT > 0) {
+        b.thrustT -= step;
+        if (smite(80, 0.88)) { b.thrustT = 0; b.vx = 0; }
+      }
+      if (b.t > (fast ? 0.44 : 0.54)) { b.vx = 0; b.thrustT = 0; setBoss(b, 'rec'); b.dur = fast ? 0.30 : 0.40; }
+    } else if (b.attack === 'combo') {
+      // two cuts on one commitment: the second catches an early answer
+      if (!b.did && b.t > 0.12) {
+        b.did = true;
+        smite(72, 0.62);
+        spark(g, b.x + b.w / 2, b.y + 48, 9, '#bfa8ff', 130, 0.28);
+        say('swing');
+      }
+      if (!b.hit2 && b.t > 0.34) {
+        b.hit2 = true;
+        g.shake = Math.max(g.shake, 9);
+        smite(98, 0.95);
+        spark(g, b.x + b.w / 2, b.y + 44, 12, '#d8c8ff', 160, 0.35);
+        say('hit');
+      }
+      if (b.t > (fast ? 0.56 : 0.70)) { setBoss(b, 'rec'); b.dur = fast ? 0.30 : 0.44; }
+    } else if (b.attack === 'flurry') {
+      // three fast sword cuts; each one has its own small tell
+      const beats = [[0.08, 58, 0.42], [0.24, 66, 0.50], [0.42, 94, 0.82]];
+      for (let k = 0; k < beats.length; k++) {
+        if (b.fired <= k && b.t > beats[k][0]) {
+          b.fired = k + 1;
+          smite(beats[k][1], beats[k][2]);
+          spark(g, b.x + b.w / 2, b.y + 46 + k * 10, 8, k === 2 ? '#ffffff' : '#bfa8ff', 150, 0.26);
+          if (k === 2) g.shake = Math.max(g.shake, 9);
+          say(k === 2 ? 'hit' : 'swing');
+        }
+      }
+      if (b.t > (fast ? 0.62 : 0.74)) { setBoss(b, 'rec'); b.dur = fast ? 0.26 : 0.36; }
+    } else if (b.attack === 'feint') {
+      // a long, patient wind-up and one heavy blow: early dodges fail
+      if (!b.did && b.t > 0.34) {
+        b.did = true;
+        g.shake = Math.max(g.shake, 12);
+        smite(114, 1.45);
+        spark(g, b.x + b.w / 2, b.y + 62, 20, '#ff9ad8', 190, 0.5);
+        say('hit');
+      }
+      if (b.t > (fast ? 0.82 : 0.98)) { setBoss(b, 'rec'); b.dur = 0.58; }
+    } else if (b.attack === 'spin') {
+      // a full turn: circling around him does not help
+      if (!b.did && b.t > 0.26) {
+        b.did = true;
+        g.shake = Math.max(g.shake, 12);
+        const cx = b.x + b.w / 2;
+        smite(136, 1.16);
+        spark(g, cx - 100, b.y + 66, 16, '#d8c8ff', 190, 0.45);
+        spark(g, cx + 100, b.y + 66, 16, '#d8c8ff', 190, 0.45);
+        say('swing');
+      }
+      if (b.t > (fast ? 0.66 : 0.80)) { setBoss(b, 'rec'); b.dur = fast ? 0.46 : 0.62; }
+    } else if (b.attack === 'leap') {
+      // a jump onto the knight's spot, then a landing shock
+      if (!b.did && b.t > 0.18) {
+        b.did = true;
+        const tx = p ? p.x + p.w / 2 : b.x + b.w / 2;
+        b.vx = clamp((tx - (b.x + b.w / 2)) / 0.5, -460, 460);
+        b.vy = -520;
+        b.onGround = false;
+        b.leapAir = true;
+        b.leapT = 1.0;
+        say('swing');
+      }
+      if (b.leapAir) {
+        b.leapT -= step;
+        if (b.leapT < 0.7 && (b.onGround || b.y >= g.level.groundY - b.h - 1)) {
+          b.leapAir = false;
+          b.leapT = 0;
+          b.vx = 0;
+          b.vy = 0;
+          g.shake = Math.max(g.shake, 13);
+          smite(100, 1.2);
+          spark(g, b.x + b.w / 2, g.level.groundY - 6, 26, '#8a5aff', 220, 0.55);
+          say('boss');
+        }
+      }
+      if (b.t > (fast ? 0.98 : 1.1)) { b.leapAir = false; b.vx = 0; setBoss(b, 'rec'); b.dur = 0.62; }
+    } else if (b.attack === 'guard') {
+      // a step back behind the shield; sometimes a counter follows
+      if (!b.did && b.t > 0.06) {
+        b.did = true;
+        b.guardT = 0.28;
+        b.vx = (p && (p.x + p.w / 2) < (b.x + b.w / 2) ? 1 : -1) * 320;
+        b.shieldFlash = 0.2;
+        spark(g, b.x + b.w / 2, b.y + b.h / 2, 10, '#8fe8ff', 120, 0.3);
+        say('dodge');
+      }
+      if (b.guardT > 0) { b.guardT -= step; if (b.guardT <= 0) b.vx = 0; }
+      if (b.t > 0.34) {
+        b.vx = 0;
+        if (Math.random() < 0.55) {
+          b.attack = 'thrust';
+          b.dur = zealotTell('thrust', fast);
+          b.did = false;
+          b.fired = 0;
+          b.hit2 = false;
+          b.lastHit = null;
+          setBoss(b, 'tell');
+        } else { setBoss(b, 'rec'); b.dur = 0.38; }
+      }
+    } else if (b.attack === 'reposition') {
+      // a short reset of the feet, no blow
+      if (!b.did && b.t > 0.02) {
+        b.did = true;
+        b.vx = (p && (p.x + p.w / 2) < (b.x + b.w / 2) ? 1 : -1) * 380;
+        say('dodge');
+      }
+      if (b.t > 0.40) { b.vx = 0; setBoss(b, 'rec'); b.dur = 0.34; }
     } else if (b.attack === 'lunge') {
       if (!b.did && b.t > 0.2) {
         b.did = true;
@@ -562,8 +900,8 @@
           const a = base + i * 0.11;
           proj(g, {
             x: sx, y: sy, vx: Math.cos(a) * 430, vy: Math.sin(a) * 430,
-            r: 4, dmg: Math.round(b.dmg * 0.55), color: '#8a5aff',
-            team: 'enemy', life: 1.7, solid: false, kind: 'plasmabolt'
+            r: 4, dmg: Math.round(b.dmg * 0.55 * ZDMG), color: '#8a5aff',
+            team: 'enemy', life: 1.7, solid: false, kind: 'plasmabolt', cov: true
           });
         }
         spark(g, sx, sy, 10, '#8a5aff', 140, 0.3);
@@ -602,8 +940,36 @@
   }
 
   // ---------------------------------------------------------------- the ally
+  // Master Chief takes plasma on his own shield and his own health. This is
+  // separate from every knight's pool and from the Zealot's overshield.
+  function chiefHurt(g, dmg, srcX) {
+    if (!chief || chief.dead) return false;
+    let n = Math.max(1, Math.round(dmg));
+    if (chief.shield > 0) {
+      const take = Math.min(chief.shield, n);
+      chief.shield = Math.max(0, chief.shield - take);
+      chief.shieldFlash = 0.2;
+      chief.shieldT = 4;
+      n -= take;
+      floatText(g, chief.x + chief.w / 2, chief.y - 6, '-' + take, '#8fe8ff', 7);
+      spark(g, chief.x + chief.w / 2, chief.y + 8, 7, '#8fe8ff', 120, 0.25);
+    }
+    if (n > 0) {
+      chief.hp = Math.max(0, chief.hp - n);
+      floatText(g, chief.x + chief.w / 2, chief.y - 6, '-' + n, '#ff8a7a', 7);
+      spark(g, chief.x + chief.w / 2, chief.y + 10, 6, '#ff8a7a', 100, 0.25);
+      if (chief.hp <= 0) {
+        chief.dead = true;
+        chief.vx = 0;
+        banner('MASTER CHIEF IS DOWN', 'THE LINE IS YOURS ALONE', '#ff8a7a');
+        say('die');
+      }
+    }
+    return true;
+  }
+
   function allyStep(g, dt) {
-    if (!chief || !g.player) return;
+    if (!chief || !g.player || chief.dead) return;
     const p = g.player;
     chief.anim += dt;
     chief.atk = Math.max(0, (chief.atk || 0) - dt);
@@ -669,6 +1035,25 @@
   }
 
   // ---------------------------------------------------------------- hooks
+  // Every Covenant soldier runs its own plasma pistol drill.
+  const baseUpdateEnemy = updateEnemy;
+  updateEnemy = function (g, e, dt) {
+    if (e && e.covenant) { covStep(g, e, dt); return; }
+    baseUpdateEnemy(g, e, dt);
+  };
+
+  // A plasma pistol bolt can also catch Master Chief.
+  const baseUpdateProjectile = updateProjectile;
+  updateProjectile = function (g, pr, dt) {
+    baseUpdateProjectile(g, pr, dt);
+    if (!pr || pr.dead || !pr.cov || pr.team !== 'enemy' || !chief || chief.dead) return;
+    const box = { x: pr.x - pr.r, y: pr.y - pr.r, w: pr.r * 2, h: pr.r * 2 };
+    if (!overlap(box, chief)) return;
+    pr.dead = true;
+    spark(g, pr.x, pr.y, 6, pr.color, 110, 0.25);
+    chiefHurt(g, pr.dmg, pr.x);
+  };
+
   const baseUpdateBoss = updateBoss;
   updateBoss = function (g, b, dt) {
     if (b && b.zealot) { if (!b.dead) zealotAI(g, b, dt); return; }
@@ -982,9 +1367,14 @@
     rect(x + 3, y - 2, e.w - 6, 4, dark);
     rect(x + 6, y + 3, 3, 2, '#8fe8ff');
     rect(x + e.w - 9, y + 3, 3, 2, '#8fe8ff');
-    // plasma pistol / rifle
+    // plasma pistol / rifle, and its green muzzle when it fires
     rect(x + (e.face > 0 ? e.w - 2 : -6), y + 12, 8, 3, '#3a4a5a');
-    rect(x + (e.face > 0 ? e.w + 4 : -8), y + 12, 3, 3, '#8a5aff');
+    rect(x + (e.face > 0 ? e.w + 4 : -8), y + 12, 3, 3, '#7dff6a');
+    if (e.muzzle > 0) {
+      ctx.globalAlpha = 0.75 + Math.sin(g.time * 30) * 0.15;
+      rect(x + (e.face > 0 ? e.w + 5 : -11), y + 10, 6, 6, '#b6ff9a');
+      ctx.globalAlpha = 1;
+    }
     if (elite) {
       rect(x + 1, y + 6, e.w - 2, 4, '#8a7aff');
       rect(x + 6, y - 4, e.w - 12, 3, '#8a7aff');
@@ -999,6 +1389,13 @@
   function drawChief(g) {
     if (!chief) return;
     const x = Math.round(chief.x), y = Math.round(chief.y);
+    if (chief.dead) {
+      // down on one knee, out of the fight but still on the field
+      rect(x - 2, y + 16, 24, 8, '#2a4a2a');
+      rect(x + 2, y + 12, 12, 6, '#3a6a3a');
+      rect(x + 4, y + 11, 8, 3, '#ffd76a');
+      return;
+    }
     const f = chief.face || 1;
     // legs
     rect(x + 3, y + 16, 4, 8, '#2a4a2a');
@@ -1079,14 +1476,21 @@
     // the wind-up: the ground shows where the coming blow will land
     if (b.state === 'tell' && !b.dead) {
       const k = clamp(b.t / (b.dur || 0.5), 0, 1);
-      const col = b.attack === 'charge' ? '#ff9a6a'
-        : b.attack === 'plasma' ? '#8fe8ff'
-          : b.attack === 'grenade' ? '#c8a0ff' : '#d8c8ff';
+      const col = b.attack === 'charge' || b.attack === 'dash' || b.attack === 'thrust' || b.attack === 'leap' ? '#ff9a6a'
+        : b.attack === 'plasma' || b.attack === 'guard' || b.attack === 'reposition' ? '#8fe8ff'
+          : b.attack === 'grenade' ? '#c8a0ff'
+            : b.attack === 'feint' ? '#ff8ad8' : '#d8c8ff';
       const pulse = 0.22 + 0.5 * k;
       ctx.globalAlpha = pulse;
-      if (b.attack === 'sweep') rect(x - 74, y + 74, b.w + 148, 3, col);
+      if (b.attack === 'sweep' || b.attack === 'spin') rect(x - 100, y + 74, b.w + 200, 3, col);
       else if (b.attack === 'charge') rect(b.face > 0 ? x + b.w : x - 260, y + 70, 260, 3, col);
-      else if (b.attack === 'plasma' || b.attack === 'grenade') rect(x + b.w / 2 - 3, y + 28, 6, 6, col);
+      else if (b.attack === 'dash') rect(b.face > 0 ? x + b.w : x - 170, y + 70, 170, 3, col);
+      else if (b.attack === 'thrust') rect(b.face > 0 ? x + b.w : x - 120, y + 64, 120, 2, col);
+      else if (b.attack === 'leap') {
+        rect(x - 56, y + 74, b.w + 112, 3, col);
+        rect(x + b.w / 2 - 1, y + 20, 2, 54, col);
+      } else if (b.attack === 'plasma' || b.attack === 'grenade') rect(x + b.w / 2 - 3, y + 28, 6, 6, col);
+      else if (b.attack === 'guard' || b.attack === 'reposition') rect(x - 4, y + b.h - 18, b.w + 8, 2, col);
       else rect(x - 6, y + 2, b.w + 12, b.h - 4, col);
       ctx.globalAlpha = 1;
     }
@@ -1286,6 +1690,17 @@
   const baseDrawProjectiles = drawProjectiles;
   drawProjectiles = function (g) {
     baseDrawProjectiles(g);
+    // the green plasma pistol blasts get a hot core and a soft bloom
+    for (const pr of g.projectiles || []) {
+      if (!pr || pr.dead || pr.kind !== 'covplasma') continue;
+      const x = Math.round(pr.x), y = Math.round(pr.y);
+      ctx.globalAlpha = 0.22 + Math.sin(g.time * 20 + pr.x) * 0.06;
+      rect(x - 6, y - 6, 12, 12, '#7dff6a');
+      ctx.globalAlpha = 0.65;
+      rect(x - 3, y - 3, 6, 6, '#b6ff9a');
+      ctx.globalAlpha = 1;
+      rect(x - 1, y - 4, 2, 8, '#ffffff');
+    }
     drawGrenade(g);
   };
 
@@ -1474,6 +1889,42 @@
     get zealotState() { return GAME && GAME.boss && GAME.boss.zealot ? GAME.boss.state : null; },
     get zealotAttack() { return GAME && GAME.boss && GAME.boss.zealot ? GAME.boss.attack : null; },
     get zealotGap() { const b = GAME && GAME.boss; return b && b.zealot && GAME.player ? zealotGap(b, GAME.player) : -1; },
+    get zealotPhase() { const b = GAME && GAME.boss; return b && b.zealot ? (b.phaseFlips || 0) : 0; },
+    get lastHit() { const b = GAME && GAME.boss; return b && b.zealot ? b.lastHit || null : null; },
+    get chiefHp() { return chief ? Math.round(chief.hp) : 0; },
+    get chiefDead() { return !!(chief && chief.dead); },
+    hurtChief(n) { return chief ? chiefHurt(GAME, n === undefined ? 20 : n, chief.x) : false; },
+    get covShots() { return covShotCount; },
+    get cov() {
+      return (GAME && GAME.enemies ? GAME.enemies : []).filter(e => e && e.covenant).map(e => ({
+        name: e.covName, kind: e.covType, hp: Math.round(e.hp), max: e.maxHp,
+        state: e.state, mood: +(e.covMood || 0).toFixed(2), shots: e.covShots || 0,
+        leaderDead: !!(e.covLeader && e.covLeader.dead)
+      }));
+    },
+    covTarget() {
+      const e = (GAME && GAME.enemies ? GAME.enemies : []).find(x => x && x.covenant && !x.dead);
+      const t = e ? covTarget(GAME, e) : null;
+      if (!t) return null;
+      if (t.kind === 'chief') return 'chief';
+      return t.p === GAME.player ? 'p1' : (t.p === GAME.p2 ? 'p2' : 'knight');
+    },
+    covFire() {
+      let n = 0;
+      for (const e of (GAME && GAME.enemies ? GAME.enemies : [])) {
+        if (!e || !e.covenant || e.dead) continue;
+        const t = covTarget(GAME, e);
+        if (t && covShoot(GAME, e, t)) n++;
+      }
+      return n;
+    },
+    killLeader() {
+      const e = (GAME && GAME.enemies ? GAME.enemies : []).find(x => x && x.covenant && x.covType === 'elite' && !x.dead);
+      if (!e) return false;
+      e.hp = 0;
+      e.dead = true;
+      return true;
+    },
     // developer testing: which attack the deck would choose at this distance
     nextAttack() {
       const g = GAME, b = g && g.boss, p = g && g.player;

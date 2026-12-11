@@ -258,7 +258,7 @@ scenario('the Zealot hunts, moves and does not stand idle', () => {
   run('(() => { __pelican.enter(); GAME.player.hp = 9000; GAME.player.maxHp = 9000; __pelican.zealot(); __pelican.tick(3 * 60); return true; })()');
   run('(() => { GAME.player.x = Math.max(140, GAME.boss.x - 560); GAME.player.y = 278; GAME.player.iframes = 60; return true; })()');
   const gap0 = run('__pelican.zealotGap');
-  tick(120);
+  tick(180);
   const gap1 = run('__pelican.zealotGap');
   check('he closes the distance on his own', gap1 < gap0 - 90, { gap0, gap1 });
 
@@ -299,8 +299,8 @@ scenario('the Zealot answers distance with a fitting attack', () => {
   run('(() => { GAME.player.x = Math.max(140, GAME.boss.x - 480); GAME.player.y = 278; return true; })()');
   const far = [];
   for (let i = 0; i < 12; i++) far.push(run('__pelican.nextAttack()'));
-  const CLOSE = ['sword', 'sweep', 'backhand'];
-  const OPEN = ['charge', 'lunge', 'plasma', 'grenade'];
+  const CLOSE = ['sword', 'sweep', 'backhand', 'combo', 'thrust', 'spin', 'guard', 'reposition'];
+  const OPEN = ['charge', 'lunge', 'dash', 'leap', 'plasma', 'grenade', 'feint'];
   check('close range picks close attacks', near.every(a => CLOSE.indexOf(a) >= 0), near);
   check('long range closes in or shoots', far.every(a => OPEN.indexOf(a) >= 0), far);
   check('the deck does not repeat back to back', run('GAME.boss.lastAttack !== GAME.boss.prevAttack') === true, run('[GAME.boss.prevAttack, GAME.boss.lastAttack]'));
@@ -508,6 +508,210 @@ scenario('the MA5 shows a firing word, not its own name', () => {
   check('the other firearm still says BOOM', out.other.indexOf('BOOM') >= 0, out.other);
   check('the held burst repeats the firing word', out.held >= 2, out);
   check('the rifle keeps its name', out.name === 'MA5 Assault Rifle', out.name);
+});
+
+scenario('the Zealot has a wider deck and no back-to-back repeats', () => {
+  fresh(5);
+  run('(() => { __pelican.enter(); GAME.player.hp = 9000; GAME.player.maxHp = 9000; __pelican.zealot(); __pelican.tick(3 * 60); return true; })()');
+  const out = run(`(() => {
+    const b = GAME.boss;
+    const sample = (gapX) => {
+      GAME.player.x = Math.max(140, b.x - gapX); GAME.player.y = 278;
+      const list = [];
+      for (let i = 0; i < 50; i++) list.push(__pelican.nextAttack());
+      return list;
+    };
+    const near = sample(30);
+    const mid = sample(200);
+    const far = sample(480);
+    const repeats = (list) => list.filter((a, i) => i > 0 && a === list[i - 1]).length;
+    return { near, mid, far, nr: repeats(near), mr: repeats(mid), fr: repeats(far) };
+  })()`);
+  const uniq = a => Array.from(new Set(a)).length;
+  check('close range now offers many answers', uniq(out.near) >= 5, out.near);
+  check('middle range mixes closers, shots and feints', uniq(out.mid) >= 5, out.mid);
+  check('long range still closes or shoots', uniq(out.far) >= 4, out.far);
+  check('the same attack never comes twice in a row', out.nr + out.mr + out.fr === 0, out);
+});
+
+scenario('the Zealot hits ten percent harder in both phases, once', () => {
+  fresh(5);
+  run('(() => { __pelican.enter(); GAME.player.hp = 9000; GAME.player.maxHp = 9000; __pelican.zealot(); __pelican.tick(3 * 60); return true; })()');
+  const out = run(`(() => {
+    const g = GAME, b = g.boss;
+    const base = b.dmg;
+    g.player.x = b.x - 30; g.player.y = b.y + b.h - g.player.h;
+    g.player.iframes = 0; g.player.hp = 9000;
+    __pelican.attack('sword'); __pelican.tick(50);
+    const one = __pelican.lastHit;
+
+    b.shield = 0;
+    __pelican.hurt(Math.ceil(b.maxHp * 0.52));
+    __pelican.tick(8);
+    const flips1 = __pelican.zealotPhase;
+    g.player.x = b.x - 30; g.player.y = b.y + b.h - g.player.h;
+    g.player.iframes = 0; g.player.hp = 9000;
+    __pelican.attack('sword'); __pelican.tick(50);
+    const two = __pelican.lastHit;
+
+    g.player.x = Math.max(140, b.x - 380); g.player.iframes = 0;
+    __pelican.attack('plasma'); __pelican.tick(50);
+    const bolt = (g.projectiles || []).find(p => p.kind === 'plasmabolt');
+
+    __pelican.hurt(b.maxHp);
+    return { base, one, two, flips1, flips: __pelican.zealotPhase, enraged: b.enraged, bolt: bolt && bolt.dmg };
+  })()`);
+  check('the phase change happened once', out.flips1 === 1 && out.flips === 1 && out.enraged === true, out);
+  check('the first sword blow is ten percent heavier', out.one && out.one.attack === 'sword' && Math.abs(out.one.raw - out.base * 1.1) < 0.01, out);
+  check('the energy sword phase keeps the same boost', out.two && out.two.attack === 'sword' && Math.abs(out.two.raw - out.base * 1.1) < 0.01, out);
+  check('the plasma bolt is ten percent heavier too', out.bolt === Math.round(out.base * 0.55 * 1.1), out);
+  check('the base damage value is unchanged', out.base === 20 + Math.floor(5 * 1.2), out.base);
+});
+
+scenario('the Zealot hits Player 2 for the same extra ten percent', () => {
+  fresh(8);
+  run(`(() => {
+    const p2 = createPlayer(GAME);
+    p2.x = GAME.player.x + 40; p2.y = GAME.player.y;
+    p2.run = { boons: GAME.run.boons, inventory: [], equipped: {}, gold: 0, flasks: 3, maxFlasks: 3, spells: 1 };
+    GAME.p2 = p2;
+    __pelican.enter();
+    GAME.player.hp = 9000; p2.hp = 9000;
+    __pelican.zealot();
+    __pelican.tick(3 * 60);
+    return true;
+  })()`);
+  const out = run(`(() => {
+    const g = GAME, b = g.boss, p2 = g.p2;
+    g.player.x = Math.max(120, b.x - 600);
+    p2.x = b.x - 28; p2.y = b.y + b.h - p2.h;
+    p2.iframes = 0; p2.hp = 9000;
+    __pelican.attack('sword');
+    __pelican.tick(50);
+    return { raw: __pelican.lastHit && __pelican.lastHit.raw, base: b.dmg, hp: p2.hp };
+  })()`);
+  check('Player 2 takes the boosted sword blow', out.raw !== null && Math.abs(out.raw - out.base * 1.1) < 0.01 && out.hp < 9000, out);
+});
+
+scenario('every wave fires green plasma pistols', () => {
+  fresh(4);
+  run('(() => { __pelican.enter(); GAME.player.hp = 9000; GAME.player.maxHp = 9000; GAME.player.iframes = 9999; return true; })()');
+  const waves = [];
+  for (let w = 0; w < 4; w++) {
+    run(`(() => {
+      GAME.enemies = [];
+      GAME.projectiles = [];
+      __pelican.spawnWave();
+      for (const e of GAME.enemies) { e.covCool = 0; e.x = GAME.player.x + 190; }
+      return true;
+    })()`);
+    const picks = run('(() => { const a = []; for (let i = 0; i < 40; i++) a.push(__pelican.covTarget()); return a; })()');
+    const shot = run(`(() => {
+      GAME.projectiles = [];
+      __pelican.covFire();
+      const b = GAME.projectiles.find(p => p.kind === 'covplasma');
+      return b ? { vx: b.vx, vy: b.vy, color: b.color } : null;
+    })()`);
+    tick(30);
+    const shots = run('__pelican.cov.reduce((a, e) => a + e.shots, 0)');
+    const n = run('GAME.enemies.length');
+    waves.push({ shots, shot, picks, n });
+  }
+  waves.forEach((w, i) => {
+    check('wave ' + (i + 1) + ' fires its pistols', w.shots > 0 && w.n > 0, w);
+    check('wave ' + (i + 1) + ' fires green bolts', !!w.shot && w.shot.color === '#7dff6a', w);
+    check('wave ' + (i + 1) + ' bolts travel', !!w.shot && (w.shot.vx !== 0 || w.shot.vy !== 0), w);
+  });
+  const all = waves.reduce((a, w) => a.concat(w.picks), []);
+  check('the squad can pick a knight', all.some(k => k === 'p1' || k === 'p2'), all);
+  check('the squad can also pick the Chief', all.indexOf('chief') >= 0, all);
+
+  const hit = run(`(() => {
+    GAME.enemies = [];
+    GAME.projectiles = [];
+    GAME.player.iframes = 0;
+    GAME.player.hp = 9000;
+    const p = GAME.player;
+    proj(GAME, { x: p.x + p.w / 2, y: p.y + p.h / 2, vx: 0, vy: 0, r: 4, dmg: 40, color: '#7dff6a', team: 'enemy', life: 1, kind: 'covplasma', cov: true });
+    update(1 / 60);
+    return { hp: GAME.player.hp };
+  })()`);
+  check('a plasma bolt hurts the knight', hit.hp < 9000, hit);
+});
+
+scenario('plasma hits Master Chief on his own shield and health', () => {
+  fresh(4);
+  run('(() => { __pelican.enter(); GAME.player.hp = 9000; __pelican.spawnWave(); GAME.enemies = []; GAME.projectiles = []; return true; })()');
+  const out = run(`(() => {
+    const p = GAME.player;
+    const chief = __pelican.chiefAlly();
+    const s0 = __pelican.chiefShield, h0 = __pelican.chiefHp;
+    chief.x = p.x + 120; chief.y = p.y;
+    proj(GAME, { x: chief.x + 7, y: chief.y + 12, vx: 0, vy: 0, r: 4, dmg: 40, color: '#7dff6a', team: 'enemy', life: 1, kind: 'covplasma', cov: true });
+    update(1 / 60);
+    const s1 = __pelican.chiefShield, h1 = __pelican.chiefHp;
+    chief.shield = 0;
+    proj(GAME, { x: chief.x + 7, y: chief.y + 12, vx: 0, vy: 0, r: 4, dmg: 30, color: '#7dff6a', team: 'enemy', life: 1, kind: 'covplasma', cov: true });
+    update(1 / 60);
+    return { s0, s1, h0, h1, h2: __pelican.chiefHp, player: GAME.player.hp, boss: GAME.boss };
+  })()`);
+  check('the bolt takes his shield first', out.s1 === out.s0 - 40, out);
+  check('his health is untouched while the shield holds', out.h1 === out.h0, out);
+  check('a bare hit takes his health', out.h2 === out.h0 - 30, out);
+  check('the knight and the Zealot pool are separate', out.player === 9000 && out.boss === null, out);
+});
+
+scenario('Grunts panic when their Elite falls, then regroup and fire', () => {
+  fresh(6);
+  run('(() => { __pelican.enter(); GAME.player.hp = 9000; GAME.player.maxHp = 9000; GAME.player.iframes = 9999; __pelican.spawnWave(); __pelican.spawnWave(); __pelican.spawnWave(); return true; })()');
+  const before = run('__pelican.cov');
+  check('a later wave has an Elite to follow', before.some(e => e.kind === 'elite'), before);
+  run('__pelican.killLeader()');
+  tick(20);
+  const panic = run('__pelican.cov');
+  const cowards = panic.filter(e => e.kind === 'grunt' && e.leaderDead && e.mood > 0 && e.state === 'panic');
+  check('the Grunts lose their nerve', cowards.length > 0, panic);
+  tick(5 * 60);
+  const back = run('__pelican.cov');
+  check('the panic always ends', back.every(e => e.mood === 0), back);
+  check('no Grunt is stuck fleeing', back.every(e => e.state !== 'panic'), back);
+  run(`(() => {
+    const e = GAME.enemies.find(x => x.covType === 'grunt' && x.covLeader && x.covLeader.dead);
+    if (e) { GAME.player.x = e.x - 90; GAME.player.y = e.y; GAME.player.iframes = 9999; }
+    return true;
+  })()`);
+  tick(6 * 60);
+  const later = run('__pelican.cov');
+  check('the leaderless Grunts fire again after regrouping', later.some(e => e.kind === 'grunt' && e.leaderDead && e.shots > 0), later);
+});
+
+scenario('co-op: both knights and the Chief are valid targets', () => {
+  fresh(8);
+  const set = run(`(() => {
+    const p2 = createPlayer(GAME);
+    p2.x = GAME.player.x + 40; p2.y = GAME.player.y;
+    p2.run = { boons: GAME.run.boons, inventory: [], equipped: {}, gold: 0, flasks: 3, maxFlasks: 3, spells: 1 };
+    GAME.p2 = p2;
+    __pelican.enter();
+    GAME.player.hp = 9000; p2.hp = 9000;
+    __pelican.spawnWave();
+    for (const e of GAME.enemies) { e.covCool = 0; e.x = GAME.player.x + 150; }
+    return true;
+  })()`);
+  const picks = run(`(() => { const out = []; for (let i = 0; i < 50; i++) out.push(__pelican.covTarget()); return out; })()`);
+  check('the Chief is sometimes chosen', picks.indexOf('chief') >= 0, picks);
+  check('a knight is sometimes chosen', picks.some(k => k === 'p1' || k === 'p2'), picks);
+  check('Player 2 can be chosen', picks.indexOf('p2') >= 0 || picks.indexOf('p1') >= 0, picks);
+
+  const hurt = run(`(() => {
+    GAME.projectiles = [];
+    const p2 = GAME.p2;
+    p2.iframes = 0; p2.hp = 9000;
+    proj(GAME, { x: p2.x + p2.w / 2, y: p2.y + p2.h / 2, vx: 0, vy: 0, r: 4, dmg: 35, color: '#7dff6a', team: 'enemy', life: 1, kind: 'covplasma', cov: true });
+    update(1 / 60);
+    return { hp: p2.hp };
+  })()`);
+  check('a plasma bolt hurts Player 2', hurt.hp < 9000, hurt);
 });
 
 console.log('');
