@@ -149,7 +149,23 @@
     const b = e.body;
     if (!b || b.dead || b.hp <= 0) return false;
     if (b.invuln > 0) return false;
-    const n = Math.max(1, Math.round(dmg));
+    let n = Math.max(1, Math.round(dmg));
+    // A body with its own shield eats the blow first. Only the shield on that
+    // body changes, so two shielded fighters can never share one pool.
+    if (b.shield > 0 && b.maxShield > 0) {
+      const take = Math.min(b.shield, n);
+      b.shield = Math.max(0, b.shield - take);
+      n -= take;
+      b.shieldFlash = 0.2;
+      b.shieldT = 3.6;
+      b.invuln = 0.18;
+      b.hurtT = 0.12;
+      try {
+        floatText(g, b.x + 8, b.y - 6, '-' + take, '#8fe8ff', 7);
+        spark(g, b.x + 8, b.y + 4, 7, '#8fe8ff', 110, 0.25);
+      } catch (err) { /* no world */ }
+      if (n <= 0) return true;
+    }
     b.hp = Math.max(0, b.hp - n);
     b.hurtT = 0.25;
     b.invuln = 0.18;
@@ -360,8 +376,15 @@
       rect(x - 1, y - 1, w + 2, 1, e.tint);                 // the knight's own colour
       rect(x, y, w, 3, '#1b2029');
       rect(x, y, Math.max(0, w * f), 3, col);
-      if (f > 0) rect(x, y, Math.max(0, w * f), 1, 'rgba(255,255,255,0.35)');
+      if (f > 0)       rect(x, y, Math.max(0, w * f), 1, 'rgba(255,255,255,0.35)');
       for (let i = 1; i < 4; i++) rect(x + Math.round(w * i / 4), y, 1, 3, 'rgba(6,9,14,0.55)');
+      // a shielded body shows its shield as a thin bright line above the health
+      if (b.shield > 0 && b.maxShield > 0) {
+        const sf = clamp2(b.shield / b.maxShield, 0, 1);
+        rect(x - 1, y - 4, w + 2, 3, 'rgba(6,9,14,0.78)');
+        rect(x, y - 3, Math.max(0, w * sf), 2, '#8fe8ff');
+        if (b.shieldFlash > 0) rect(x - 1, y - 4, w + 2, 3, 'rgba(143,232,255,0.35)');
+      }
       if (b.hurtT > 0) rect(x - 1, y - 1, w + 2, 5, 'rgba(255,120,90,0.28)');
     }
   }

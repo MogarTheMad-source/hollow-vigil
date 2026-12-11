@@ -49,7 +49,8 @@ function boot(seed) {
     'art3.js', 'itemart.js', 'terrain.js', 'packs.js', 'shop.js', 'weaponskin.js', 'firearms.js', 'runs.js', 'menu.js',
     'theme.js', 'rift.js', 'past.js', 'terminator.js', 'valhalla.js', 'quips.js', 'helmets.js',
     'save.js', 'pirates.js', 'hell.js', 'chest.js', 'west.js', 'ufo.js', 'sea.js', 'gameboy.js',
-    'mimic.js', 'giant.js', 'kraken.js', 'pelican.js', 'secret.js', 'journal.js', 'bride.js', 'hazards.js', 'summon.js'
+    'mimic.js', 'giant.js', 'kraken.js', 'pelican.js', 'secret.js', 'journal.js', 'bride.js', 'hazards.js', 'summon.js',
+    'keymap.js', 'companionhp.js'
   ];
   for (const f of files) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), sandbox, { filename: f });
@@ -248,6 +249,154 @@ scenario('a normal run is not disturbed', () => {
   check('the Pelican stayed away', run('__pelican.active') === false);
   check('the knight is alive', run('GAME.player.hp') > 0);
   check('the menu still lists thirteen levels', run('LEVEL_TOTAL') === 13);
+});
+
+scenario('the Zealot hunts, moves and does not stand idle', () => {
+  fresh(5);
+  run('(() => { __pelican.enter(); GAME.player.hp = 9000; GAME.player.maxHp = 9000; __pelican.zealot(); __pelican.tick(3 * 60); return true; })()');
+  run('(() => { GAME.player.x = Math.max(140, GAME.boss.x - 560); GAME.player.y = 278; GAME.player.iframes = 60; return true; })()');
+  const gap0 = run('__pelican.zealotGap');
+  tick(120);
+  const gap1 = run('__pelican.zealotGap');
+  check('he closes the distance on his own', gap1 < gap0 - 90, { gap0, gap1 });
+
+  const out = run(`(() => {
+    let idle = 0, moved = 0, total = 0, longest = 0, runLen = 0, last = null;
+    const atk = {}, states = {};
+    let px = GAME.boss ? GAME.boss.x : 0;
+    for (let i = 0; i < 25 * 60; i++) {
+      GAME.player.hp = 9000;
+      update(1 / 60);
+      const b = GAME.boss;
+      if (!b || b.dead) break;
+      total++;
+      states[b.state] = (states[b.state] || 0) + 1;
+      if (b.state === 'idle') idle++;
+      if (Math.abs(b.x - px) > 0.01) moved++;
+      px = b.x;
+      if (b.state === last) { runLen++; longest = Math.max(longest, runLen); }
+      else { last = b.state; runLen = 1; }
+      if (b.state === 'tell') atk[b.attack] = (atk[b.attack] || 0) + 1;
+    }
+    return { idle, moved, total, atk, states, longest, gap: __pelican.zealotGap, hp: GAME.boss && GAME.boss.hp };
+  })()`);
+  check('he is not idle for most of the fight', out.total > 0 && out.idle / out.total < 0.5, { idle: out.idle, total: out.total });
+  check('he keeps moving', out.total > 0 && out.moved / out.total > 0.5, { moved: out.moved, total: out.total });
+  check('he starts several attacks', Object.keys(out.atk).reduce((n, k) => n + out.atk[k], 0) >= 5, out.atk);
+  check('he uses several distinct attacks', Object.keys(out.atk).length >= 4, out.atk);
+  check('no state runs forever', out.longest < 60 * 6, out.longest);
+  check('he stays in the arena', run('GAME.boss.x >= 80 && GAME.boss.x <= GAME.level.width - 140') === true, run('GAME.boss.x'));
+});
+
+scenario('the Zealot answers distance with a fitting attack', () => {
+  fresh(5);
+  run('(() => { __pelican.enter(); GAME.player.hp = 9000; __pelican.zealot(); __pelican.tick(3 * 60); return true; })()');
+  run('(() => { GAME.player.x = GAME.boss.x - 30; GAME.player.y = 278; return true; })()');
+  const near = [];
+  for (let i = 0; i < 12; i++) near.push(run('__pelican.nextAttack()'));
+  run('(() => { GAME.player.x = Math.max(140, GAME.boss.x - 480); GAME.player.y = 278; return true; })()');
+  const far = [];
+  for (let i = 0; i < 12; i++) far.push(run('__pelican.nextAttack()'));
+  const CLOSE = ['sword', 'sweep', 'backhand'];
+  const OPEN = ['charge', 'lunge', 'plasma', 'grenade'];
+  check('close range picks close attacks', near.every(a => CLOSE.indexOf(a) >= 0), near);
+  check('long range closes in or shoots', far.every(a => OPEN.indexOf(a) >= 0), far);
+  check('the deck does not repeat back to back', run('GAME.boss.lastAttack !== GAME.boss.prevAttack') === true, run('[GAME.boss.prevAttack, GAME.boss.lastAttack]'));
+});
+
+scenario('the Zealot health is 10% lower and the overshield is kept', () => {
+  fresh(5);
+  run('(() => { __pelican.enter(); GAME.player.hp = 9000; __pelican.zealot(); __pelican.tick(3 * 60); return true; })()');
+  const want = Math.round(468 * (1 + 5 * 0.05));
+  check('the maximum health is ten percent lower', run('__pelican.zealotMaxHp') === want, { got: run('__pelican.zealotMaxHp'), want });
+  check('the overshield is unchanged', run('__pelican.shield') === 260 && run('GAME.boss.maxShield') === 260, run('__pelican.shield'));
+  check('the damage is unchanged', run('GAME.boss.dmg') === 20 + Math.floor(5 * 1.2), run('GAME.boss.dmg'));
+
+  const back = run(`(() => {
+    const b = GAME.boss;
+    b.shield = 30; b.shieldT = 0; b.state = 'idle'; b.cool = 0;
+    let seen = false, i = 0;
+    for (; i < 600; i++) {
+      GAME.player.hp = 9000;
+      update(1 / 60);
+      if (b.attack === 'recharge' && b.state === 'act') { seen = true; break; }
+    }
+    const before = b.shield;
+    for (let k = 0; k < 120; k++) update(1 / 60);
+    return { seen, before, after: b.shield, hp: b.hp, max: b.maxHp };
+  })()`);
+  check('he still recharges his shield', back.seen === true && back.after > back.before, back);
+  check('the recharge does not move his health', back.hp === back.max, back);
+});
+
+scenario('Master Chief has his own overshield', () => {
+  fresh(4);
+  run('(() => { __pelican.enter(); GAME.player.hp = 9000; __pelican.zealot(); __pelican.tick(3 * 60); return true; })()');
+  const c0 = run('__pelican.chiefShield');
+  const h0 = run('__companion.hp("chief")');
+  const z0 = run('GAME.boss ? GAME.boss.shield : -1');
+  check('Master Chief arrives with a shield', c0 > 0 && run('__pelican.chiefMaxShield') === c0, { c0, max: run('__pelican.chiefMaxShield') });
+  check('his body is in the companion list', run('__companion.list().some(e => e.id === "chief")') === true);
+
+  run('__companion.hurt("chief", 50)');
+  const c1 = run('__pelican.chiefShield');
+  check('the shield takes the blow', c1 === c0 - 50, { c0, c1 });
+  check('his health is untouched', run('__companion.hp("chief")') === h0, { h0, now: run('__companion.hp("chief")') });
+  check('the Zealot shield is a separate pool', run('GAME.boss ? GAME.boss.shield : -1') === z0, { z0, now: run('GAME.boss ? GAME.boss.shield : -1') });
+
+  run('__companion.hurt("chief", 200)');
+  check('a big blow breaks the shield', run('__pelican.chiefShield') === 0, run('__pelican.chiefShield'));
+  check('the rest reaches his health', run('__companion.hp("chief")') === h0 - 130, { want: h0 - 130, now: run('__companion.hp("chief")'), c1 });
+  check('the Zealot shield is still separate', run('GAME.boss ? GAME.boss.shield : -1') === z0);
+
+  tick(5 * 60);
+  check('his shield comes back after a quiet spell', run('__pelican.chiefShield') > 0, run('__pelican.chiefShield'));
+});
+
+scenario('the Assault Rifle fires while the trigger is held', () => {
+  fresh(2);
+  const gave = run(`(() => {
+    const w = { uid: 91001, kind: 'weapon', rarity: 4, base: 'ma5', firearm: true, name: 'MA5 Assault Rifle', dmg: 18, spd: 1, reach: 1 };
+    GAME.run.inventory.push(w);
+    equipItem(GAME, w);
+    GAME.run.ma5Mag = 32; GAME.run.ma5Reload = 0;
+    GAME.player.stam = 100;
+    return GAME.run.equipped.weapon && GAME.run.equipped.weapon.base;
+  })()`);
+  check('the rifle is equipped', gave === 'ma5', gave);
+
+  run('keys[__keys.binds.light] = true;');
+  const before = run('GAME.run.ma5Mag');
+  tick(60);
+  const after = run('GAME.run.ma5Mag');
+  const fired = before - after;
+  check('holding the trigger keeps firing', fired >= 6 && fired <= 10, { before, after, fired });
+  check('one trigger hold is one firing loop', run('__guns.cool') < run('__guns.interval') + 0.02, run('__guns.cool'));
+
+  run('keys[__keys.binds.light] = false;');
+  tick(3);
+  const stop = run('GAME.run.ma5Mag');
+  tick(60);
+  check('releasing the trigger stops at once', run('GAME.run.ma5Mag') === stop, { stop, now: run('GAME.run.ma5Mag') });
+
+  const dry = run(`(() => {
+    GAME.run.ma5Mag = 1; GAME.run.ma5Reload = 0;
+    keys[__keys.binds.light] = true;
+    for (let i = 0; i < 20; i++) update(1 / 60);
+    const dry = { mag: GAME.run.ma5Mag, reload: GAME.run.ma5Reload };
+    for (let i = 0; i < 30; i++) update(1 / 60);
+    const during = { mag: GAME.run.ma5Mag, reload: GAME.run.ma5Reload };
+    return { dry, during };
+  })()`);
+  check('the magazine never goes below zero', dry.dry.mag === 0 && dry.during.mag === 0, dry);
+  check('the reload starts on the last round', dry.dry.reload > 0, dry);
+  check('the reload blocks new shots', dry.during.mag === 0, dry.during);
+  run('keys[__keys.binds.light] = false;');
+  tick(80);
+  check('the magazine comes back full', run('GAME.run.ma5Mag') === 32, run('GAME.run.ma5Mag'));
+
+  check('a held pad button counts as the trigger', run('(() => { window.__pad = { map: { light: 0, cast: 1 }, btn: i => i === 1 }; const on = __guns.holding(); window.__pad = null; return on; })()') === true);
+  check('the keyboard trigger counts too', run('(() => { keys[__keys.binds.cast] = true; const on = __guns.holding(); keys[__keys.binds.cast] = false; return on; })()') === true);
 });
 
 console.log('');

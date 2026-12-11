@@ -25,6 +25,29 @@
   // the HUD (an earlier script) asks this at draw time
   window.firearmEquipped = firearmEquipped;
 
+  // The MA5 is a full-auto rifle: one timer, one loop. A held trigger keeps
+  // feeding rounds at a steady rate; a released trigger stops on the next
+  // frame, so nothing is queued after the button comes up.
+  const MA5_INTERVAL = 0.12;      // about eight rounds a second
+  let ma5Cool = 0;
+
+  // is the fire action still down? keyboard first, then the pad
+  function triggerHeld() {
+    try {
+      if (typeof keys !== 'undefined' && keys && typeof window !== 'undefined' &&
+          window.__keys && window.__keys.binds) {
+        const b = window.__keys.binds;
+        if (b.light && keys[b.light]) return true;
+        if (b.cast && keys[b.cast]) return true;
+      }
+      const pad = (typeof window !== 'undefined' && window.__pad) || null;
+      if (pad && pad.btn && pad.map) {
+        if (pad.btn(pad.map.light) || pad.btn(pad.map.cast)) return true;
+      }
+    } catch (e) { /* no input */ }
+    return false;
+  }
+
   function shoot(g, p) {
     const w = firearmEquipped(g);
     if (!w || !p || p.dead) return;
@@ -38,8 +61,10 @@
         sfx('pickup');
         return;
       }
-      g.run.ma5Mag--;
+      g.run.ma5Mag = Math.max(0, g.run.ma5Mag - 1);
       if (g.run.ma5Mag <= 0) g.run.ma5Reload = spec.reload;
+      // a tap and the held loop share the same clock, so one press is one shot
+      ma5Cool = MA5_INTERVAL;
     }
     if (p.stam < spec.cost) {
       floatText(g, p.x + p.w / 2, p.y - 10, 'NO STAMINA', '#c9a227', 7);
@@ -128,6 +153,20 @@
         if (g.player) floatText(g, g.player.x + g.player.w / 2, g.player.y - 12, 'RELOADED', '#8fe8ff', 7);
       }
     }
+
+    if (ma5Cool > 0) ma5Cool -= dt;
+    const w = firearmEquipped(g);
+    if (!w || w.base !== 'ma5' || g.mode !== 'play' || !g.player || g.player.dead) {
+      ma5Cool = 0;
+      return;
+    }
+    if (g.run.ma5Reload > 0) return;              // the reload interrupts the burst
+    const st = g.player.state;
+    if (st === 'hurt' || st === 'roll' || st === 'cast') return;
+    if (!triggerHeld()) { if (ma5Cool < 0) ma5Cool = 0; return; }
+    if (ma5Cool > 0) return;
+    shoot(g, g.player);
+    ma5Cool = MA5_INTERVAL;
   };
 
   const baseRender = render;
@@ -145,6 +184,9 @@
     isFirearm: isFirearm,
     equipped: () => firearmEquipped(GAME),
     shoot: () => shoot(GAME, GAME.player),
-    label: syncLabels
+    label: syncLabels,
+    interval: MA5_INTERVAL,
+    holding: triggerHeld,
+    get cool() { return ma5Cool; }
   };
 })();

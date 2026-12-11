@@ -98,7 +98,9 @@
     const p = g.player;
     return {
       x: p.x + 40, y: p.y, w: 14, h: 24, face: 1,
-      hp: 400, maxHp: 400, shootT: 0.8, anim: 0, muzzle: 0, aim: 0, tgt: null, atk: 0
+      hp: 400, maxHp: 400, shootT: 0.8, anim: 0, muzzle: 0, aim: 0, tgt: null, atk: 0,
+      // his own shield: a separate pool on his own body, never the Zealot's
+      shield: 120, maxShield: 120, shieldT: 0, shieldFlash: 0
     };
   }
 
@@ -262,7 +264,7 @@
     introT = INTRO_TIME;
     const def = {
       name: 'Elite Zealot', ai: 'zealot', color: '#8a5aff',
-      hp: Math.round(520 * (1 + (g.levelIndex || 0) * 0.05)),
+      hp: Math.round(468 * (1 + (g.levelIndex || 0) * 0.05)),
       dmg: 20 + Math.floor((g.levelIndex || 0) * 1.2),
       w: 54, h: 92, x: g.level.width - 360, y: g.level.groundY - 92
     };
@@ -274,6 +276,13 @@
     b.rise = INTRO_TIME;
     b.state = 'intro';
     b.attack = 'sword';
+    b.lastAttack = '';
+    b.prevAttack = '';
+    b.moveT = 0;
+    b.strafe = 1;
+    b.walkT = 0;
+    b.chargeT = 0;
+    b.lungeT = 0;
     g.boss = b;
     g.bossIntro = 0;
     g.fogActive = false;
@@ -290,17 +299,69 @@
     return p ? p.x + p.w / 2 : b.x - 200;
   }
 
-  function pickAttack(b) {
-    const deck = ['sword', 'lunge', 'grenade'];
-    let a = deck[Math.floor(Math.random() * deck.length)];
-    let guard = 0;
-    while (a === b.attack && guard++ < 5) a = deck[Math.floor(Math.random() * deck.length)];
+  // How far the Zealot stands from a target, in pixels.
+  function zealotGap(b, p) {
+    if (!p) return 999;
+    return Math.abs((p.x + p.w / 2) - (b.x + b.w / 2));
+  }
+
+  // Each attack has its own wind-up, so the player can read it and answer.
+  function zealotTell(a, fast) {
+    const base = {
+      backhand: 0.30, sword: 0.50, sweep: 0.62, lunge: 0.45,
+      charge: 0.72, plasma: 0.50, grenade: 0.55, recharge: 0.70
+    }[a] || 0.5;
+    return fast ? base * 0.78 : base;
+  }
+
+  // The player's distance decides the deck: close answers, gap closers and
+  // ranged pressure. The last two attacks are held back, so a pattern never
+  // repeats back to back and the fight cannot settle into a loop.
+  function pickAttack(b, p) {
+    const d = zealotGap(b, p);
+    const near = d < 105, mid = d < 250;
+    const deck = near
+      ? ['sword', 'sweep', 'backhand', 'sword']
+      : (mid ? ['lunge', 'sword', 'plasma', 'grenade', 'sweep']
+        : ['charge', 'plasma', 'grenade', 'lunge']);
+    let a = null;
+    for (let i = 0; i < 10 && !a; i++) {
+      const c = deck[Math.floor(Math.random() * deck.length)];
+      if (c !== b.lastAttack && c !== b.prevAttack) a = c;
+    }
+    if (!a) a = deck[Math.floor(Math.random() * deck.length)];
+    b.prevAttack = b.lastAttack;
+    b.lastAttack = a;
     b.attack = a;
-    b.dur = b.enraged ? 0.38 : 0.55;
+    b.dur = zealotTell(a, b.enraged);
     b.did = false;
     b.fired = 0;
+    b.chargeT = 0;
     setBoss(b, 'tell');
     say('cast');
+  }
+
+  // The feet. He closes the gap, holds sword range and circles, and steps back
+  // from a corner. The speed is a walk: the pressure comes from the choices,
+  // not from raw speed.
+  function zealotStep(g, b, p, dt, rate) {
+    if (!p || p.dead || !g.level) return;
+    b.moveT -= dt;
+    const d = (p.x + p.w / 2) - (b.x + b.w / 2);
+    const ad = Math.abs(d);
+    if (b.moveT <= 0) {
+      b.moveT = rand(0.45, 0.95);
+      b.strafe = Math.random() < 0.72 ? (Math.sign(d) || 1) : -(Math.sign(d) || 1);
+    }
+    const speed = (b.enraged ? 158 : 124) * (rate === undefined ? 1 : rate);
+    let vx = 0;
+    if (ad > 132) vx = (Math.sign(d) || 1) * speed;
+    else if (ad < 50) vx = (Math.sign(d) || 1) * -speed * 0.75;
+    else vx = b.strafe * speed * 0.5;
+    if (Math.sign(vx) === Math.sign(d) && ad < 44) vx = 0;
+    b.x = clamp(b.x + vx * dt, 80, g.level.width - 140);
+    if (ad > 6) b.face = d > 0 ? 1 : -1;
+    b.walkT = vx ? 0.2 : 0;
   }
 
   function pelicanParty(g) {
@@ -335,47 +396,97 @@
       banner("ZEALOT'S FURY", 'THE SWORD IS ALREADY LIT', '#ff8a3d');
       say('boss');
     }
+    if (b.walkT > 0) b.walkT = Math.max(0, b.walkT - dt);
     if (!p || p.dead) return;
     if (b.state === 'idle') {
+      zealotStep(g, b, p, dt, 1);          // he never waits where the player left him
       b.cool -= dt;
       if (b.cool <= 0) {
-        if (b.shield < b.maxShield * 0.35 && b.shieldT <= 0 && Math.random() < 0.5) {
+        if (b.shield < b.maxShield * 0.35 && b.shieldT <= 0 && Math.random() < 0.55) {
           b.attack = 'recharge';
-          b.dur = 0.7;
+          b.dur = zealotTell('recharge', b.enraged);
           b.did = false;
+          b.fired = 0;
           setBoss(b, 'tell');
-        } else pickAttack(b);
+        } else pickAttack(b, p);
       }
     } else if (b.state === 'tell') {
-      if (b.t >= (b.dur || 0.55)) setBoss(b, 'act');
+      const melee = b.attack === 'sword' || b.attack === 'sweep' || b.attack === 'backhand';
+      if (b.attack === 'charge') zealotStep(g, b, p, dt, 0.12);    // a step while he sets his feet
+      else if (melee) zealotStep(g, b, p, dt, 0.45);               // walk into the swing
+      if (b.t >= (b.dur || 0.55)) { b.vx = 0; setBoss(b, 'act'); }
     } else if (b.state === 'act') {
-      runZealotAttack(g, b);
+      runZealotAttack(g, b, dt);
     } else if (b.state === 'rec') {
+      zealotStep(g, b, p, dt, 0.7);       // he repositions while he recovers
       if (b.t > (b.dur || 0.5)) {
         setBoss(b, 'idle');
-        b.cool = b.enraged ? rand(0.35, 0.7) : rand(0.8, 1.25);
+        b.cool = b.enraged ? rand(0.16, 0.34) : rand(0.30, 0.62);
       }
     }
+    // a committed attack can never hold him forever
+    if ((b.state === 'act' || b.state === 'tell') && b.t > (b.dur || 0.5) + 1.8) {
+      b.vx = 0;
+      b.lungeT = 0;
+      b.chargeT = 0;
+      setBoss(b, 'rec');
+      b.dur = 0.5;
+    }
+    if (b.state !== 'act') { b.lungeT = 0; b.chargeT = 0; }
   }
 
-  function runZealotAttack(g, b) {
+  // One committed attack. Every pattern has a clear wind-up, one moment that
+  // can hurt, and a recovery long enough for the player to answer it.
+  function runZealotAttack(g, b, dt) {
     const p = g.player;
     const fast = b.enraged;
-    if (b.attack === 'sword') {
-      if (!b.did && b.t > 0.24) {
-        b.did = true;
-        const cx = b.x + b.w / 2;
-        for (const q of pelicanParty(g)) {
-          if (!q || q.dead) continue;
-          if (Math.abs((q.x + q.w / 2) - cx) < 90 && Math.abs((q.y + q.h) - (b.y + b.h)) < 60) {
-            damagePlayer(g, b.dmg, cx, q);
-          }
+    const step = dt === undefined ? 1 / 60 : dt;
+
+    function smite(range, mult) {
+      const cx = b.x + b.w / 2;
+      let hitAny = false;
+      for (const q of pelicanParty(g)) {
+        if (!q || q.dead) continue;
+        if (Math.abs((q.x + q.w / 2) - cx) < range && Math.abs((q.y + q.h) - (b.y + b.h)) < 64) {
+          damagePlayer(g, b.dmg * mult, cx, q);
+          hitAny = true;
         }
+      }
+      return hitAny;
+    }
+
+    if (b.attack === 'sword') {
+      if (!b.did && b.t > 0.22) {
+        b.did = true;
+        smite(92, 1.0);
         g.shake = 8;
+        const cx = b.x + b.w / 2;
         spark(g, cx + (p && p.x < b.x ? -40 : 40), b.y + 50, 12, '#8a5aff', 160, 0.4);
         say('hit');
       }
-      if (b.t > (fast ? 0.45 : 0.6)) { setBoss(b, 'rec'); b.dur = 0.4; }
+      if (b.t > (fast ? 0.42 : 0.58)) { setBoss(b, 'rec'); b.dur = fast ? 0.3 : 0.42; }
+    } else if (b.attack === 'sweep') {
+      // a wide low cut: it covers both sides, but it is slow to recover
+      if (!b.did && b.t > 0.3) {
+        b.did = true;
+        const cx = b.x + b.w / 2;
+        smite(126, 1.06);
+        g.shake = 10;
+        spark(g, cx - 80, b.y + 66, 14, '#d8c8ff', 170, 0.45);
+        spark(g, cx + 80, b.y + 66, 14, '#d8c8ff', 170, 0.45);
+        say('swing');
+      }
+      if (b.t > (fast ? 0.62 : 0.78)) { setBoss(b, 'rec'); b.dur = fast ? 0.42 : 0.58; }
+    } else if (b.attack === 'backhand') {
+      // a short, quick answer for a player who stands too close
+      if (!b.did && b.t > 0.12) {
+        b.did = true;
+        const cx = b.x + b.w / 2;
+        smite(66, 0.68);
+        spark(g, cx + (p && p.x < b.x ? -26 : 26), b.y + 44, 8, '#bfa8ff', 120, 0.25);
+        say('hit');
+      }
+      if (b.t > 0.34) { setBoss(b, 'rec'); b.dur = 0.26; }
     } else if (b.attack === 'lunge') {
       if (!b.did && b.t > 0.2) {
         b.did = true;
@@ -385,18 +496,48 @@
         say('swing');
       }
       if (b.lungeT > 0) {
-        b.lungeT -= 1 / 60;
-        b.x += b.vx / 60;
+        b.lungeT -= step;
+        b.x += b.vx * step;
         b.x = clamp(b.x, 80, g.level.width - 140);
-        for (const q of pelicanParty(g)) {
-          if (!q || q.dead) continue;
-          if (Math.abs((q.x + q.w / 2) - (b.x + b.w / 2)) < 46 && Math.abs((q.y + q.h) - (b.y + b.h)) < 60) {
-            damagePlayer(g, b.dmg * 0.9, b.x, q);
-            b.lungeT = 0;
-          }
-        }
+        if (smite(46, 0.9)) b.lungeT = 0;
       }
-      if (b.t > (fast ? 0.55 : 0.75)) { b.vx = 0; setBoss(b, 'rec'); b.dur = 0.45; }
+      if (b.t > (fast ? 0.55 : 0.75)) { b.vx = 0; b.lungeT = 0; setBoss(b, 'rec'); b.dur = 0.45; }
+    } else if (b.attack === 'charge') {
+      // a long committed run: it closes the room, then leaves him open
+      if (!b.did && b.t > 0.34) {
+        b.did = true;
+        b.chargeDir = p && p.x < b.x ? -1 : 1;
+        b.chargeT = 0.42;
+        say('boss');
+      }
+      if (b.chargeT > 0) {
+        b.chargeT -= step;
+        b.x = clamp(b.x + b.chargeDir * 760 * step, 80, g.level.width - 140);
+        if (smite(58, 1.15)) b.chargeT = 0;
+        if (Math.random() < 0.4) spark(g, b.x + b.w / 2, b.y + b.h - 4, 2, '#ff9a6a', 60, 0.15);
+      }
+      if (b.t > (fast ? 1.05 : 1.2)) { b.chargeT = 0; b.vx = 0; setBoss(b, 'rec'); b.dur = fast ? 0.6 : 0.8; }
+    } else if (b.attack === 'plasma') {
+      // three plasma bolts in a fan: pressure at any range
+      if (!b.fired && b.t > 0.26) {
+        b.fired = 1;
+        const sx = b.x + b.w / 2, sy = b.y + 28;
+        const who = p || g.player;
+        const tx = who ? who.x + who.w / 2 : b.x - 200;
+        const ty = who ? who.y + who.h * 0.45 : b.y + 40;
+        const base = Math.atan2(ty - sy, tx - sx);
+        for (let i = -1; i <= 1; i++) {
+          const a = base + i * 0.11;
+          proj(g, {
+            x: sx, y: sy, vx: Math.cos(a) * 430, vy: Math.sin(a) * 430,
+            r: 4, dmg: Math.round(b.dmg * 0.55), color: '#8a5aff',
+            team: 'enemy', life: 1.7, solid: false, kind: 'plasmabolt'
+          });
+        }
+        spark(g, sx, sy, 10, '#8a5aff', 140, 0.3);
+        say('cast');
+      }
+      if (b.t > 0.95) { setBoss(b, 'rec'); b.dur = 0.42; }
     } else if (b.attack === 'grenade') {
       if (!b.fired && b.t > 0.3) {
         b.fired = 1;
@@ -435,6 +576,12 @@
     chief.anim += dt;
     chief.atk = Math.max(0, (chief.atk || 0) - dt);
     if (chief.muzzle > 0) chief.muzzle -= dt;
+    // his shield comes back after a few quiet seconds; a hit restarts the wait
+    if (chief.shieldFlash > 0) chief.shieldFlash -= dt;
+    if (chief.shieldT > 0) chief.shieldT -= dt;
+    else if (chief.shield < chief.maxShield) {
+      chief.shield = Math.min(chief.maxShield, chief.shield + 34 * dt);
+    }
     const dx = (p.x + p.w / 2) - (chief.x + chief.w / 2);
     if (Math.abs(dx) > 420) {
       chief.x = p.x - (p.face >= 0 ? 34 : -34);
@@ -839,6 +986,13 @@
       rect(x + (f > 0 ? 23 : -12), y + 8, 5, 4, '#8fe8ff');
       ctx.globalAlpha = 1;
     }
+    // the overshield: a bright skin over the armour while it holds
+    if (chief.shield > 0 && chief.maxShield > 0) {
+      ctx.globalAlpha = 0.12 + (chief.shieldFlash > 0 ? 0.3 : 0) + Math.sin(g.time * 5) * 0.04;
+      rect(x - 3, y - 3, 20, 30, '#8fe8ff');
+      ctx.globalAlpha = 1;
+      rect(x - 1, y - 2, 16, 1, '#d8fbff');
+    }
   }
 
   function drawZealot(g, b) {
@@ -848,11 +1002,12 @@
     const light = hurt ? '#ffffff' : '#8a7aff';
     const dark = hurt ? '#ffffff' : '#2a1a4a';
     const rise = b.rise > 0 ? b.rise / INTRO_TIME : 0;
+    const bob = (b.walkT || 0) > 0 ? Math.round(Math.sin(g.time * 14) * 2) : 0;
     ctx.save();
     ctx.translate(0, Math.round(rise * 60));
     // legs
-    rect(x + 10, y + 62, 12, 30, dark);
-    rect(x + 32, y + 62, 12, 30, dark);
+    rect(x + 10, y + 62 + Math.max(0, bob), 12, 30, dark);
+    rect(x + 32, y + 62 + Math.max(0, -bob), 12, 30, dark);
     rect(x + 6, y + 88, 18, 6, '#1a102a');
     rect(x + 30, y + 88, 18, 6, '#1a102a');
     // torso
@@ -883,6 +1038,20 @@
     if (b.shield > 0) {
       ctx.globalAlpha = 0.10 + (b.shieldFlash > 0 ? 0.25 : 0) + Math.sin(g.time * 4) * 0.03;
       rect(x - 4, y - 2, b.w + 8, b.h + 6, '#8fe8ff');
+      ctx.globalAlpha = 1;
+    }
+    // the wind-up: the ground shows where the coming blow will land
+    if (b.state === 'tell' && !b.dead) {
+      const k = clamp(b.t / (b.dur || 0.5), 0, 1);
+      const col = b.attack === 'charge' ? '#ff9a6a'
+        : b.attack === 'plasma' ? '#8fe8ff'
+          : b.attack === 'grenade' ? '#c8a0ff' : '#d8c8ff';
+      const pulse = 0.22 + 0.5 * k;
+      ctx.globalAlpha = pulse;
+      if (b.attack === 'sweep') rect(x - 74, y + 74, b.w + 148, 3, col);
+      else if (b.attack === 'charge') rect(b.face > 0 ? x + b.w : x - 260, y + 70, 260, 3, col);
+      else if (b.attack === 'plasma' || b.attack === 'grenade') rect(x + b.w / 2 - 3, y + 28, 6, 6, col);
+      else rect(x - 6, y + 2, b.w + 12, b.h - 4, col);
       ctx.globalAlpha = 1;
     }
     ctx.restore();
@@ -1265,6 +1434,19 @@
     get wave() { return wave; },
     get boss() { return !!(GAME && GAME.boss && GAME.boss.zealot && !GAME.boss.dead); },
     get shield() { return GAME && GAME.boss && GAME.boss.zealot ? GAME.boss.shield : 0; },
+    get zealotMaxHp() { return GAME && GAME.boss && GAME.boss.zealot ? GAME.boss.maxHp : 0; },
+    get zealotState() { return GAME && GAME.boss && GAME.boss.zealot ? GAME.boss.state : null; },
+    get zealotAttack() { return GAME && GAME.boss && GAME.boss.zealot ? GAME.boss.attack : null; },
+    get zealotGap() { const b = GAME && GAME.boss; return b && b.zealot && GAME.player ? zealotGap(b, GAME.player) : -1; },
+    // developer testing: which attack the deck would choose at this distance
+    nextAttack() {
+      const g = GAME, b = g && g.boss, p = g && g.player;
+      if (!b || !b.zealot || b.dead || !p) return null;
+      pickAttack(b, p);
+      return b.attack;
+    },
+    get chiefShield() { return chief ? chief.shield : 0; },
+    get chiefMaxShield() { return chief ? chief.maxShield : 0; },
     get arena() { return !!(GAME && GAME.level && isBattle(GAME.level)); },
     get pelican() { return pelican ? { x: pelican.x, y: pelican.y } : null; },
     start() {
