@@ -55,7 +55,9 @@ function boot() {
     'save.js', 'pirates.js', 'hell.js', 'chest.js', 'west.js', 'ufo.js', 'sea.js', 'gameboy.js',
     'secret.js', 'journal.js', 'bride.js', 'hazards.js', 'mimic.js', 'leprechaun.js',
     'giant.js', 'kraken.js', 'pelican.js', 'summon.js', 'pausemenu.js', 'keep.js', 'pizza.js', 'rancor.js', 'godzilla.js',
-    'fish.js', 'wasteland.js', 'devmenu.js', 'eventdiag.js'
+    'fish.js', 'wasteland.js', 'concert.js', 'poker.js', 'devroom.js', 'aquarium.js',
+    'disco.js', 'fortune.js', 'mirror.js', 'ghost.js', 'fnaf.js', 'lunar.js', 'bard.js',
+    'devmenu.js', 'eventdiag.js'
   ];
   for (const f of files) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), sandbox, { filename: f });
@@ -256,11 +258,81 @@ const diag = run(`(() => ({
 }))()`);
 check('the panel exists', diag.has === true);
 check('the panel is hidden by default', diag.hidden === true);
-check('every event is on the panel', diag.rows === 24, diag.rows);
+// Every registered event must have a row. The panel also lists the Bard and the
+// ten hidden rooms, which the dev menu registers under other names (or not at
+// all), so the check maps those names and skips the two systems.
+const ALIAS = { otherknight: 'mirror', lonelyghost: 'ghost' };
+const RANDOM_KIND = ['WORLD', 'EVENT', 'QUEST'];   // bosses and systems are not random events
+const NOT_RANDOM = ['keep'];                       // the Hollow Keep is a hub, not an event
+const missing = events.filter(e => RANDOM_KIND.indexOf(e.kind) >= 0 && NOT_RANDOM.indexOf(e.id) < 0)
+  .map(e => ALIAS[e.id] || e.id).filter(id => diag.ids.indexOf(id) < 0);
+check('every event is on the panel', missing.length === 0, missing);
+const rooms = ['concert', 'poker', 'devroom', 'aquarium', 'disco', 'fortune', 'mirror', 'ghost', 'fnaf', 'lunar'];
+check('all ten hidden rooms are on the panel', rooms.every(id => diag.ids.indexOf(id) >= 0), diag.ids);
+check('the Bard is on the panel', diag.ids.indexOf('bard') >= 0, diag.ids);
+check('the panel lists 35 events', diag.rows === 35, diag.rows);
 const wanted = { valhalla: 0.01, hell: 0.01, heaven: 0.005, west: 0.03, fish: 0.001, sea: 0.01, dragon: 0.05, gb: 0.01, secret: 0.45 };
 for (const id of Object.keys(wanted)) {
   check(id + ' shows ' + pct(wanted[id]), diag.chances[id] === wanted[id], diag.chances[id]);
 }
+const roomOdds = { concert: 0.01, poker: 0.01, devroom: 0.001, aquarium: 0.01, disco: 0.005, fortune: 0.01, mirror: 0.005, ghost: 0.01, fnaf: 0.01, lunar: 0.00001, bard: 0.01 };
+for (const id of Object.keys(roomOdds)) {
+  check(id + ' shows ' + pct(roomOdds[id]), diag.chances[id] === roomOdds[id], diag.chances[id]);
+}
+
+console.log('\nTHE PANEL COUNTS A HIDDEN ROOM');
+const roomRoll = run(`(() => {
+  __journal.disabled = true;
+  __secret.disabled = false;
+  const names = ${JSON.stringify(rooms)};
+  const saved = [];
+  // the room rolls are real functions on each module: stub them, so the chain
+  // opens the room this test asks for and nothing depends on luck
+  function stub(win) {
+    for (const id of names) {
+      const a = window['__' + id];
+      if (!a) continue;
+      if (a.force !== undefined) a.force = false;
+      if (typeof a.roll === 'function') { saved.push([a, a.roll]); a.roll = () => id === win; }
+    }
+  }
+  function restore() {
+    for (const pair of saved) pair[0].roll = pair[1];
+    saved.length = 0;
+  }
+  function open(win) {
+    startNewGame(); GAME.mode = 'play';
+    __evd.reset();
+    stub(win);
+    __secret.addDoor(GAME.player.x);
+    const got = __secret.enter();
+    update(1 / 60);
+    const c = __evd.counters;
+    const out = {};
+    for (const id of names) out[id] = c[id];
+    __secret.leave();
+    restore();
+    return { got, rooms: out };
+  }
+  const plain = open(null);       // every room roll misses
+  const hit = open('ghost');      // the lonely ghost wins its roll
+  return { plain, hit };
+})()`);
+check('an ordinary room opens', roomRoll.plain.got === true);
+check('an ordinary room rolls every variant once',
+  rooms.every(id => roomRoll.plain.rooms[id].rolls === 1 && roomRoll.plain.rooms[id].hits === 0),
+  roomRoll.plain.rooms);
+check('a room opens on its own roll', roomRoll.hit.got === true, roomRoll.hit.got);
+check('the winner is counted as a hit',
+  roomRoll.hit.rooms.ghost.rolls === 1 && roomRoll.hit.rooms.ghost.hits === 1,
+  roomRoll.hit.rooms.ghost);
+check('the rooms above the winner rolled and missed',
+  roomRoll.hit.rooms.concert.rolls === 1 && roomRoll.hit.rooms.concert.hits === 0 &&
+  roomRoll.hit.rooms.mirror.rolls === 1 && roomRoll.hit.rooms.mirror.hits === 0,
+  { concert: roomRoll.hit.rooms.concert, mirror: roomRoll.hit.rooms.mirror });
+check('a room below the winner never rolls',
+  roomRoll.hit.rooms.fnaf.rolls === 0 && roomRoll.hit.rooms.lunar.rolls === 0,
+  { fnaf: roomRoll.hit.rooms.fnaf, lunar: roomRoll.hit.rooms.lunar });
 
 console.log('\nDEATH EVENTS (6000 deaths)');
 const deaths = run(`(() => {
