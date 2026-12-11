@@ -325,7 +325,7 @@
       g.run.inventory.push({
         uid: ITEM_UID++, kind: 'armor', rarity: 4, base: a.base,
         name: a.name, armor: a.armor, spd: a.spd, mana: a.mana || 0,
-        giant: true, piece: a.part,
+        giant: true, permanent: true, piece: a.part,
         desc: 'Ancient stone ' + a.part.toLowerCase() + '. It smells of rain and deep time.'
       });
       added++;

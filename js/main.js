@@ -183,9 +183,40 @@ function buyFlask(g) {
   msg(g, '+1 FLASK', '#e8bd63');
 }
 
+// Permanent items never enter a corpse. The knight keeps them, so the profile
+// restore on respawn cannot make a second copy.
+function permanentGear(run) {
+  const items = (run && Array.isArray(run.inventory)) ? run.inventory : [];
+  return items.filter(it => it && itemPermanent(it));
+}
+
 function lostGear(run) {
   const items = (run && Array.isArray(run.inventory)) ? run.inventory : [];
-  return items.filter(it => !isStarterItem(it));
+  return items.filter(it => !isStarterItem(it) && !itemPermanent(it));
+}
+
+// Put the starter kit back, then put the permanent items back in the same pack.
+// Anything that was in hand stays in hand.
+function rebuildAfterDeath(run, kept, oldEq) {
+  const kit = starterKit();
+  run.inventory = kit.inventory.concat(kept || []);
+  run.equipped = kit.equipped;
+  if (oldEq) {
+    for (const slot of ['weapon', 'armor', 'relic']) {
+      const it = oldEq[slot];
+      if (it && kept && kept.indexOf(it) >= 0) run.equipped[slot] = it;
+    }
+  }
+}
+
+// A recovered item must not exist twice: permanent items stay with the knight,
+// and a unique id that is already carried is not added again.
+function ownsRecovered(run, it) {
+  if (!it) return true;
+  if (itemPermanent(it)) return true;
+  const list = (run && Array.isArray(run.inventory)) ? run.inventory : [];
+  if (typeof it.uid !== 'number') return false;
+  return list.some(x => x && x.uid === it.uid);
 }
 
 function reclaimCorpse(g, idx, who) {
@@ -201,9 +232,17 @@ function reclaimCorpse(g, idx, who) {
     run = window.__party.runOf(g, p);
   }
   if (!run || !Array.isArray(run.inventory)) return false;
-  // Old corpses can still hold starter items. Skip them here too, so a save
-  // made before this fix cannot add a second Chipped Blade or Tattered Rags.
-  const items = (Array.isArray(c.items) ? c.items : []).filter(it => !isStarterItem(it));
+  // Old corpses can still hold starter items or permanent gear from a save
+  // made before this fix. Skip both, and skip an id the knight already carries.
+  const seen = {};
+  const items = (Array.isArray(c.items) ? c.items : []).filter(it => {
+    if (!it || isStarterItem(it) || ownsRecovered(run, it)) return false;
+    if (typeof it.uid === 'number') {
+      if (seen[it.uid]) return false;
+      seen[it.uid] = true;
+    }
+    return true;
+  });
   for (const it of items) run.inventory.push(it);
   run.gold = (run.gold || 0) + (c.gold || 0);
   g.corpses.splice(idx, 1);
@@ -237,9 +276,7 @@ function playerDie(g) {
         gold: qRun.gold || 0,
         owner: window.__party.whoOf(g, q)
       });
-      const kit = starterKit();
-      qRun.inventory = kit.inventory;
-      qRun.equipped = kit.equipped;
+      rebuildAfterDeath(qRun, permanentGear(qRun), qRun.equipped);
       qRun.gold = 0;
     }
     refreshStats();
@@ -258,9 +295,7 @@ function playerDie(g) {
     items: lostGear(run),
     gold: run.gold
   });
-  const kit = starterKit();
-  run.inventory = kit.inventory;
-  run.equipped = kit.equipped;
+  rebuildAfterDeath(run, permanentGear(run), run.equipped);
   run.gold = 0;
   refreshStats();
   g.mode = 'dead';

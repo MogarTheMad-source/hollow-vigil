@@ -173,7 +173,7 @@
       uid: (typeof ITEM_UID === 'number' ? ITEM_UID++ : 7300),
       kind: 'relic', rarity: 4, base: 'keepsake',
       name: 'The Forgotten Keepsake', effect: 'healing', v: HEAL_MUL,
-      desc: '+15% healing from flasks', keepsake: true, ghost: true
+      desc: '+15% healing from flasks', keepsake: true, ghost: true, permanent: true
     };
   }
 

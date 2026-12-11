@@ -151,6 +151,19 @@ function makeStarterArmor() {
   return { uid: ITEM_UID++, kind: 'armor', rarity: 0, base: 'rags', name: 'Tattered Rags', armor: 1, mana: 0, hp: 0, spd: 1, type: 'LIGHT', starter: true };
 }
 
+// Items that belong to the knight for good. The profile puts these back on a
+// new run, so they must never go into a death drop: the corpse copy and the
+// restored copy would become two items. A plain event reward is NOT permanent
+// (the MA5, the shotgun, the laser blade and the rest still drop normally).
+const PERMANENT_ITEM_BASES = ['t45', 'keepsake', 'diplomaticfish', 'dragonball', 'godsbane', 'divinefavor'];
+function itemPermanent(it) {
+  if (!it) return false;
+  if (it.permanent === true || it.bound === true) return true;
+  if (it.giant) return true;                     // the Ancient Stone set
+  return PERMANENT_ITEM_BASES.indexOf(it.base) >= 0;
+}
+window.itemPermanent = itemPermanent;
+
 // The starter kit is free and comes back on every death, so it must never sit
 // in a corpse. The base check also covers starter items from older saves,
 // which were saved before the marker existed.

@@ -493,7 +493,7 @@
     return {
       uid: (typeof ITEM_UID === 'number' ? ITEM_UID++ : 960000 + ((Math.random() * 9000) | 0)),
       kind: 'special', rarity: 5, base: 'dragonball',
-      name: 'Dragon Ball', special: true, story: true, stars: 4,
+      name: 'Dragon Ball', special: true, story: true, stars: 4, permanent: true,
       desc: "A DRAGON'S WHAT?",
       lore: LORE.slice()
     };

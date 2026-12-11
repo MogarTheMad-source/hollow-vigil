@@ -758,7 +758,7 @@
       uid: (typeof ITEM_UID === 'number' ? ITEM_UID++ : 900401),
       kind: 'relic', rarity: 4, base: 'divinefavor',
       name: 'Divine Favor', effect: 'divine', v: 1,
-      divine: true,
+      divine: true, permanent: true,
       desc: 'Blessed by the heavens. Once per journey, divine protection may intervene when death comes knocking.'
     };
   }

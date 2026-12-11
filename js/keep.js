@@ -150,7 +150,7 @@
       uid: (typeof ITEM_UID === 'number' ? ITEM_UID++ : 9000),
       kind: 'weapon', rarity: MYTHIC, base: 'godsbane',
       name: 'Godsbane', dmg: GODSBANE_DMG, spd: 0.95, reach: 1.12, keepsake: true,
-      mythic: true
+      mythic: true, permanent: true
     };
   }
 

@@ -55,7 +55,7 @@
       name: 'T-45 Power Armor',
       armor: 14, mana: 0, spd: 0.94,
       dmgMul: 1.25, armorMul: 1.25,
-      keepsake: true
+      keepsake: true, permanent: true
     };
   }
 

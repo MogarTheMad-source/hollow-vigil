@@ -70,7 +70,7 @@
       uid: (typeof ITEM_UID === 'number' ? ITEM_UID++ : 7000),
       kind: 'relic', rarity: 4, base: FISH_BASE,
       name: 'The Diplomatic Fish', effect: 'peace', v: 0,
-      desc: 'peaceful passage', keepsake: true
+      desc: 'peaceful passage', keepsake: true, permanent: true
     };
   }
 
