@@ -417,6 +417,10 @@
   function start() {
     const s = window.__secret;
     if (!s || s.active) return false;
+    // Open through a door made for this room. __secret.enter() with no door
+    // opens the first door on the level, and that door can already hold a
+    // made room: the menu then re-opened a normal room instead of the disco.
+    if (typeof s.enterKind === 'function') return !!s.enterKind('disco');
     if (!s.addDoor(GAME.player.x - 10)) return false;
     force = true;
     return !!s.enter();

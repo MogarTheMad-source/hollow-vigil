@@ -523,6 +523,38 @@ scenario('rewards are safe unless the developer opts in', () => {
   check('the safe mode comes back', run('__etest.realRewards') === false);
 });
 
+scenario('the Undead Disco opens its own room, not an older made room', () => {
+  boot();
+  // a normal hidden room is visited first, as it can be in a real run: its
+  // room stays made and kept on the level after the knight walks out
+  run('__secret.enterKind("ordinary");');
+  tick(2);
+  const first = run('GAME.level.def.name');
+  check('the first room is the ordinary hidden room', first === 'The Hidden Room', first);
+  run('__secret.leave();');
+  tick(2);
+
+  run('__etest.openMenu();');
+  const ok = run('__etest.trigger("disco")');
+  tick(2);
+  const out = run('({ level: GAME.level.def.name, active: __disco.active, secret: __secret.active, enemies: GAME.enemies.length, music: __disco.music.on, crowd: __disco.dancers, mode: GAME.mode })');
+  check('the disco trigger reports success', ok === true && out.secret === true, { ok, out });
+  check('the room that loads is the disco', out.level === 'The Undead Disco' && out.active === true, out);
+  check('the disco environment comes with it', out.crowd >= 10 && out.enemies === 0 && run('__disco.crowd.some(c => c.style === "dj")') === true, out);
+  run('render();');
+
+  // the same trigger again, now with two made rooms on the level
+  run('__etest.returnToRun();');
+  tick(2);
+  run('__etest.openMenu();');
+  const again = run('__etest.trigger("disco")');
+  tick(2);
+  const out2 = run('({ level: GAME.level.def.name, active: __disco.active, music: __disco.music.on, crowd: __disco.dancers })');
+  check('a second disco trigger is the disco again', again === true && out2.level === 'The Undead Disco' && out2.active === true && out2.crowd >= 10, out2);
+  run('__etest.returnToRun();');
+  tick(2);
+});
+
 console.log('');
 if (failures) { console.log(failures + ' CHECK(S) FAILED'); process.exit(1); }
 console.log('ALL EVENT MENU CHECKS PASSED');
