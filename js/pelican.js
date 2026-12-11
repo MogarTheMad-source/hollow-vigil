@@ -36,6 +36,8 @@
   let grenade = null;
   let shieldHit = 0;
   let rewardGiven = false;
+  let handoffDone = false;   // the rifle is a gift at the start, once per event
+  let saidSky = false;       // the second line waits for the first to clear
 
   function say(s) {
     try { sfx(s); } catch (e) { /* no audio */ }
@@ -139,6 +141,10 @@
     g.cam.x = 0;
     g.shake = 8;
     chief = makeChief(g);
+    // Chief says his line and puts the rifle in every knight's pack.
+    handoffDone = false;
+    saidSky = false;
+    if (!handoffDone) { handoffDone = true; handoffRifle(g); }
     zealot = null;
     grenade = null;
     wave = 0;
@@ -150,7 +156,7 @@
     g.run.pelicanSeen = true;
     g.run.pelicanChief = true;
     banner('REACH: THE LAST LINE', 'HELP THE GREEN SOLDIER HOLD THE LINE', '#8fe8ff');
-    bubble = { text: 'Well. That is a lot of sky.', t: 3.6 };
+    bubble = { text: 'Here, take this.', t: 3.6 };
     note('pelican-abduct');
     note('pelican-chief');
     say('boss');
@@ -195,6 +201,31 @@
   }
 
   // ---------------------------------------------------------------- the reward
+  // The MA5 comes over at the start of the battle. Each knight gets their own
+  // copy in their own pack; a knight who already has one keeps that exact item.
+  function handoffRifle(g) {
+    if (!g || !g.run) return false;
+    const party = [g.player, g.p2, g.p3, g.p4].filter(Boolean);
+    let gave = false;
+    for (const p of party) {
+      const run = p.run || g.run;
+      if (!run || !run.inventory) continue;
+      let rifle = run.inventory.find(it => it && it.kind === 'weapon' && it.base === 'ma5');
+      if (!rifle) {
+        rifle = ma5Item();
+        run.inventory.push(rifle);
+        gave = true;
+      }
+      run.ma5Mag = 32;
+      run.ma5Reload = 0;
+    }
+    if (gave) {
+      if (g.player) msg(g, 'MA5 ASSAULT RIFLE  ·  32 ROUNDS', '#8fe8ff');
+      say('pickup');
+    }
+    return gave;
+  }
+
   function ma5Item() {
     return {
       uid: ITEM_UID++, kind: 'weapon', rarity: 4, base: 'ma5',
@@ -210,11 +241,12 @@
     g.run.pelicanRifle = true;
     g.run.chief = true;
     g.run.chiefOn = true;
-    if (!g.run.inventory.some(it => it && it.base === 'ma5')) {
-      const rifle = ma5Item();
+    let rifle = g.run.inventory.find(it => it && it.base === 'ma5');
+    if (!rifle) {
+      rifle = ma5Item();
       g.run.inventory.push(rifle);
-      equipItem(g, rifle);
     }
+    equipItem(g, rifle);
     g.run.boons.hp += 10;
     g.run.boons.dmg += 1;
     refreshStats();
@@ -695,6 +727,10 @@
   function step(g, dt) {
     if (!g || !g.player || !g.level) return;
     if (bubble) { bubble.t -= dt; if (bubble.t <= 0) bubble = null; }
+    else if (!saidSky && stage === 'battle') {
+      bubble = { text: 'Well. That is a lot of sky.', t: 3.4 };
+      saidSky = true;
+    }
     if (stage === 'arrive') {
       arriveT -= dt;
       if (pelican) { pelican.t += dt; pelican.y = Math.min(170, -80 + (1 - arriveT / ARRIVE_TIME) * 250); }
@@ -1446,6 +1482,7 @@
       return b.attack;
     },
     get chiefShield() { return chief ? chief.shield : 0; },
+    get line() { return bubble ? bubble.text : null; },
     get chiefMaxShield() { return chief ? chief.maxShield : 0; },
     get arena() { return !!(GAME && GAME.level && isBattle(GAME.level)); },
     get pelican() { return pelican ? { x: pelican.x, y: pelican.y } : null; },

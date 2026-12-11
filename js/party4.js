@@ -269,6 +269,7 @@
       jumpHeld: () => { const s = pads[who]; return !!(s && s.jumpHeld); },
       jump: () => edgeFor(who, 'jump'),
       light: () => edgeFor(who, 'light'),
+      fireHeld: () => { const s = pads[who]; return !!(s && (s.light || s.cast)); },
       heavy: () => edgeFor(who, 'heavy'),
       roll: () => edgeFor(who, 'roll'),
       cast: () => edgeFor(who, 'cast'),
@@ -288,6 +289,9 @@
       jumpHeld: () => onPad ? !!pads[2].jumpHeld : k('jumpHeld'),
       jump: () => onPad ? edgeP2('jump') : k('jump'),
       light: () => onPad ? edgeP2('light') : k('light'),
+      fireHeld: () => onPad
+        ? !!(pads[2] && (pads[2].light || pads[2].cast))
+        : !!(keySet && ((keySet.lightHeld && keySet.lightHeld()) || (keySet.castHeld && keySet.castHeld()))),
       heavy: () => onPad ? edgeP2('heavy') : k('heavy'),
       roll: () => onPad ? edgeP2('roll') : k('roll'),
       cast: () => onPad ? edgeP2('cast') : k('cast'),

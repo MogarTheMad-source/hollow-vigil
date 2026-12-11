@@ -195,6 +195,8 @@ scenario('the Zealot falls, the rifle is taken, and the road returns', () => {
 
 scenario('the MA5 fires, runs dry, and reloads', () => {
   const out = run(`(() => {
+    const rifle = GAME.run.inventory.find(i => i && i.base === 'ma5');
+    if (rifle) equipItem(GAME, rifle);
     const w = GAME.run.equipped.weapon;
     if (!w || w.base !== 'ma5') return { err: 'no rifle' };
     GAME.run.ma5Mag = 32; GAME.run.ma5Reload = 0;
@@ -355,9 +357,9 @@ scenario('Master Chief has his own overshield', () => {
 
 scenario('the Assault Rifle fires while the trigger is held', () => {
   fresh(2);
+  run('__pelican.enter()');
   const gave = run(`(() => {
-    const w = { uid: 91001, kind: 'weapon', rarity: 4, base: 'ma5', firearm: true, name: 'MA5 Assault Rifle', dmg: 18, spd: 1, reach: 1 };
-    GAME.run.inventory.push(w);
+    const w = GAME.run.inventory.find(i => i && i.base === 'ma5');
     equipItem(GAME, w);
     GAME.run.ma5Mag = 32; GAME.run.ma5Reload = 0;
     GAME.player.stam = 100;
@@ -397,6 +399,78 @@ scenario('the Assault Rifle fires while the trigger is held', () => {
 
   check('a held pad button counts as the trigger', run('(() => { window.__pad = { map: { light: 0, cast: 1 }, btn: i => i === 1 }; const on = __guns.holding(); window.__pad = null; return on; })()') === true);
   check('the keyboard trigger counts too', run('(() => { keys[__keys.binds.cast] = true; const on = __guns.holding(); keys[__keys.binds.cast] = false; return on; })()') === true);
+
+  const padFire = run(`(() => {
+    keys[__keys.binds.light] = false;
+    GAME.run.ma5Mag = 32; GAME.run.ma5Reload = 0;
+    GAME.player.state = 'idle';
+    window.__pad = { map: { light: 0, cast: 1 }, btn: i => i === 0 };
+    for (let i = 0; i < 60; i++) update(1 / 60);
+    const fired = 32 - GAME.run.ma5Mag;
+    window.__pad = null;
+    return fired;
+  })()`);
+  check('a held pad trigger fires the loop', padFire >= 6 && padFire <= 10, padFire);
+
+  const other = run(`(() => {
+    keys[__keys.binds.light] = false;
+    const sword = GAME.run.inventory.find(i => i && i.kind === 'weapon' && i.base !== 'ma5');
+    if (!sword) return { err: 'no other weapon' };
+    GAME.run.equipped.weapon = sword;
+    GAME.run.ma5Mag = 22;
+    keys[__keys.binds.light] = true;
+    for (let i = 0; i < 30; i++) update(1 / 60);
+    keys[__keys.binds.light] = false;
+    return { base: GAME.run.equipped.weapon && GAME.run.equipped.weapon.base, mag: GAME.run.ma5Mag };
+  })()`);
+  check('other weapons keep their old action', other.base && other.base !== 'ma5' && other.mag === 22, other);
+});
+
+scenario('co-op: each knight gets a rifle and fires on their own trigger', () => {
+  fresh(8);
+  const set = run(`(() => {
+    const p2 = createPlayer(GAME);
+    p2.x = GAME.player.x + 30; p2.y = GAME.player.y;
+    p2.run = { boons: GAME.run.boons, inventory: [], equipped: {}, gold: 0, flasks: 3, maxFlasks: 3, spells: 1 };
+    GAME.p2 = p2;
+    __pelican.enter();
+    return {
+      p1: GAME.run.inventory.filter(i => i && i.base === 'ma5').length,
+      p2: p2.run.inventory.filter(i => i && i.base === 'ma5').length,
+      mag: p2.run.ma5Mag
+    };
+  })()`);
+  check('Player 1 has one rifle', set.p1 === 1, set);
+  check('Player 2 has one rifle', set.p2 === 1, set);
+  check('Player 2 magazine is full', set.mag === 32, set);
+
+  run('GAME.p2.run.equipped.weapon = GAME.p2.run.inventory.find(i => i && i.base === "ma5"); GAME.p2.stam = 100;');
+  run('keys[__keys.binds2.light] = true;');
+  const before = run('[GAME.p2.run.ma5Mag, GAME.run.ma5Mag]');
+  tick(60);
+  const after = run('[GAME.p2.run.ma5Mag, GAME.run.ma5Mag]');
+  check('holding Player 2 fire shoots', before[0] - after[0] >= 6 && before[0] - after[0] <= 10, { before, after });
+  check('Player 1 ammo is untouched', after[1] === before[1], { before, after });
+  run('keys[__keys.binds2.light] = false;');
+  tick(3);
+  const stop = run('GAME.p2.run.ma5Mag');
+  tick(60);
+  check('releasing Player 2 fire stops', run('GAME.p2.run.ma5Mag') === stop, { stop, now: run('GAME.p2.run.ma5Mag') });
+});
+
+scenario('Chief hands the MA5 over at the start', () => {
+  fresh(4);
+  run('__pelican.enter()');
+  const out = run(`(() => {
+    const g = GAME;
+    const rifles = g.run.inventory.filter(i => i && i.base === 'ma5');
+    return { count: rifles.length, name: rifles[0] && rifles[0].name, mag: g.run.ma5Mag, reload: g.run.ma5Reload, line: __pelican.line };
+  })()`);
+  check('one MA5 is in the pack at the start', out.count === 1, out);
+  check('it is the 32-round MA5 Assault Rifle', out.name === 'MA5 Assault Rifle' && out.mag === 32 && out.reload === 0, out);
+  check('Chief says his line', out.line === 'Here, take this.', out.line);
+  run('__pelican.leave(); __pelican.enter();');
+  check('a later entry adds no duplicate', run('GAME.run.inventory.filter(i => i && i.base === "ma5").length') === 1);
 });
 
 console.log('');

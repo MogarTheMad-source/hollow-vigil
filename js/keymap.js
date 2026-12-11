@@ -337,6 +337,8 @@
       jumpHeld: () => p2held('jump'),
       jump: () => p2pressed('jump'),
       light: () => p2pressed('light'),
+      lightHeld: () => p2held('light'),
+      castHeld: () => p2held('cast'),
       heavy: () => p2pressed('heavy'),
       roll: () => p2pressed('roll'),
       cast: () => p2pressed('cast'),

@@ -329,6 +329,12 @@
       jumpHeld: () => { const k = keySet(); return !!(k && k.jumpHeld()) || !!(padState() && padState().jumpHeld); },
       jump: () => { const k = keySet(); return !!(k && k.jump()) || !!(padState() && padState().jump); },
       light: () => { const k = keySet(); return !!(k && k.light()) || !!(padState() && padState().light); },
+      fireHeld: () => {
+        const k = keySet();
+        if (k && ((k.lightHeld && k.lightHeld()) || (k.castHeld && k.castHeld()))) return true;
+        const st = padState();
+        return !!(st && (st.light || st.cast));
+      },
       heavy: () => { const k = keySet(); return !!(k && k.heavy()) || !!(padState() && padState().heavy); },
       roll: () => { const k = keySet(); return !!(k && k.roll()) || !!(padState() && padState().roll); },
       cast: () => { const k = keySet(); return !!(k && k.cast()) || !!(padState() && padState().cast); },
@@ -348,6 +354,7 @@
       left: () => !!(guestIn && guestIn.l),
       right: () => !!(guestIn && guestIn.r),
       jumpHeld: () => !!(guestIn && guestIn.jh),
+      fireHeld: () => !!(guestIn && guestIn.lh),
       jump: () => tap('jump'),
       light: () => tap('light'),
       heavy: () => tap('heavy'),
@@ -574,6 +581,8 @@
     conn.send({
       t: 'in', n: seq++,
       l: K.left() ? 1 : 0, r: K.right() ? 1 : 0, jh: K.jumpHeld() ? 1 : 0,
+      lh: (typeof keys !== 'undefined' && window.__keys && window.__keys.binds &&
+        (keys[window.__keys.binds.light] || keys[window.__keys.binds.cast])) ? 1 : 0,
       j: guestEdge.jump ? 1 : 0, li: guestEdge.light ? 1 : 0, he: guestEdge.heavy ? 1 : 0,
       ro: guestEdge.roll ? 1 : 0, ca: guestEdge.cast ? 1 : 0,
       fl: guestEdge.flask ? 1 : 0, in: guestEdge.interact ? 1 : 0

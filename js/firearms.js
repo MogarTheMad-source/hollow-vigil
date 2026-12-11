@@ -18,18 +18,24 @@
     return it.base === 'shotgun' || it.base === 'sawedoff' || it.firearm === true;
   }
 
-  function firearmEquipped(g) {
-    const w = g && g.run && g.run.equipped ? g.run.equipped.weapon : null;
+  // each knight has their own pack; Player 1's run is GAME.run
+  function runOf(g, p) {
+    if (p && p.run) return p.run;
+    return g && g.run ? g.run : null;
+  }
+
+  function firearmEquipped(g, p) {
+    const run = runOf(g, p);
+    const w = run && run.equipped ? run.equipped.weapon : null;
     return isFirearm(w) ? w : null;
   }
   // the HUD (an earlier script) asks this at draw time
   window.firearmEquipped = firearmEquipped;
 
-  // The MA5 is a full-auto rifle: one timer, one loop. A held trigger keeps
+  // The MA5 is a full-auto rifle: one timer per knight. A held trigger keeps
   // feeding rounds at a steady rate; a released trigger stops on the next
   // frame, so nothing is queued after the button comes up.
   const MA5_INTERVAL = 0.12;      // about eight rounds a second
-  let ma5Cool = 0;
 
   // is the fire action still down? keyboard first, then the pad
   function triggerHeld() {
@@ -48,23 +54,43 @@
     return false;
   }
 
+  // Each knight reads only their own controls. Player 2 owns the second key
+  // set and the second pad; Players 3 and 4 carry their own input object.
+  function triggerHeldFor(g, p) {
+    if (!p) return false;
+    if (!g || p === g.player) return triggerHeld();
+    try {
+      if (p.input && typeof p.input.fireHeld === 'function' && p.input.fireHeld()) return true;
+      if (typeof window !== 'undefined' && window.__keys && window.__keys.binds2) {
+        const b2 = window.__keys.binds2;
+        if (b2.light && keys[b2.light]) return true;
+        if (b2.cast && keys[b2.cast]) return true;
+      }
+      const pad2 = (typeof window !== 'undefined' && window.__pad2) || null;
+      const st = pad2 && pad2.state ? pad2.state : null;
+      if (st && (st.light || st.cast)) return true;
+    } catch (e) { /* no input */ }
+    return false;
+  }
+
   function shoot(g, p) {
-    const w = firearmEquipped(g);
-    if (!w || !p || p.dead) return;
+    const w = firearmEquipped(g, p);
+    const run = runOf(g, p);
+    if (!w || !p || p.dead || !run) return;
     const spec = GUNS[w.base] || GUNS.shotgun;
     if (w.base === 'ma5') {
-      if (g.run.ma5Reload > 0) return;
-      if (typeof g.run.ma5Mag !== 'number') g.run.ma5Mag = spec.ammo;
-      if (g.run.ma5Mag <= 0) {
-        g.run.ma5Reload = spec.reload;
+      if (run.ma5Reload > 0) return;
+      if (typeof run.ma5Mag !== 'number') run.ma5Mag = spec.ammo;
+      if (run.ma5Mag <= 0) {
+        run.ma5Reload = spec.reload;
         floatText(g, p.x + p.w / 2, p.y - 10, 'RELOADING', '#8fe8ff', 7);
         sfx('pickup');
         return;
       }
-      g.run.ma5Mag = Math.max(0, g.run.ma5Mag - 1);
-      if (g.run.ma5Mag <= 0) g.run.ma5Reload = spec.reload;
+      run.ma5Mag = Math.max(0, run.ma5Mag - 1);
+      if (run.ma5Mag <= 0) run.ma5Reload = spec.reload;
       // a tap and the held loop share the same clock, so one press is one shot
-      ma5Cool = MA5_INTERVAL;
+      p.__ma5Cool = MA5_INTERVAL;
     }
     if (p.stam < spec.cost) {
       floatText(g, p.x + p.w / 2, p.y - 10, 'NO STAMINA', '#c9a227', 7);
@@ -111,13 +137,13 @@
   // one gun, one action: both the strike and the cast fire it
   const baseStartAttack = startAttack;
   startAttack = function (g, p, type) {
-    if (firearmEquipped(g)) { shoot(g, p); return; }
+    if (firearmEquipped(g, p)) { shoot(g, p); return; }
     baseStartAttack(g, p, type);
   };
 
   const baseStartCast = startCast;
   startCast = function (g, p) {
-    if (firearmEquipped(g)) { shoot(g, p); return; }
+    if (firearmEquipped(g, p)) { shoot(g, p); return; }
     baseStartCast(g, p);
   };
 
@@ -139,34 +165,41 @@
   };
   syncLabels();
 
-  // the MA5 reloads itself when the magazine runs dry
+  // the MA5 reloads itself when the magazine runs dry, once per pack
   const baseUpdate = update;
   update = function (dt) {
     baseUpdate(dt);
     const g = GAME;
     if (!g || !g.run) return;
-    if (g.run.ma5Reload > 0) {
-      g.run.ma5Reload -= dt;
-      if (g.run.ma5Reload <= 0) {
-        g.run.ma5Reload = 0;
-        g.run.ma5Mag = 32;
-        if (g.player) floatText(g, g.player.x + g.player.w / 2, g.player.y - 12, 'RELOADED', '#8fe8ff', 7);
+    const party = [g.player, g.p2, g.p3, g.p4].filter(p => p && !p.dead);
+    const runs = [];
+    for (const p of party) { const r = runOf(g, p); if (r && runs.indexOf(r) < 0) runs.push(r); }
+    if (runs.indexOf(g.run) < 0) runs.push(g.run);
+    for (const r of runs) {
+      if (!(r.ma5Reload > 0)) continue;
+      r.ma5Reload -= dt;
+      if (r.ma5Reload <= 0) {
+        r.ma5Reload = 0;
+        r.ma5Mag = 32;
+        if (r === g.run && g.player) floatText(g, g.player.x + g.player.w / 2, g.player.y - 12, 'RELOADED', '#8fe8ff', 7);
       }
     }
 
-    if (ma5Cool > 0) ma5Cool -= dt;
-    const w = firearmEquipped(g);
-    if (!w || w.base !== 'ma5' || g.mode !== 'play' || !g.player || g.player.dead) {
-      ma5Cool = 0;
-      return;
+    if (g.mode !== 'play') return;
+    // Only the MA5 loops. Every other weapon keeps its tap-to-swing action.
+    for (const p of party) {
+      const run = runOf(g, p);
+      const w = firearmEquipped(g, p);
+      p.__ma5Cool = Math.max(0, (p.__ma5Cool || 0) - dt);
+      if (!w || w.base !== 'ma5' || !run) { p.__ma5Cool = 0; continue; }
+      if (run.ma5Reload > 0) continue;            // the reload interrupts the burst
+      const st = p.state;
+      if (st === 'hurt' || st === 'roll' || st === 'cast') continue;
+      if (!triggerHeldFor(g, p)) { p.__ma5Cool = 0; continue; }
+      if (p.__ma5Cool > 0) continue;
+      shoot(g, p);
+      p.__ma5Cool = MA5_INTERVAL;
     }
-    if (g.run.ma5Reload > 0) return;              // the reload interrupts the burst
-    const st = g.player.state;
-    if (st === 'hurt' || st === 'roll' || st === 'cast') return;
-    if (!triggerHeld()) { if (ma5Cool < 0) ma5Cool = 0; return; }
-    if (ma5Cool > 0) return;
-    shoot(g, g.player);
-    ma5Cool = MA5_INTERVAL;
   };
 
   const baseRender = render;
@@ -186,7 +219,8 @@
     shoot: () => shoot(GAME, GAME.player),
     label: syncLabels,
     interval: MA5_INTERVAL,
-    holding: triggerHeld,
-    get cool() { return ma5Cool; }
+    holding: () => triggerHeld(),
+    holdingFor: p => triggerHeldFor(GAME, p),
+    get cool() { return (GAME && GAME.player && GAME.player.__ma5Cool) || 0; }
   };
 })();
