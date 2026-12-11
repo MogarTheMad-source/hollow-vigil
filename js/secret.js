@@ -268,6 +268,33 @@
     };
   }
 
+  // the event testing menu asks for one named room, with the same door, the
+  // same room build and the same begin path a real roll uses
+  const ROOM_FLAGS = {
+    concert: 'concert', poker: 'poker', devroom: 'dev', aquarium: 'aqua',
+    disco: 'disco', fortune: 'seer', mirror: 'mirror', ghost: 'ghost',
+    fnaf: 'fnaf', lunar: 'lunar', ordinary: null
+  };
+  function enterKind(kind) {
+    const g = GAME;
+    if (!g || !g.level || inRoom) return false;
+    if (!(kind in ROOM_FLAGS)) return false;
+    const flag = ROOM_FLAGS[kind];
+    const room = { made: true, npc: null, chest: null, advice: '', stock: null, price: 0 };
+    if (flag) room[flag] = true;
+    if (kind === 'concert') room.seed = (Math.random() * 1e9) | 0;
+    if (kind === 'ordinary') {
+      room.npc = { id: 'keeper', name: 'THE KEEPER', role: 'talk', x: 330, talked: false, sold: false };
+      room.chest = { x: 560, opened: false };
+      room.advice = 'A test room. The door is behind you.';
+    }
+    const d = { x: g.player.x - 10, y: g.level.groundY, used: false, room };
+    if (!g.level.secretDoors) g.level.secretDoors = [];
+    g.level.secretDoors.push(d);
+    if (!g.level.secretDoor) g.level.secretDoor = d;
+    return enterSecret(g, d);
+  }
+
   function enterSecret(g, which) {
     if (inRoom || !g || !g.run || !g.player || !g.level) return false;
     if (window.__secret && window.__secret.disabled) return false;
@@ -1067,6 +1094,7 @@
     },
     get advice() { return advice; },
     enter: (which) => enterSecret(GAME, which || doorList(GAME)[0] || null),
+    enterKind: (kind) => enterKind(kind),
     leave: () => leaveSecret(GAME),
     talk: () => talk(GAME),
     open: () => openRoomChest(GAME),

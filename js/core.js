@@ -180,6 +180,8 @@ function sfx(name) {
       case 'ember': f = 300; f2 = 600; d = 0.3; vol = 0.04; type = 'sine'; break;
       case 'bossdie': f = 200; f2 = 30; d = 0.9; vol = 0.09; type = 'sawtooth'; break;
       case 'level': f = 500; f2 = 750; d = 0.25; vol = 0.05; type = 'triangle'; break;
+      // the card that comes back: a low rise into a bright, long shimmer
+      case 'reborn': f = 160; f2 = 900; d = 0.9; vol = 0.06; type = 'sine'; break;
       case 'miss': f = 120; f2 = 80; d = 0.06; vol = 0.02; type = 'square'; break;
     }
     o.type = type;

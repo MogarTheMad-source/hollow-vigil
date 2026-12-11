@@ -106,7 +106,9 @@ scenario('the chance is exactly one in a hundred and it is rolled once a run', (
   })()`);
   check('a decision is stored on the run', out.once === 'dormant' || out.once === 'none', out.once);
   check('the level is remembered', out.level === undefined || (out.level >= 0 && out.level < 13), out.level);
-  check('no second roll on the next level', out.again === out.once && out.same, out);
+  // a dormant plan that is passed becomes missed; that is the same plan, not a new roll
+  const samePlan = out.again === out.once || (out.once === 'dormant' && out.again === 'missed');
+  check('no second roll on the next level', samePlan && out.same, out);
 });
 
 scenario('the Pelican comes on its own and takes the knight to Reach', () => {

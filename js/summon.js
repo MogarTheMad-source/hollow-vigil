@@ -89,7 +89,7 @@
     return false;
   }
 
-  // a companion that went down in this run stays down until the next run
+  // a companion that went down stays down until that knight rises
   function downed(id) {
     const c = window.__companion;
     return !!(c && c.down && c.down(id));

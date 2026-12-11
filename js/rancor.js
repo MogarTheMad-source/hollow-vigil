@@ -728,6 +728,7 @@
     if (!falling || !g || !g.run || g.mode !== 'play') return;
     if (inPit) return;
     if (window.__rancor && window.__rancor.disabled) return;
+    if (window.__temple && window.__temple.active) return;
     if (window.__sea && window.__sea.active) return;
     if (window.__rift && window.__rift.active) return;
     if (window.__past && window.__past.active) return;

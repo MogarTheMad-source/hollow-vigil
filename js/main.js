@@ -313,6 +313,10 @@ function restartAfterDeath(g) {
   p.dead = false;
   loadLevel(0, true);
   g.mode = 'play';
+  // a knight who rises gives every defeated summon another chance
+  if (window.__companion && window.__companion.revive) {
+    for (const w of [1, 2, 3, 4]) window.__companion.revive(w);
+  }
   g.banner = {
     text: 'RISE AGAIN',
     sub: 'Your gear waits where you fell — level ' + (g.corpses.length ? g.corpses[g.corpses.length - 1].level + 1 : 1),

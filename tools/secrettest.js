@@ -78,6 +78,8 @@ function scenario(name, fn) {
 }
 
 const STORE = makeStore();
+// a hidden room can roll into the concert hall, which is still a room
+const ROOM_NAMES = ['The Hidden Room', 'The Last Show on Earth'];
 
 // ---------------------------------------------------------------- the crack
 scenario('the crack is a 45% roll of its own', () => {
@@ -93,7 +95,7 @@ scenario('the crack is a 45% roll of its own', () => {
 // ---------------------------------------------------------------- entry and exit
 scenario('the entry point is kept and the way out goes back to it', () => {
   const A = page(STORE);
-  A.run('startNewGame(); loadLevel(2, true); GAME.mode = "play"; GAME.player.x = 700; GAME.player.y = GAME.level.groundY - 40; GAME.cam.x = 380; GAME.player.hp = 55; __tick(1/60); __secret.addDoor(712);');
+  A.run('var __r = Math.random; Math.random = () => 0.9; startNewGame(); Math.random = __r; loadLevel(2, true); GAME.mode = "play"; GAME.player.x = 700; GAME.player.y = GAME.level.groundY - 40; GAME.cam.x = 380; GAME.player.hp = 55; __tick(1/60); __secret.addDoor(712);');
   const where = A.run('({ level: GAME.level.def.name, index: GAME.levelIndex, x: GAME.player.x, cam: Math.round(GAME.cam.x) })');
   A.run('just.KeyE = true; __tick(1/60);');
   check('the crack opens the room', A.run('__secret.active') === true);
@@ -104,13 +106,13 @@ scenario('the entry point is kept and the way out goes back to it', () => {
   check('the camera is remembered', Math.abs(b.cam - where.cam) < 2, [b.cam, where.cam]);
 
   const room = A.run('({ name: GAME.level.def.name, gate: GAME.level.gate.x, open: GAME.level.gateOpen, index: GAME.levelIndex })');
-  check('a room is not a campaign level', room.name === 'The Hidden Room', room.name);
+  check('a room is not a campaign level', ROOM_NAMES.indexOf(room.name) >= 0, room.name);
   check('a room has no campaign gate', room.gate < 0 && room.open === false, room);
   check('the level counter stays put', room.index === where.index, room.index);
 
   // the old bug: the gate walk and the transition itself
   check('the transition refuses while the room is open', A.run('nextLevel(GAME)') === false);
-  check('the room is still open', A.run('__secret.active') === true && A.run('GAME.level.def.name') === 'The Hidden Room');
+  check('the room is still open', A.run('__secret.active') === true && ROOM_NAMES.indexOf(A.run('GAME.level.def.name')) >= 0, A.run('GAME.level.def.name'));
 
   // the way out
   A.run('GAME.player.x = 40; GAME.player.y = GAME.level.groundY - 40; just.KeyE = true; __tick(1/60);');
@@ -125,7 +127,7 @@ scenario('the entry point is kept and the way out goes back to it', () => {
 // ---------------------------------------------------------------- the room keeps its rewards
 scenario('a room pays once, however often it is visited', () => {
   const A = page(STORE);
-  A.run('startNewGame(); loadLevel(3, true); GAME.mode = "play"; GAME.player.x = 700; GAME.player.y = GAME.level.groundY - 40; __tick(1/60); __secret.addDoor(712);');
+  A.run('var __r = Math.random; Math.random = () => 0.9; startNewGame(); Math.random = __r; loadLevel(3, true); GAME.mode = "play"; GAME.player.x = 700; GAME.player.y = GAME.level.groundY - 40; __tick(1/60); __secret.addDoor(712);');
   // a merchant, so the sale can be tested too
   A.run('var R = Math.random; Math.random = () => 0.3; just.KeyE = true; __tick(1/60); Math.random = R;');
   check('the merchant is in the room', A.run('__secret.npc') && A.run('__secret.npc.role') === 'shop', A.run('__secret.npc'));
@@ -157,7 +159,7 @@ scenario('a room pays once, however often it is visited', () => {
 // ---------------------------------------------------------------- more than one room
 scenario('two rooms in one level, and the level goes on', () => {
   const A = page(STORE);
-  A.run('startNewGame(); loadLevel(4, true); GAME.mode = "play"; GAME.player.x = 500; GAME.player.y = GAME.level.groundY - 40; __tick(1/60);');
+  A.run('var __r = Math.random; Math.random = () => 0.9; startNewGame(); Math.random = __r; loadLevel(4, true); GAME.mode = "play"; GAME.player.x = 500; GAME.player.y = GAME.level.groundY - 40; __tick(1/60);');
   const n0 = A.run('__secret.doors.length');
   A.run('__secret.addDoor(512); __secret.addDoor(1400);');
   check('two more doors on the level', A.run('__secret.doors.length') === n0 + 2, A.run('__secret.doors'));
@@ -169,7 +171,9 @@ scenario('two rooms in one level, and the level goes on', () => {
   A.run('GAME.player.x = 40; just.KeyE = true; __tick(1/60);');
   A.run('GAME.player.x = 1400; __tick(1/60); just.KeyE = true; __tick(1/60);');
   check('the second room opens', A.run('__secret.active') === true);
-  check('the second room is its own room', A.run('GAME.level.def.name') === 'The Hidden Room');
+  // a room may roll into the concert hall instead of the plain hidden room
+  const roomName = A.run('GAME.level.def.name');
+  check('the second room is its own room', roomName === 'The Hidden Room' || roomName === 'The Last Show on Earth', roomName);
   A.run('GAME.player.x = 40; just.KeyE = true; __tick(1/60);');
   check('both doors are still there', A.run('__secret.doors.length') === total, A.run('__secret.doors'));
   check('the level is still the level', A.run('GAME.levelIndex') === idx && A.run('GAME.level.def.name') === A.run('LEVELS[4].name'));
@@ -190,7 +194,7 @@ scenario('two rooms in one level, and the level goes on', () => {
 scenario('a save keeps the doors and the spent rooms', () => {
   const store = makeStore();
   const A = page(store);
-  A.run('startNewGame(); loadLevel(3, true); GAME.mode = "play"; GAME.player.x = 700; GAME.player.y = GAME.level.groundY - 40; __tick(1/60); __secret.addDoor(712);');
+  A.run('var __r = Math.random; Math.random = () => 0.9; startNewGame(); Math.random = __r; loadLevel(3, true); GAME.mode = "play"; GAME.player.x = 700; GAME.player.y = GAME.level.groundY - 40; __tick(1/60); __secret.addDoor(712);');
   A.run('just.KeyE = true; __tick(1/60);');
   A.run('GAME.player.x = 560 - 6; just.KeyE = true; __tick(1/60);');
   const inv = A.run('GAME.run.inventory.length');
@@ -221,7 +225,7 @@ scenario('a save keeps the doors and the spent rooms', () => {
 // ---------------------------------------------------------------- death and the traps
 scenario('nobody gets stuck in a room', () => {
   const A = page(STORE);
-  A.run('startNewGame(); loadLevel(2, true); GAME.mode = "play"; GAME.player.x = 700; GAME.player.y = GAME.level.groundY - 40; __tick(1/60); __secret.addDoor(712);');
+  A.run('var __r = Math.random; Math.random = () => 0.9; startNewGame(); Math.random = __r; loadLevel(2, true); GAME.mode = "play"; GAME.player.x = 700; GAME.player.y = GAME.level.groundY - 40; __tick(1/60); __secret.addDoor(712);');
   A.run('just.KeyE = true; __tick(1/60);');
   check('in the room', A.run('__secret.active') === true);
   // the exit is reachable from anywhere in the room
@@ -230,7 +234,7 @@ scenario('nobody gets stuck in a room', () => {
 
   // dying in the room is a normal death, back on the campaign
   const B = page(STORE);
-  B.run('startNewGame(); loadLevel(2, true); GAME.mode = "play"; GAME.player.x = 700; GAME.player.y = GAME.level.groundY - 40; __tick(1/60); __secret.addDoor(712);');
+  B.run('var __r = Math.random; Math.random = () => 0.9; startNewGame(); Math.random = __r; loadLevel(2, true); GAME.mode = "play"; GAME.player.x = 700; GAME.player.y = GAME.level.groundY - 40; __tick(1/60); __secret.addDoor(712);');
   B.run('just.KeyE = true; __tick(1/60); GAME.player.iframes = 0; GAME.player.hp = 1; damagePlayer(GAME, 999, 0); __tick(1/60);');
   check('death leaves the room', B.run('__secret.active') === false);
   check('death stays on the same level', B.run('GAME.levelIndex') === 2, B.run('GAME.levelIndex'));

@@ -162,12 +162,32 @@
     };
     base.evo = [{ to: row[1], lv: 18 }];
   }
+  // The book's own pass ran before these forms existed, so repeat it here:
+  // every creature ends with a body and crest of its own.
+  if (DEX && DEX.MARKS) {
+    const crestKeys = Object.keys(DEX.MARKS);
+    const usedPairs = {};
+    for (const id in SPECIES) {
+      const s = SPECIES[id];
+      let pair = s.shape + '|' + s.mark;
+      if (usedPairs[pair]) {
+        for (let i = 0; i < crestKeys.length; i++) {
+          const alt = s.shape + '|' + crestKeys[i];
+          if (!usedPairs[alt]) { s.mark = crestKeys[i]; pair = alt; break; }
+        }
+      }
+      usedPairs[pair] = id;
+    }
+  }
+
   const OLD_WILD = { emberling: 'meadow', sparkit: 'meadow', mossling: 'forest', dewdrop: 'water', pebblit: 'cave', zephyroo: 'mountain', nocturne: 'cave', ironmaw: 'ruins' };
   for (const id in OLD_WILD) {
     const s = SPECIES[id];
     if (!s) continue;
     if (!s.habitat) s.habitat = OLD_WILD[id];
     if (!s.rarity) s.rarity = 2;
+    // one drawing pipeline for every creature: the old eight included
+    if (DEX) s.art = 'dex';
   }
 
   // ---------------------------------------------------------------- creature data
@@ -1269,6 +1289,7 @@
     battle = {
       kind: kind, foes: foes, fi: 0, active: firstAlive().uid, opts: opts || {},
       phase: 'intro', msg: '', msgT: 0, sel: 0, queue: [], qi: 0, after: null,
+      partySel: 0, partyTop: 0, forced: false,
       foeHurt: 0, mineHurt: 0, result: null, resultText: '', overT: 0, caught: false, t: 0
     };
     battle.msg = kind === 'wild'
@@ -1287,6 +1308,7 @@
     const out = [];
     for (const id of ids) out.push({ kind: 'move', id: id, label: MOVES[id].name });
     if (b.kind === 'wild') out.push({ kind: 'orb', label: 'THROW ORB  (' + state.orbs + ')' });
+    if (state.mons.length > 1) out.push({ kind: 'switch', label: 'CREATURES  (' + aliveCount() + '/' + state.mons.length + ')' });
     out.push({ kind: 'potion', label: 'POTION  (' + state.potions + ')' });
     if (b.kind === 'wild') out.push({ kind: 'run', label: 'RUN' });
     out.push({ kind: 'none', label: 'LOOK AT THE FOE' });
@@ -1393,6 +1415,9 @@
         }
         say('hit');
       }
+    } else if (a.kind === 'switch') {
+      openBattleParty(false);
+      return;
     } else if (a.kind === 'orb') {
       if (b.kind !== 'wild') {
         lines.push('YOU CANNOT CATCH ANOTHER TRAINER\'S CREATURE.');
@@ -1462,14 +1487,8 @@
       }
     } else if (mine.hp <= 0) {
       lines.push(SPECIES[mine.sp].name + ' FAINTED!');
-      const nx = nextAlive(0);
-      if (nx) {
-        b.active = nx.uid;
-        lines.push(SPECIES[nx.sp].name + ' STEPS IN!');
-        b.mineHurt = 0;
-      } else {
-        after = function () { finishBattle('lose'); };
-      }
+      if (aliveOther(mine.uid)) after = function () { openBattleParty(true); };
+      else after = function () { finishBattle('lose'); };
     }
     queueLines(lines, after);
   }
@@ -1477,6 +1496,118 @@
   function nextAlive(fromIdx) {
     for (const m of state.mons) if (m.hp > 0) return m;
     return null;
+  }
+
+  function aliveOther(uid) {
+    for (const m of state.mons) if (m.hp > 0 && m.uid !== uid) return m;
+    return null;
+  }
+
+  function aliveCount() {
+    let n = 0;
+    for (const m of state.mons) if (m.hp > 0) n++;
+    return n;
+  }
+
+  // ---------------------------------------------------------------- switching
+  // A switch costs the turn: the new creature takes the enemy's answer. HP,
+  // level and every spent resource travel with the creature untouched.
+  function partyRows() { return Math.min(5, Math.max(1, state.mons.length)); }
+
+  function battleTopRow() {
+    const b = battle;
+    const n = state.mons.length;
+    const rows = partyRows();
+    const top = clamp(b ? b.partyTop : 0, 0, Math.max(0, n - rows));
+    if (!b) return top;
+    if (b.partySel < top) b.partyTop = b.partySel;
+    else if (b.partySel >= top + rows) b.partyTop = b.partySel - rows + 1;
+    return clamp(b.partyTop, 0, Math.max(0, n - rows));
+  }
+
+  function openBattleParty(forced) {
+    const b = battle;
+    if (!b) return false;
+    b.phase = 'party';
+    b.forced = !!forced;
+    const rows = partyRows();
+    let first = -1;
+    for (let i = 0; i < state.mons.length; i++) {
+      const m = state.mons[i];
+      if (m.hp <= 0) continue;
+      if (!forced && m.uid === b.active) continue;
+      first = i;
+      break;
+    }
+    b.partySel = first >= 0 ? first : 0;
+    b.partyTop = clamp(b.partySel - rows + 1, 0, Math.max(0, state.mons.length - rows));
+    b.msg = forced ? 'WHO STEPS IN?' : 'CHOOSE A CREATURE.';
+    b.msgT = 0;
+    say('swing');
+    return true;
+  }
+
+  function battleSwitchTo(uid) {
+    const b = battle;
+    if (!b) return false;
+    const next = monByUid(uid);
+    const old = myMon();
+    const foe = foeMon();
+    if (!next || !old || next.hp <= 0) return false;
+    if (next.uid === old.uid) return false;
+    b.active = next.uid;
+    b.mineHurt = 0;
+    b.forced = false;
+    const lines = ['COME BACK, ' + SPECIES[old.sp].name + '!', 'GO! ' + SPECIES[next.sp].name + '!'];
+    if (foe && foe.hp > 0) enemyAct(lines);
+    let after = null;
+    if (next.hp <= 0) {
+      lines.push(SPECIES[next.sp].name + ' FAINTED!');
+      if (aliveOther(next.uid)) after = function () { openBattleParty(true); };
+      else after = function () { finishBattle('lose'); };
+    }
+    queueLines(lines, after);
+    say('swing');
+    return true;
+  }
+
+  function pickPartyMember(idx) {
+    const b = battle;
+    const m = state.mons[clamp(idx | 0, 0, Math.max(0, state.mons.length - 1))];
+    if (!b || !m) return false;
+    if (m.hp <= 0) {
+      b.msg = SPECIES[m.sp].name + ' HAS NO STRENGTH LEFT.';
+      b.msgT = 0;
+      say('miss');
+      return false;
+    }
+    if (m.uid === b.active) {
+      b.msg = b.forced ? 'THAT CREATURE IS DOWN.' : (SPECIES[m.sp].name + ' IS ALREADY OUT.');
+      b.msgT = 0;
+      say('miss');
+      return false;
+    }
+    if (b.forced) {
+      b.active = m.uid;
+      b.mineHurt = 0;
+      b.forced = false;
+      queueLines(['GO! ' + SPECIES[m.sp].name + '!'], null);
+      say('swing');
+      return true;
+    }
+    return battleSwitchTo(m.uid);
+  }
+
+  function cancelBattleParty() {
+    const b = battle;
+    if (!b || b.forced) return false;
+    b.phase = 'menu';
+    b.forced = false;
+    b.sel = 0;
+    b.msg = 'WHAT WILL ' + SPECIES[myMon().sp].name + ' DO?';
+    b.msgT = 0;
+    say('miss');
+    return true;
   }
 
   // every win feeds the creature that fought. The bar and the level-up
@@ -1613,6 +1744,15 @@
     if (b.mineHurt > 0) b.mineHurt -= dt;
 
     if (TOUCH_UI && mouse.justDown) {
+      // tap a party row, or tap the message box to move on
+      if (b.phase === 'party') {
+        const row = Math.floor((mouse.y - 250) / 15);
+        if (mouse.x > 396 && mouse.x < 628 && row >= 0 && row < partyRows()) {
+          battle.partySel = battleTopRow() + row;
+          pickPartyMember(battle.partySel);
+        }
+        return;
+      }
       // tap a command row, or tap the message box to move on
       if (b.phase === 'menu') {
         const row = Math.floor((mouse.y - 248) / 12);
@@ -1640,6 +1780,15 @@
     if (b.phase === 'msg') {
       b.msgT += dt;
       if (b.msgT > 1.05 || aPressed() || tappedAnywhere()) advanceMsg();
+      return;
+    }
+
+    if (b.phase === 'party') {
+      const n = state.mons.length;
+      if (navUp()) { b.partySel = (b.partySel + n - 1) % n; say('swing'); }
+      if (navDown()) { b.partySel = (b.partySel + 1) % n; say('swing'); }
+      if (aPressed()) { pickPartyMember(b.partySel); return; }
+      if (bPressed()) { cancelBattleParty(); return; }
       return;
     }
 
@@ -2779,6 +2928,29 @@
     for (let i = 0; i < Math.min(5, lines.length); i++) text(lines[i], 24, 248 + i * 15, 8, C.ink);
     if (b.phase === 'msg' && Math.floor(t * 3) % 2 === 0) text('\u25BC', 372, 326, 8, C.ink);
 
+    if (b.phase === 'party') {
+      box(396, 236, 232, 112, C.cream2, C.ink);
+      const top = battleTopRow();
+      const rows = partyRows();
+      text(b.forced ? 'CHOOSE A CREATURE' : ('SWITCH  ' + aliveCount() + '/' + state.mons.length), 400, 240, 6, '#6a7458');
+      if (state.mons.length > rows) text((top + 1) + '-' + (top + rows), 620, 240, 5, '#6a7458', 'right');
+      for (let i = 0; i < rows; i++) {
+        const idx = top + i;
+        const m = state.mons[idx];
+        if (!m) continue;
+        const y = 250 + i * 15;
+        const cur = idx === b.partySel;
+        const here = m.uid === b.active;
+        const down = m.hp <= 0;
+        if (cur) rect(398, y - 3, 228, 14, 'rgba(60,80,50,0.22)');
+        drawCreature(m.sp, 400, y - 4, 15, down ? { silhouette: true } : {});
+        text((cur ? '\u25B6 ' : '  ') + SPECIES[m.sp].name, 419, y, 6, down ? '#9a8a7a' : C.ink);
+        text('LV ' + m.lv, 522, y, 5, down ? '#9a8a7a' : '#6a7458');
+        text(down ? 'DOWN' : (here ? 'OUT' : 'HP ' + m.hp + '/' + m.maxHp), 620, y, 6, down ? '#a85a4a' : (here ? '#4a7a4a' : C.ink), 'right');
+      }
+      text(b.forced ? 'A = SEND OUT' : 'A = SWITCH   B = BACK', 620, 336, 5, '#6a7458', 'right');
+    }
+
     if (b.phase === 'menu') {
       box(396, 236, 232, 112, C.cream2, C.ink);
       text('ORBS ' + state.orbs + '  POTIONS ' + state.potions, 620, 240, 6, '#6a7458', 'right');
@@ -3216,8 +3388,37 @@
         kind: battle.kind, phase: battle.phase, fi: battle.fi, foes: battle.foes.length,
         foe: foe ? { sp: foe.sp, lv: foe.lv, hp: foe.hp, maxHp: foe.maxHp } : null,
         mine: (function () { const m = myMon(); return m ? { sp: m.sp, lv: m.lv, hp: m.hp, maxHp: m.maxHp } : null; })(),
-        result: battle.result
+        result: battle.result,
+        actions: actions().map(function (a) { return a.kind; })
       };
+    },
+    get battleParty() {
+      if (!battle) return null;
+      const top = battleTopRow();
+      return {
+        open: battle.phase === 'party', forced: !!battle.forced, sel: battle.partySel, top: top,
+        active: battle.active, msg: battle.msg, rows: partyRows(),
+        mons: state.mons.map(function (m) {
+          return { uid: m.uid, sp: m.sp, name: SPECIES[m.sp].name, lv: m.lv, hp: m.hp, maxHp: m.maxHp, active: m.uid === battle.active };
+        })
+      };
+    },
+    openBattleParty: function (forced) { return openBattleParty(!!forced); },
+    pickParty: function (i) { if (!battle) return false; return pickPartyMember(i); },
+    partyAt: function (i) { if (battle) battle.partySel = clamp(i | 0, 0, Math.max(0, state.mons.length - 1)); return battle ? battle.partySel : null; },
+    cancelParty: function () { return cancelBattleParty(); },
+    damageMine: function (n) {
+      const m = myMon();
+      if (!m) return null;
+      m.hp = Math.max(0, m.hp - (n || 1));
+      battle.mineHurt = 0.3;
+      return m.hp;
+    },
+    setHp: function (uid, hp) {
+      const m = monByUid(uid);
+      if (!m) return null;
+      m.hp = clamp(hp | 0, 0, m.maxHp);
+      return m.hp;
     },
     get dialogue() { return dlg ? { name: dlg.name, line: dlg.lines[dlg.i], i: dlg.i } : null; },
     get collectionOpen() { return collOpen; },

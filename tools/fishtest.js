@@ -62,6 +62,8 @@ function page(ls) {
   for (const f of FILES) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), sandbox, { filename: f });
   }
+  // the Old West can replace level 0; these checks need an ordinary level
+  if (sandbox.__west) sandbox.__west.disabled = true;
   return { sandbox, run: code => vm.runInContext(code, sandbox) };
 }
 

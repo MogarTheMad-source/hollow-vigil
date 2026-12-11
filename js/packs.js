@@ -40,7 +40,9 @@
   function listFor(g, kind) {
     const run = g ? uiRun(g) : null;
     const inv = (run && run.inventory) || [];
-    return inv.filter(it => it && it.kind === kind);
+    // a story item is not a relic, but it lives beside them: one tab for the
+    // things the knight carries and cannot wear
+    return inv.filter(it => it && (it.kind === kind || (kind === 'relic' && it.kind === 'special')));
   }
 
   function maxOffset(g, kind) {
@@ -298,13 +300,36 @@
       rect(610, thumbY, 4, 1, '#ffe6a8');
     }
 
-    // rarity legend + hover detail
-    text('RARITY', ix, 288, 7, '#6f7a90');
-    for (let i = 0; i < RARITY.length; i++) {
-      rect(ix + 44 + i * 44, 290, 3, 3, RARITY[i].color);
-      text(RARITY[i].name.toUpperCase(), ix + 50 + i * 44, 288, 7, RARITY[i].color);
+    // rarity legend, or the detail of the row under the pointer
+    if (!hovered) {
+      text('RARITY', ix, 288, 7, '#6f7a90');
+      for (let i = 0; i < RARITY.length; i++) {
+        rect(ix + 44 + i * 44, 290, 3, 3, RARITY[i].color);
+        text(RARITY[i].name.toUpperCase(), ix + 50 + i * 44, 288, 7, RARITY[i].color);
+      }
     }
-    if (hovered) text(itemDesc(hovered), ix, 304, 7, '#c9d2e4');
+    if (hovered) {
+      // The description of a card is longer than one row: wrap it to a block of
+      // small lines. The pixel font does not report its real width, so wrap by
+      // characters, in the same fixed steps the font draws.
+      const size = 6, perLine = 52, maxLines = 3;
+      const full = String(itemDesc(hovered)).toUpperCase();
+      if (full.length <= perLine) text(full, ix, 304, 7, '#c9d2e4');
+      else {
+        const lines = [];
+        let line = '';
+        for (const w of full.split(' ')) {
+          if (line && line.length + 1 + w.length > perLine) { lines.push(line); line = w; }
+          else line = line ? line + ' ' + w : w;
+        }
+        if (line) lines.push(line);
+        const outLines = lines.slice(0, maxLines);
+        if (lines.length > maxLines) {
+          outLines[maxLines - 1] = outLines[maxLines - 1].slice(0, perLine - 2) + '..';
+        }
+        for (let i = 0; i < outLines.length; i++) text(outLines[i], ix, 284 + i * 9, size, '#c9d2e4');
+      }
+    }
     text(TOUCH_UI ? 'TAP < > FOR MORE  ·  TAP A ROW TO EQUIP' : 'LEFT / RIGHT TAB  ·  UP / DOWN OR WHEEL SCROLLS  ·  TAB / ESC CLOSE',
       px + pw / 2, 322, 7, '#5f6879', 'center');
   };

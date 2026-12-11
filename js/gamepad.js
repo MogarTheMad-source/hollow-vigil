@@ -223,6 +223,9 @@
     pad.interact = edge(MAP.interact);
     pad.build = edge(MAP.build);
     pad.pause = edge(MAP.pause);
+    // View + Menu is the event testing hold. While both are down the two
+    // normal menu presses stay out of the game.
+    if (btn(8) && btn(9)) { pad.build = false; pad.pause = false; }
     pad.prevTab = edge(4);
     pad.nextTab = edge(5);
 

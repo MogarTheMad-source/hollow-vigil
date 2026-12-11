@@ -92,7 +92,7 @@ function scenario(name, fn) {
 }
 
 const STORE = makeStore();
-const OPEN = 'startNewGame(); loadLevel(3, true); GAME.mode = "play"; GAME.player.x = 700; GAME.player.y = GAME.level.groundY - 40; __tick(1/60);'
+const OPEN = 'var __r = Math.random; Math.random = () => 0.9; startNewGame(); Math.random = __r; loadLevel(3, true); GAME.mode = "play"; GAME.player.x = 700; GAME.player.y = GAME.level.groundY - 40; __tick(1/60);'
   + '__concert.roll = () => false; __poker.roll = () => false; __devroom.force(); __secret.addDoor(712); just.KeyE = true; __tick(1/60);';
 
 // ---------------------------------------------------------------- the roll
@@ -115,7 +115,7 @@ scenario('the room takes the door and nothing else', () => {
   check('the journal has the discovery', A.run('__journal.has("devroom")') === true);
 
   const B = page(makeStore());
-  B.run('startNewGame(); loadLevel(3, true); GAME.mode = "play"; GAME.player.x = 700; GAME.player.y = GAME.level.groundY - 40; __tick(1/60);');
+  B.run('var __r = Math.random; Math.random = () => 0.9; startNewGame(); Math.random = __r; loadLevel(3, true); GAME.mode = "play"; GAME.player.x = 700; GAME.player.y = GAME.level.groundY - 40; __tick(1/60);');
   B.run('__concert.roll = () => false; __poker.roll = () => false; __devroom.roll = () => false; __secret.addDoor(712); just.KeyE = true; __tick(1/60);');
   check('an ordinary door stays an ordinary room', B.run('__secret.active') === true && B.run('__devroom.active') === false, B.run('__secret.active'));
   check('the ordinary room keeps its stranger', B.run('__secret.npc') !== null, B.run('__secret.npc'));
@@ -221,7 +221,7 @@ scenario('the unfinished creatures move', () => {
 // ---------------------------------------------------------------- the way out
 scenario('the door back lands on the exact spot', () => {
   const A = page(STORE);
-  A.run('startNewGame(); loadLevel(3, true); GAME.mode = "play"; GAME.player.x = 690; GAME.player.y = GAME.level.groundY - 40; __t(20); GAME.player.y = GAME.level.groundY - GAME.player.h; GAME.cam.x = 96;');
+  A.run('var __r = Math.random; Math.random = () => 0.9; startNewGame(); Math.random = __r; loadLevel(3, true); GAME.mode = "play"; GAME.player.x = 690; GAME.player.y = GAME.level.groundY - 40; __t(20); GAME.player.y = GAME.level.groundY - GAME.player.h; GAME.cam.x = 96;');
   const before = A.run('JSON.stringify({ x: GAME.player.x, y: GAME.player.y, cam: GAME.cam.x, name: GAME.level.def.name, index: GAME.levelIndex, gold: GAME.run.gold, enemy: GAME.enemies.length })');
   A.run('__concert.roll = () => false; __poker.roll = () => false; __devroom.force(); __secret.addDoor(712); just.KeyE = true; __tick(1/60);');
   check('the room is open', A.run('__devroom.active') === true);
@@ -249,7 +249,7 @@ scenario('the room answers the controller', () => {
   const tick = n => { for (let i = 0; i < n; i++) A.run('__tick(1/60);'); };
   const tap = (i, warm = 10) => { tick(2); p(i); tick(1); r(i); tick(warm); };
 
-  A.run('startNewGame(); loadLevel(3, true); GAME.mode = "play"; GAME.player.x = 700; GAME.player.y = GAME.level.groundY - 40; __tick(1/60);');
+  A.run('var __r = Math.random; Math.random = () => 0.9; startNewGame(); Math.random = __r; loadLevel(3, true); GAME.mode = "play"; GAME.player.x = 700; GAME.player.y = GAME.level.groundY - 40; __tick(1/60);');
   A.run('__concert.roll = () => false; __poker.roll = () => false; __devroom.force(); __secret.addDoor(712);');
   tick(3);
   check('the pad is seen', A.run('__pad.connected') === true);

@@ -147,7 +147,7 @@
       text((TOUCH_UI ? 'TAP ATTACK TO SHOOT' : 'J / CLICK TO SHOOT') + ' · ' + shot, bx + 28, by + 18, 7, '#8c929e');
     } else {
       text(sp.name.toUpperCase(), bx + 28, by + 3, 12, col);
-      text(sp.cost + ' MP · ' + (TOUCH_UI ? 'SWAP SPELL' : '1-6 / D↓ SWAP · F CAST'), bx + 28, by + 18, 7, '#7b8497');
+      text(sp.cost + ' MP · ' + (TOUCH_UI ? 'SWAP SPELL' : '1-' + Math.min(9, Math.max(1, run.spells || 1)) + ' / D↓ SWAP · F CAST'), bx + 28, by + 18, 7, '#7b8497');
     }
   };
 

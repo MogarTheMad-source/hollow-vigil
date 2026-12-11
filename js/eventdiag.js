@@ -21,6 +21,7 @@
     { id: 'west', name: 'THE OLD WEST', group: 'run', plan: 'westPlan', chance: 0.03, trigger: 'RUN START' },
     { id: 'bride', name: 'THE BRIDE', group: 'run', plan: 'bride', chance: 0.01, trigger: 'RUN START' },
     { id: 'godzilla', name: 'GODZILLA', group: 'run', chance: 0.01, trigger: 'IN PLAY ONCE' },
+    { id: 'temple', name: 'THE TEMPLE TRAP', group: 'run', chance: 0.01, trigger: 'IN PLAY ONCE' },
     { id: 'ufo', name: 'UFO CRASH', group: 'level', plan: 'ufoPlan', chance: 0.01, trigger: 'LEVEL LOAD' },
     { id: 'mimic', name: 'THE MIMIC CHEST', group: 'level', state: 'mimic', hit: ['chest', 'won'], chance: 0.01, trigger: 'LEVEL LOAD' },
     { id: 'giant', name: 'THE ANCIENT GIANT', group: 'level', state: 'giant', hit: ['dormant', 'awake', 'won'], chance: 0.01, trigger: 'LEVEL LOAD' },
@@ -31,6 +32,9 @@
     { id: 'wasteland', name: 'THE WASTELAND', group: 'level', plan: 'wastePlan', chance: 0.01, trigger: 'LEVEL LOAD' },
     { id: 'fish', name: 'THE DIPLOMATIC FISH', group: 'level', fish: true, chance: 0.001, trigger: 'LEVEL LOAD' },
     { id: 'secret', name: 'THE HIDDEN ROOM', group: 'level', secret: true, chance: 0.45, trigger: 'LEVEL LOAD' },
+    { id: 'dragonball', name: 'THE SAIYAN CRATER', group: 'level', state: 'dragon', hit: ['waiting', 'taken', 'done'], chance: 0.01, trigger: 'LEVEL LOAD' },
+    { id: 'frieza', name: 'THE TYRANT', group: 'level', state: 'frieza', hit: ['taken', 'done'], chance: 1, trigger: 'AFTER PART 1' },
+    { id: 'frieza3', name: 'THE LAST CHASE', group: 'level', state: 'frieza3', hit: ['taken', 'done'], chance: 1, trigger: 'AFTER PART 2 LOSS' },
     // The ten rooms behind a hidden door. They roll one after another, in this
     // order, so the panel counts the same chain the game does: every room up to
     // the one that opens rolled and missed, and the rooms below it never rolled.
@@ -193,6 +197,12 @@
       note('RUN ROLL godzilla HIT');
     }
     wasActive.godzilla = isActive('godzilla');
+    if (isActive('temple') && !wasActive.temple) {
+      M.temple.rolls++;
+      M.temple.hits++;
+      note('RUN ROLL temple HIT');
+    }
+    wasActive.temple = isActive('temple');
   }
 
   // after a level load: count the plan a level event received
@@ -514,7 +524,7 @@
     toggle,
     get list() {
       return CAT.map(e => ({
-        id: e.id, name: e.name, chance: e.chance, trigger: e.trigger,
+        id: e.id, name: e.name, chance: e.chance, trigger: e.trigger, group: e.group,
         state: stateText(e),
         stats: { opp: M[e.id].opp, rolls: M[e.id].rolls, hits: M[e.id].hits, fires: M[e.id].fires, done: M[e.id].done, last: M[e.id].last }
       }));

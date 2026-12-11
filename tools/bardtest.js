@@ -183,8 +183,9 @@ scenario('victory, the fanfare and the exit', () => {
 scenario('a knight dies and the bard plays a funeral', () => {
   boot();
   startBard();
-  run('playerDie(GAME);');
-  check('the run ends as usual', run('GAME.mode') === 'dead');
+  // a 1% death roll can open Valhalla; this check wants an ordinary death
+  run('var r = Math.random; Math.random = () => 0.9; playerDie(GAME); Math.random = r;');
+  check('the run ends as usual', run('GAME.mode') === 'dead', run('GAME.mode'));
   check('the funeral melody starts', run('__bard.mood') === 'funeral', run('__bard.mood'));
 });
 

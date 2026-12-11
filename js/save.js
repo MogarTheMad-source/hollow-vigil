@@ -262,6 +262,9 @@
     const g = GAME;
     if (!g || !g.run || !g.level || !g.player) return null;
     if (g.mode !== 'play' && g.mode !== 'paused' && g.mode !== 'build' && g.mode !== 'dev') return null;
+    // the Dragon Ball story holds a copy of the level it took the knight from:
+    // never write the crater down as the campaign spot
+    if (window.__dragonball && window.__dragonball.active) return null;
     // on a pirate ship, or in heaven, the save keeps the level you were taken from
     const guard = (window.__pirates && window.__pirates.active && window.__pirates.back) ? window.__pirates.back : null;
     const heaven = (window.__heaven && window.__heaven.active && window.__heaven.back) ? window.__heaven.back : null;
@@ -1018,7 +1021,7 @@
   // the events ship in their own files: load them here so the page stays as it is
   try {
     if (typeof document !== 'undefined' && document.body && document.body.appendChild) {
-      for (const src of ['js/pirates.js', 'js/hell.js', 'js/chest.js', 'js/west.js', 'js/ufo.js', 'js/sea.js', 'js/padmap.js', 'js/gbinput.js', 'js/gbdex.js', 'js/gbinteriors.js', 'js/gameboy.js', 'js/mimic.js', 'js/giant.js', 'js/kraken.js', 'js/pelican.js', 'js/concert.js', 'js/fnaf.js', 'js/lunar.js', 'js/secret.js', 'js/poker.js', 'js/devroom.js', 'js/aquarium.js', 'js/disco.js', 'js/fortune.js', 'js/mirror.js', 'js/ghost.js', 'js/journal.js', 'js/bride.js', 'js/pausemenu.js', 'js/tuning.js', 'js/campaignboss.js', 'js/leprechaun.js', 'js/pizza.js', 'js/rancor.js', 'js/godzilla.js', 'js/keep.js', 'js/fish.js', 'js/wasteland.js', 'js/name.js', 'js/bard.js', 'js/kidnap.js', 'js/ngplus.js', 'js/bossscale.js']) {
+      for (const src of ['js/pirates.js', 'js/hell.js', 'js/chest.js', 'js/west.js', 'js/ufo.js', 'js/sea.js', 'js/padmap.js', 'js/gbinput.js', 'js/gbdex.js', 'js/gbinteriors.js', 'js/gameboy.js', 'js/mimic.js', 'js/giant.js', 'js/kraken.js', 'js/pelican.js', 'js/concert.js', 'js/fnaf.js', 'js/lunar.js', 'js/secret.js', 'js/poker.js', 'js/devroom.js', 'js/aquarium.js', 'js/disco.js', 'js/fortune.js', 'js/mirror.js', 'js/ghost.js', 'js/dragonball.js', 'js/journal.js', 'js/bride.js', 'js/pausemenu.js', 'js/tuning.js', 'js/campaignboss.js', 'js/leprechaun.js', 'js/pizza.js', 'js/rancor.js', 'js/godzilla.js', 'js/temple.js', 'js/keep.js', 'js/fish.js', 'js/wasteland.js', 'js/name.js', 'js/bard.js', 'js/kidnap.js', 'js/ngplus.js', 'js/bossscale.js']) {
         if (document.querySelector && document.querySelector('script[src="' + src + '"]')) continue;
         const tag = document.createElement('script');
         // the order matters: the creature data must land before the handheld

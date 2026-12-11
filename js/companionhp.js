@@ -2,7 +2,8 @@
 
    Every companion that fights has its own health, its own bar and its own
    defeat. Enemies, bosses, their bolts and the hazards of a level can hurt
-   them; a companion that reaches zero goes down for the rest of the run.
+   them; a companion that reaches zero goes down for the rest of that knight's
+   life. When the knight dies and rises, that knight's companions come back.
 
    Nothing about the fight itself changes. Their damage, aim, attack speed,
    abilities and AI stay exactly as they were: the health is wrapped around
@@ -30,12 +31,14 @@
 
   function clamp2(v, a, b) { return v < a ? a : (v > b ? b : v); }
 
-  // the books live on the run, so a defeat lasts until a new run begins
+  // the books live on the run, so a defeat lasts until the knight rises.
+  // palWho remembers which knight owns each book, for co-op.
   function runOf(g) {
     if (!g || !g.run) return null;
     const r = g.run;
     if (!r.palHp || typeof r.palHp !== 'object') r.palHp = {};
     if (!r.palDown || typeof r.palDown !== 'object') r.palDown = {};
+    if (!r.palWho || typeof r.palWho !== 'object') r.palWho = {};
     return r;
   }
 
@@ -120,6 +123,7 @@
       r.palHp[e.id] = rec;
     }
     if (!(rec.hp >= 0)) rec.hp = rec.max;
+    if (!r.palWho[e.id]) r.palWho[e.id] = e.who || 1;
     b.chp = true;
     b.hpMax = rec.max;
     if (!b.maxHp) b.maxHp = rec.max;
@@ -166,7 +170,8 @@
     freeze(b);
     const r = runOf(g);
     if (r) {
-      r.palDown[e.id] = 1;
+      r.palDown[e.id] = e.who || 1;
+      r.palWho[e.id] = e.who || 1;
       if (r.palHp[e.id]) r.palHp[e.id].hp = 0;
     }
     falling.push({
@@ -423,7 +428,10 @@
     if (!r) return false;
     const rec = r.palHp[id] || (r.palHp[id] = { max: MAX[id] || 40, hp: 0 });
     rec.hp = 0;
-    r.palDown[id] = 1;
+    let who = r.palWho[id] || 1;
+    for (const e of bodies(g)) if (e.id === id) who = e.who || who;
+    r.palWho[id] = who;
+    r.palDown[id] = who;
     let hitOne = false;
     for (const e of bodies(g)) {
       if (e.id !== id) continue;
@@ -485,7 +493,31 @@
       if (!r) return false;
       r.palHp = {};
       r.palDown = {};
+      r.palWho = {};
       return true;
+    },
+    // a knight who rises gets every summon of that knight back, at full
+    // health, with the permanent unlock untouched
+    revive: who => {
+      const r = runOf(GAME);
+      if (!r) return 0;
+      const w = Math.max(1, Math.min(4, who | 0 || 1));
+      let n = 0;
+      for (const id of Object.keys(r.palDown)) {
+        if (!r.palDown[id]) continue;
+        if ((r.palWho[id] || 1) !== w) continue;
+        delete r.palDown[id];
+        delete r.palHp[id];            // a fresh body comes back at full health
+        delete r.palWho[id];
+        n++;
+      }
+      return n;
+    },
+    // the same recovery, asked with a knight body instead of a number
+    reviveKnight: (g, p) => {
+      if (!p) return 0;
+      const who = whoOfPlayer(g || GAME, p);
+      return window.__companion.revive(who);
     },
     get falling() { return falling.map(d => ({ id: d.id, t: d.t, done: d.done })); }
   };

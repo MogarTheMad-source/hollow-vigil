@@ -77,6 +77,12 @@ function scenario(name, fn) {
   }
 }
 
+// start a run with every random event roll missing, so the checks are stable
+function startQuiet(page) {
+  page.run('window.__west.disabled = true;');
+  page.run('const r = Math.random; Math.random = () => 0.9; startNewGame(); Math.random = r; GAME.mode = "play";');
+}
+
 const FRIENDS = [
   { id: 'dragon', name: 'the dragon', grant: 'window.__dragon.setFriend(true); window.__dragon.reset(); window.__dragon.setFriend(true);', atkField: 'ally' },
   { id: 'beatrix', name: 'Beatrix', grant: 'window.__bride.setCompanion(true);' },
@@ -134,7 +140,7 @@ function watchSwing(page, friendId, maxFrames) {
 for (const f of FRIENDS) {
   scenario(f.name + ': a real body, its own swing, and a clean send-off', () => {
     const page = boot();
-    page.run('startNewGame(); GAME.mode = "play";');
+    startQuiet(page);
     page.run('GAME.player.x = 400; GAME.player.y = GAME.level.groundY - 30; for (let i = 0; i < 6; i++) __tick(1/60);');
     page.run(f.grant);
     page.run('for (let i = 0; i < 4; i++) __tick(1/60);');
@@ -263,7 +269,8 @@ for (const f of FRIENDS) {
 // ---------------------------------------------------------------- the controls
 scenario('the controls: keyboard, pad and a tap', () => {
   const page = boot();
-  page.run('startNewGame(); GAME.mode = "play"; window.__bride.setCompanion(true); GAME.run.doc = true;');
+  startQuiet(page);
+  page.run('window.__bride.setCompanion(true); GAME.run.doc = true;');
   page.run('GAME.player.x = 400; for (let i = 0; i < 4; i++) __tick(1/60);');
   check('two friends listed', page.run('window.__summon.list.length') === 2, page.run('window.__summon.list'));
 
@@ -282,19 +289,22 @@ scenario('the controls: keyboard, pad and a tap', () => {
 
 scenario('the phone: a tap on the hint calls the friend', () => {
   const page = boot(null, true);
-  page.run('startNewGame(); GAME.mode = "play"; window.__bride.setCompanion(true); GAME.run.doc = true;');
+  startQuiet(page);
+  page.run('window.__bride.setCompanion(true); GAME.run.doc = true;');
   page.run('GAME.player.x = 400; for (let i = 0; i < 4; i++) __tick(1/60);');
   check('the phone shows the touch hint', page.run('TOUCH_UI') === true);
-  page.run('window.__summon.pick = 1; mouse.x = 40; mouse.y = H - 70; mouse.justDown = true; __tick(1/60); mouse.justDown = false; for (let i = 0; i < 3; i++) __tick(1/60);');
+  // the chip sits at 252, 76 on a phone, under the spell chip
+  page.run('window.__summon.pick = 1; mouse.x = 262; mouse.y = 80; mouse.justDown = true; __tick(1/60); mouse.justDown = false; for (let i = 0; i < 3; i++) __tick(1/60);');
   check('a tap on the hint calls it', page.run('window.__summon.active') === 'doc', page.run('window.__summon.active'));
-  page.run('mouse.x = 40; mouse.y = H - 70; mouse.justDown = true; __tick(1/60); mouse.justDown = false; for (let i = 0; i < 3; i++) __tick(1/60);');
+  page.run('mouse.x = 262; mouse.y = 80; mouse.justDown = true; __tick(1/60); mouse.justDown = false; for (let i = 0; i < 3; i++) __tick(1/60);');
   check('a second tap sends it home', page.run('window.__summon.active') === '' && page.run(`!window.__summon.body('doc')`));
 });
 
 // ---------------------------------------------------------------- the rules
 scenario('the rules: one at a time, the right owner, a dead knight', () => {
   const page = boot();
-  page.run('startNewGame(); GAME.mode = "play"; window.__bride.setCompanion(true); GAME.run.doc = true;');
+  startQuiet(page);
+  page.run('window.__bride.setCompanion(true); GAME.run.doc = true;');
   page.run('GAME.player.x = 400; for (let i = 0; i < 4; i++) __tick(1/60);');
 
   page.run(`window.__summon.summon('beatrix'); window.__summon.summon('doc'); for (let i = 0; i < 3; i++) __tick(1/60);`);

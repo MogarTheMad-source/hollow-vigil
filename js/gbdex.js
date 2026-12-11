@@ -1,7 +1,8 @@
 /* Hollow Vigil: the creature catalogue of the Game Boy world.
    Every species is drawn from a small grid of rectangles: one of 72 body
-   shapes, one of 24 crests, a palette, then eyes. Two species never share the
-   same body and crest, so no entry is a recolour of another.
+   shapes with its own anatomy pass (ears, snouts, fins, shells, claws), one of
+   29 crests, a palette, then eyes. Two species never share the same body and
+   crest, so no entry is a recolour of another.
    Loaded before js/gameboy.js, which merges this book into its own SPECIES. */
 (function () {
   'use strict';
@@ -198,6 +199,59 @@
     shell: S([[4, 3, 9, 8], [2, 5, 3, 5], [6, 11, 6, 2], [7, 1, 5, 2]], [6, 6], [8, 1], [6, 7, 5, 3])
   };
 
+  // ---------------------------------------------------------------- anatomy
+  // A second pass of small rects on top of the body: ears, snouts, wings,
+  // shells, claws, fins and tails. These are what make a wolf read as a wolf
+  // and not as a brown quadruped, at the size the game actually draws.
+  // keys: d dark, l light, b belly, k ink
+  const DETAILS = {
+    quadruped: [[10, 2, 2, 3, 'd'], [13, 2, 2, 2, 'd'], [14, 7, 1, 1, 'b'], [3, 13, 1, 2, 'l'], [10, 13, 1, 2, 'l'], [1, 5, 2, 3, 'd']],
+    hound: [[10, 3, 2, 2, 'd'], [13, 3, 2, 2, 'd'], [13, 8, 2, 1, 'b'], [3, 9, 3, 2, 'l'], [3, 13, 1, 1, 'l'], [9, 13, 1, 1, 'l'], [1, 4, 2, 4, 'd']],
+    wolf: [[10, 1, 2, 3, 'd'], [13, 2, 2, 3, 'd'], [12, 8, 3, 1, 'b'], [4, 9, 2, 3, 'l'], [3, 12, 1, 3, 'd'], [10, 12, 1, 3, 'd'], [0, 5, 2, 2, 'l']],
+    fox: [[10, 0, 2, 4, 'd'], [13, 1, 2, 3, 'd'], [10, 1, 1, 2, 'b'], [12, 8, 3, 1, 'l'], [2, 7, 2, 3, 'd'], [0, 4, 2, 3, 'l'], [4, 11, 1, 3, 'd']],
+    bear: [[11, 2, 2, 2, 'd'], [13, 2, 2, 2, 'd'], [11, 7, 2, 1, 'b'], [3, 12, 2, 3, 'd'], [10, 12, 2, 3, 'd'], [6, 9, 4, 2, 'l']],
+    deer: [[5, 12, 1, 3, 'd'], [10, 12, 1, 3, 'd'], [11, 7, 2, 1, 'b'], [11, 8, 1, 1, 'l'], [2, 7, 2, 2, 'd']],
+    boar: [[13, 7, 2, 2, 'b'], [12, 9, 1, 1, 'l'], [14, 9, 1, 1, 'l'], [3, 5, 2, 4, 'd'], [4, 12, 1, 2, 'l'], [10, 12, 1, 2, 'l']],
+    ape: [[4, 5, 5, 1, 'd'], [2, 10, 2, 3, 'b'], [11, 10, 2, 3, 'b'], [6, 8, 4, 2, 'l'], [1, 7, 1, 2, 'l']],
+    turtle: [[5, 6, 2, 2, 'l'], [8, 6, 2, 2, 'b'], [6, 9, 3, 1, 'd'], [4, 4, 2, 2, 'b'], [12, 9, 2, 1, 'd'], [3, 10, 1, 2, 'l'], [11, 10, 1, 2, 'l']],
+    croc: [[12, 7, 4, 1, 'b'], [12, 9, 1, 1, 'l'], [14, 9, 1, 1, 'l'], [1, 7, 3, 1, 'd'], [3, 11, 2, 3, 'd'], [9, 11, 2, 3, 'd']],
+    shark: [[3, 7, 1, 2, 'd'], [7, 2, 2, 3, 'd'], [12, 6, 2, 3, 'd'], [2, 10, 2, 1, 'l'], [10, 10, 2, 1, 'l'], [4, 6, 4, 1, 'l']],
+    fish: [[12, 6, 2, 3, 'l'], [2, 7, 1, 2, 'd'], [5, 10, 3, 2, 'l'], [4, 5, 2, 1, 'l'], [9, 6, 1, 1, 'b']],
+    whale: [[3, 3, 2, 1, 'd'], [12, 9, 3, 2, 'l'], [3, 11, 3, 1, 'd'], [9, 6, 1, 1, 'l'], [5, 4, 3, 1, 'b']],
+    frog: [[4, 3, 3, 2, 'l'], [9, 3, 3, 2, 'l'], [6, 9, 4, 2, 'b'], [2, 10, 2, 2, 'd'], [12, 10, 2, 2, 'd'], [3, 12, 1, 1, 'l'], [12, 12, 1, 1, 'l']],
+    lizard: [[8, 8, 1, 4, 'd'], [2, 12, 2, 2, 'l'], [10, 12, 2, 2, 'l'], [11, 7, 1, 1, 'b'], [6, 6, 4, 1, 'b']],
+    serpent: [[6, 4, 5, 1, 'b'], [7, 8, 5, 1, 'l'], [5, 11, 5, 1, 'l'], [10, 3, 2, 1, 'k'], [1, 12, 2, 1, 'd']],
+    crab: [[0, 2, 3, 2, 'd'], [13, 2, 3, 2, 'd'], [1, 3, 1, 1, 'l'], [14, 3, 1, 1, 'l'], [5, 6, 6, 1, 'l'], [4, 10, 2, 2, 'd']],
+    spider: [[6, 9, 4, 2, 'd'], [5, 7, 1, 1, 'l'], [10, 7, 1, 1, 'l'], [7, 4, 2, 1, 'l'], [2, 9, 2, 1, 'b'], [12, 9, 2, 1, 'b']],
+    mantis: [[1, 5, 3, 1, 'l'], [12, 5, 3, 1, 'l'], [7, 7, 3, 4, 'l'], [4, 11, 1, 2, 'd'], [11, 11, 1, 2, 'd'], [11, 1, 1, 3, 'd']],
+    beetle: [[8, 4, 1, 6, 'd'], [5, 5, 2, 1, 'l'], [2, 11, 1, 2, 'l'], [13, 11, 1, 2, 'l'], [5, 9, 6, 1, 'b']],
+    moth: [[2, 3, 2, 3, 'l'], [11, 3, 2, 3, 'l'], [3, 4, 1, 1, 'd'], [12, 4, 1, 1, 'd'], [6, 0, 1, 2, 'd'], [9, 0, 1, 2, 'd']],
+    bat: [[4, 4, 1, 3, 'd'], [11, 4, 1, 3, 'd'], [6, 7, 1, 1, 'l'], [9, 7, 1, 1, 'l'], [3, 2, 2, 1, 'b'], [11, 2, 2, 1, 'b']],
+    bird: [[11, 7, 2, 1, 'l'], [2, 7, 1, 3, 'd'], [13, 7, 1, 3, 'd'], [7, 12, 3, 2, 'd'], [5, 12, 5, 1, 'l'], [2, 2, 1, 2, 'b'], [13, 2, 1, 2, 'b']],
+    rabbit: [[6, 1, 1, 4, 'b'], [10, 1, 1, 4, 'b'], [7, 9, 1, 1, 'd'], [4, 12, 1, 2, 'l'], [10, 12, 1, 2, 'l'], [4, 10, 1, 1, 'l']],
+    mole: [[2, 11, 2, 1, 'l'], [11, 11, 2, 1, 'l'], [4, 9, 2, 1, 'b'], [7, 8, 2, 1, 'd'], [2, 3, 2, 2, 'd'], [11, 3, 2, 2, 'd']],
+    eel: [[4, 6, 2, 1, 'l'], [8, 5, 2, 1, 'b'], [2, 8, 2, 1, 'l'], [11, 5, 1, 1, 'd']],
+    jelly: [[4, 4, 3, 1, 'l'], [8, 3, 2, 1, 'b'], [4, 9, 1, 3, 'l'], [10, 9, 1, 3, 'l'], [7, 9, 1, 4, 'b']],
+    snail: [[5, 4, 1, 3, 'l'], [7, 5, 2, 1, 'd'], [9, 6, 1, 1, 'l'], [5, 12, 1, 2, 'd'], [11, 12, 1, 2, 'd']],
+    worm: [[3, 8, 2, 1, 'l'], [6, 7, 2, 1, 'l'], [9, 8, 2, 1, 'l'], [12, 9, 1, 1, 'l']],
+    raptor: [[10, 9, 1, 1, 'l'], [11, 9, 1, 1, 'l'], [2, 3, 2, 2, 'd'], [1, 7, 2, 2, 'l'], [10, 12, 4, 1, 'd']],
+    trex: [[10, 9, 2, 1, 'l'], [12, 9, 1, 1, 'l'], [2, 2, 2, 2, 'd'], [1, 8, 2, 2, 'l'], [10, 13, 4, 1, 'd'], [10, 5, 3, 1, 'b']],
+    ptera: [[1, 2, 5, 1, 'd'], [11, 2, 5, 1, 'd'], [2, 3, 1, 2, 'b'], [13, 3, 1, 2, 'b'], [11, 7, 2, 1, 'l'], [5, 10, 1, 3, 'd']],
+    mammoth: [[11, 9, 3, 1, 'l'], [12, 10, 1, 1, 'l'], [12, 9, 2, 3, 'b'], [2, 4, 3, 2, 'd'], [0, 9, 1, 3, 'd'], [15, 9, 1, 3, 'd']],
+    shell: [[4, 4, 2, 2, 'l'], [8, 4, 3, 2, 'b'], [5, 8, 3, 1, 'd'], [6, 11, 3, 1, 'l']],
+    robot: [[5, 6, 2, 1, 'l'], [9, 6, 2, 1, 'd'], [5, 10, 6, 1, 'd'], [4, 12, 8, 1, 'l']],
+    gear: [[4, 4, 3, 1, 'l'], [9, 4, 4, 1, 'd'], [4, 8, 8, 1, 'd']],
+    tower: [[6, 4, 4, 2, 'l'], [3, 8, 10, 1, 'd'], [4, 11, 8, 1, 'b']],
+    drone: [[5, 6, 2, 2, 'l'], [9, 6, 2, 2, 'd'], [6, 9, 4, 1, 'b']],
+    demon: [[2, 2, 2, 2, 'l'], [12, 2, 2, 2, 'l'], [3, 7, 2, 4, 'd'], [11, 7, 2, 4, 'd'], [6, 9, 4, 2, 'b']],
+    imp: [[4, 2, 2, 2, 'l'], [10, 2, 2, 2, 'l'], [6, 9, 4, 1, 'b'], [10, 9, 3, 1, 'd']],
+    knight: [[4, 4, 1, 4, 'l'], [11, 4, 1, 4, 'd'], [6, 9, 4, 2, 'b'], [5, 3, 6, 1, 'l']],
+    golem: [[4, 5, 3, 2, 'l'], [9, 5, 4, 2, 'd'], [5, 10, 2, 2, 'b'], [9, 10, 2, 2, 'b']],
+    statue: [[4, 5, 2, 3, 'l'], [10, 5, 2, 3, 'd'], [6, 9, 4, 1, 'b']],
+    orb: [[5, 5, 3, 2, 'l'], [9, 7, 2, 1, 'd'], [6, 11, 4, 1, 'b']],
+    wisp: [[6, 4, 4, 1, 'l'], [5, 8, 2, 1, 'd'], [9, 8, 2, 1, 'd'], [6, 10, 4, 2, 'l']]
+  };
+
   // ---------------------------------------------------------------- crests
   const MARKS = {
     flame: [[-1, -4, 2, 2, 'l'], [0, -2, 3, 2, 'l'], [-1, 0, 2, 2, 'd']],
@@ -228,7 +282,9 @@
     crystal: [[0, -3, 2, 5, 'l'], [2, -1, 2, 3, 'l'], [-1, -1, 2, 2, 'd']],
     wisp: [[-1, -3, 2, 2, 'l'], [1, -1, 2, 2, 'l']],
     gear: [[-2, -2, 5, 2, 'l'], [0, -1, 3, 1, 'd']],
-    rivet: [[-1, -1, 3, 3, 'l'], [0, 0, 1, 1, 'd']]
+    rivet: [[-1, -1, 3, 3, 'l'], [0, 0, 1, 1, 'd']],
+    rock: [[-1, -2, 5, 3, 'l'], [1, -1, 2, 1, 'd']],
+    wind: [[0, -3, 2, 4, 'l'], [3, -1, 2, 3, 'b']]
   };
 
   // ---------------------------------------------------------------- species
@@ -579,6 +635,24 @@
   def('tidalfang', 'TIDALFANG', 'water', 15, 16, 13, 17, 'wave', 'shark', 'crest', 'heal', 'tidal aquajet remedy', 'town', 3, 'The current goes where it goes, and so does the road.', null, 'tidepup');
   def('thornlord', 'THORNLORD', 'grass', 17, 15, 15, 12, 'leaf', 'tree', 'crown', 'lash', 'bloom razorleaf remedy', 'town', 3, 'It waited. It grew. It is still waiting.', null, 'thornbud');
 
+  // every creature keeps a body and crest of its own: when two entries land on
+  // the same pair, the later one takes the first free crest for that body
+  (function uniqueCrests() {
+    const used = {};
+    const keys = Object.keys(MARKS);
+    for (const id in SPECIES) {
+      const s = SPECIES[id];
+      let pair = s.shape + '|' + s.mark;
+      if (used[pair]) {
+        for (let i = 0; i < keys.length; i++) {
+          const alt = s.shape + '|' + keys[i];
+          if (!used[alt]) { s.mark = keys[i]; pair = alt; break; }
+        }
+      }
+      used[pair] = id;
+    }
+  })();
+
   const STARTERS = ['cinderling', 'tidepup', 'thornbud'];
 
   const BASE = Object.keys(SPECIES).filter(function (id) { return !SPECIES[id].from; });
@@ -620,6 +694,14 @@
     for (let i = 0; i < m.length; i++) {
       const k = m[i];
       px(s.m[0] + k[0], s.m[1] + k[1], k[2], k[3], k[4] === 'l' ? spec.light : (k[4] === 'd' ? spec.dark : spec.belly));
+    }
+    const det = DETAILS[spec.shape];
+    if (det) {
+      for (let i = 0; i < det.length; i++) {
+        const k = det[i];
+        px(k[0], k[1], k[2], k[3],
+          k[4] === 'd' ? spec.dark : k[4] === 'l' ? spec.light : k[4] === 'k' ? '#20242c' : spec.belly);
+      }
     }
     const e = s.e;
     px(e[0], e[1], 2, 2, '#20242c');

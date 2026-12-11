@@ -392,6 +392,10 @@
   function reviveKnight(p) {
     if (!p || !p.dead) return false;
     p.dead = false;
+    // only this knight's summons come back
+    if (window.__companion && window.__companion.reviveKnight) {
+      window.__companion.reviveKnight(GAME, p);
+    }
     p.hp = Math.max(1, Math.round(p.maxHp * 0.5));
     p.mp = Math.max(p.mp, Math.round(p.maxMp * 0.5));
     p.stam = p.maxStam;

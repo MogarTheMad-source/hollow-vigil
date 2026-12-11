@@ -6,7 +6,7 @@
   if (typeof rect !== 'function') return;
 
   // items from a one-time event: they never merge and the shop will not buy them
-  const KEEPSAKE = ['laserblade', 'trident', 'revolver', 'sawedoff', 'shotgun', 'gameboy', 'monster', 'krakenmaw', 'ma5', 'godsbane', 'diplomaticfish', 't45', 'sai', 'bo', 'nunchaku', 'claw', 'keepsake'];
+  const KEEPSAKE = ['laserblade', 'trident', 'revolver', 'sawedoff', 'shotgun', 'gameboy', 'monster', 'krakenmaw', 'ma5', 'godsbane', 'diplomaticfish', 't45', 'sai', 'bo', 'nunchaku', 'claw', 'keepsake', 'dragonball', 'monsterreborn'];
 
   function keepsake(it) {
     return !!(it && (it.beatrix || it.clover || it.mimic || it.giant || it.turtle || it.rancor || KEEPSAKE.indexOf(it.base) >= 0));
@@ -177,6 +177,14 @@
       return;
     }
 
+    // story items: the orange orb with its stars
+    if (it.base === 'dragonball') {
+      rect(4, 3, 9, 1, '#ffb84a'); rect(3, 4, 11, 9, '#ff9a3d');
+      rect(4, 13, 9, 1, '#ff9a3d'); rect(5, 6, 3, 3, '#ffe9a8');
+      rect(7, 5, 2, 2, '#c83a1a'); rect(10, 7, 2, 2, '#c83a1a');
+      rect(6, 9, 2, 2, '#c83a1a'); rect(9, 11, 2, 2, '#c83a1a');
+      rect(2, 2, 1, 1, '#ffe9a8'); rect(12, 14, 1, 1, '#ffe9a8'); return;
+    }
     // relics
     if (it.base === 'keepsake') {
       // an old silver locket with a cold blue light inside
@@ -208,6 +216,22 @@
     if (it.base === 'gameboy') {
       rect(4, 2, 8, 11, '#c9c9c2'); rect(5, 4, 6, 4, '#3b6b3b');
       rect(6, 5, 4, 2, '#8fd08f'); rect(5, 12, 3, 1, '#7a7a74'); rect(8, 11, 1, 2, '#8a2a3a'); return;
+    }
+    if (it.base === 'monsterreborn') {
+      // a violet spell card: a frame, a grave, and a hand of light coming back
+      rect(3, 0, 10, 16, '#160b1e');
+      rect(4, 1, 8, 14, '#6a2a8a');
+      rect(5, 2, 6, 12, '#1b0f26');
+      rect(5, 2, 6, 1, '#b06ad0');
+      rect(6, 4, 4, 6, '#2a1436');
+      rect(7, 4, 2, 6, '#e8d6ff');
+      rect(6, 6, 4, 1, '#e8d6ff');
+      rect(6, 9, 4, 1, '#cfc2d8');
+      rect(6, 10, 1, 1, '#cfc2d8');
+      rect(9, 10, 1, 1, '#cfc2d8');
+      rect(7, 12, 2, 1, '#d8a34a');
+      rect(6, 14, 4, 1, '#c8a03a');
+      return;
     }
     if (it.base === 'monster') {
       rect(4, 5, 8, 6, col); rect(5, 4, 6, 1, col); rect(3, 6, 1, 2, col); rect(12, 6, 1, 2, col);

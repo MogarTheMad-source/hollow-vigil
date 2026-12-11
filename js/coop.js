@@ -268,6 +268,11 @@
   function revive(p) {
     if (!p || !p.dead) return;
     p.dead = false;
+    // this knight's defeated summons get another chance; the other knight's
+    // summons are untouched
+    if (window.__companion && window.__companion.reviveKnight) {
+      window.__companion.reviveKnight(GAME, p);
+    }
     p.hp = Math.max(1, Math.round(p.maxHp * 0.5));
     p.mp = Math.max(p.mp, Math.round(p.maxMp * 0.5));
     p.stam = p.maxStam;

@@ -4,7 +4,7 @@
 **Scope:** the whole project as it stands in this workspace: campaign, combat, death, events, hidden rooms, alternate worlds, Game Boy, co-op, summons, Hollow Keep, saves, controls, performance.  
 **Mode:** inspection and testing only. No game code, balance, damage, difficulty, event probability, content, or player save was changed during the audit. A temporary audit probe was removed after use.
 
-**Post-audit fix (11 December 2026):** the co-op party-wipe ownership bug in D1 was fixed after this report. Each knight now leaves an owned corpse with that knight's own gear and gold, and only that knight can reclaim it. Single-player death is unchanged. The starter-kit duplication in C2 was also fixed: starter items are marked, kept out of new corpses, and skipped from old corpses on reclaim. The event diagnostic in C3 was completed: the panel now lists the Skeleton Bard and all ten hidden rooms, and `eventaudit` checks real coverage instead of a fixed number. The D1, C2 and C3 text below records the pre-fix behavior.
+**Post-audit fix (11 December 2026):** the co-op party-wipe ownership bug in D1 was fixed after this report. Each knight now leaves an owned corpse with that knight's own gear and gold, and only that knight can reclaim it. Single-player death is unchanged. The starter-kit duplication in C2 was also fixed: starter items are marked, kept out of new corpses, and skipped from old corpses on reclaim. The event diagnostic in C3 was completed: the panel now lists the Skeleton Bard and all ten hidden rooms, and `eventaudit` checks real coverage instead of a fixed number. The D1, C2 and C3 text below records the pre-fix behavior. The C5 Valhalla question was settled on 11 December 2026: the 15% boss rate is intended and stays. C5, F, G, H and the final assessment record that decision. No game code changed.
 
 ---
 
@@ -29,7 +29,7 @@ What prevents a clean bill of health:
 1. **Co-op party wipe dropped only Player 1's gear.** Players 2–4 kept their packs and gold. This was a real ownership bug, confirmed in the browser and fixed after the audit: each knight now leaves an owned corpse with that knight's own gear and gold.
 2. **Starter-kit items duplicate on corpse recovery.** Every death creates a new Chipped Blade and Tattered Rags; reclaiming an older corpse adds the old starter kit on top. Confirmed in a death probe, then fixed after the audit: starter items are marked, kept out of new corpses, and skipped from old corpses on reclaim.
 3. **The event diagnostic is not complete.** It lists 25 events but omits the Skeleton Bard and all 10 hidden-room variants. `tools/eventaudit.js` still expects 24 rows, so it fails.
-4. **Valhalla is 1% on normal deaths but 15% on boss deaths.** The nominal normal total is 2.5%; because the rolls are sequential, the actual normal total is about 2.48%. At a boss the nominal total is 16.5%, actual about 16.27%. This is intentional in the code, but it contradicts the audit brief's flat 1% Valhalla figure.
+4. **Valhalla is 1% on normal deaths but 15% on boss deaths — settled design.** The nominal normal total is 2.5%; because the rolls are sequential, the actual normal total is about 2.48%. At a boss the nominal total is 16.5%, actual about 16.27%. The project owner confirmed on 11 December 2026 that the 15% boss rate is intended and stays. The brief's flat 1% figure describes normal deaths only. This is no longer an open question.
 5. **The test suite has drift and flakiness.** `eventaudit` and `paltest` are stale; `lunartest` and `fnaftest` fail intermittently because of random room/companion behavior.
 6. **Normal death returns the player to level 1**, not the level where they fell. The project owner confirmed on 11 December 2026 that this is by design. The run restarts at level 1; the corpse stays where it fell.
 
@@ -122,13 +122,14 @@ Individual downs and revives work. A full party wipe does not distribute the dea
 - A death on level 10 returns the player to level 1. The corpse stays on level 10, so the gear is recoverable only by replaying the campaign.
 - The project owner confirmed on 11 December 2026 that this is by design. It is not a defect and needs no repair.
 
-### C5. Valhalla boss probability
+### C5. Valhalla boss probability — settled
 
 - `js/valhalla.js:12` `RATE_DEATH = 0.01`.
 - `js/valhalla.js:13` `RATE_BOSS = 0.15`.
 - Normal death: Hell 1%, then Valhalla 1% of the remainder, then Heaven 0.5% of the remainder. Nominal sum **2.5%**; actual sequential total **about 2.48%**.
 - Boss death: Hell 1%, then Valhalla 15% of the remainder, then Heaven 0.5% of the remainder. Nominal sum **16.5%**; actual sequential total **about 16.27%**.
-- `eventaudit` explicitly checks and passes the 15% boss figure with tolerance. The audit brief says Valhalla is 1% and combined is 2.5%; the code has a deliberate boss exception. This is a specification mismatch, not a silent code error.
+- `eventaudit` explicitly checks and passes the 15% boss figure with tolerance. The audit brief says Valhalla is 1% and combined is 2.5%; the code has a deliberate boss exception.
+- **Decision (11 December 2026): the 15% boss rate stays.** The project owner settled the question. The boss exception is intended design, and the brief's flat 1% figure applies to normal deaths only. Normal deaths stay at 1% Valhalla, about 2.5% for any special death. Boss deaths stay at 15% Valhalla, about 16.27% for any special death. No game code or balance changed. The tests `smoke`, `devmenutest`, `heaventest`, `audittest` and `eventaudit` guard these figures.
 
 ### C6. Game Boy ability coverage
 
@@ -241,7 +242,7 @@ The highest-risk issues are:
 
 1. **Co-op party-wipe ownership** (High): host loses gear, guests do not. Not save corruption, but a major co-op progression inconsistency.
 2. **Normal death returns to level 1** (confirmed design): a death late in the campaign restarts the run at level 1. The corpse remains where it fell. This is intended and is not a defect.
-3. **Valhalla boss chance** (High if the 2.5% brief is strict): boss deaths are about 16.27% special, not 2.5%.
+3. **Valhalla boss chance — resolved (confirmed design):** boss deaths are about 16.27% special, not 2.5%. The project owner confirmed the 15% boss rate is intended (C5). Not a defect.
 4. **Starter-kit duplication** (Medium, fixed): repeatable item duplication and small gold exploit. Starter items are now excluded from corpses.
 5. **Event diagnostic/test drift** (Medium, fixed): the panel now lists every event, and the audit tool proves it.
 
@@ -257,7 +258,7 @@ The highest-risk issues are:
 | Event diagnostic + event modules | Bard and hidden-room variants are not in `CAT` | `js/eventdiag.js`; `js/bard.js` |
 | Audit test + UI | `paltest` uses pre-move summon-chip coordinates | `tools/paltest.js:289`; `js/summon.js:524` |
 | Hidden-room priority + tests | Concert can win before FNAF; FNAF test assumes FNAF | `js/secret.js`; `fnaftest` flake |
-| Valhalla + audit brief | 15% boss exception changes combined death odds | `js/valhalla.js:13`; `eventaudit` |
+| Valhalla + audit brief | Resolved: the 15% boss rate is intended design; this report now records it | `js/valhalla.js:13`; `eventaudit`; C5 |
 | Preview host + install | Manifest returned 403 on the preview host, 200 on the live host | Browser logs; `curl` live 200 |
 | Combat checklist + game | No shield/block or general upgrade system to integrate | Code search; `startBlock` undefined |
 
@@ -273,7 +274,7 @@ The highest-risk issues are:
 ### 2. High — broken campaign, combat, death, or event systems
 
 - **Fix co-op party-wipe ownership.** On a wipe, create a corpse per knight (or one corpse with an owner map), drop each knight's own pack and gold, reset each knight's own run, and reclaim into the owning knight's pack. Keep the existing single-player path unchanged.
-- **Decide the Valhalla boss exception.** Either keep 15% and update the audit brief/documentation, or change it to 1% only with explicit approval. Do not change it silently.
+- **Valhalla boss exception — settled.** Keep 15% at a boss. The project owner confirmed this on 11 December 2026, and C5 records it as intended design. Do not change it silently.
 - **Normal-death return point is confirmed.** Leave `restartAfterDeath()` as it is.
 
 ### 3. Medium — co-op, world transitions, summons, equipment
@@ -369,7 +370,7 @@ Command pattern: `cd /workspace/chats/5d523135df68477ea752e251 && node tools/<na
 | Valhalla preservation | `__valhalla.enter()` probe | Inventory/gold preserved | Preserved | Pass |
 | Heaven preservation | `__heaven.enter()` probe | Inventory/gold preserved | Preserved | Pass |
 | Special death total | `eventaudit` 6000 deaths | 2.5% nominal | ~2.48% actual, within tolerance | Pass |
-| Valhalla boss death | `eventaudit` 1500 boss deaths | 15% | ~14.85% unconditional, within tolerance | Pass (but spec mismatch) |
+| Valhalla boss death | `eventaudit` 1500 boss deaths | 15% | ~14.85% unconditional, within tolerance | Pass (intended design, C5) |
 | Event probabilities | `events` statistical runs | Rift 15%, Past 10%, etc. | Within tolerance | Pass |
 | Hidden room return | `secrettest` etc. | Same level/position/camera | Restored | Pass |
 | Game Boy save | `gbtest` reload | Collection, level, HP, unlock persist | Persist | Pass |
@@ -476,6 +477,6 @@ Hidden-room variants (conditional on the 45% secret room):
 
 Hollow Vigil's core is real and broadly working. The campaign, events, hidden rooms, Game Boy, co-op, saves, and economy are not placeholder systems; they have working code and meaningful test coverage.
 
-Before adding hundreds of new events, make the **test suite deterministic**. The co-op death ownership bug, the starter-kit duplication and the **event diagnostic** are fixed. Normal death returning to level 1 is confirmed design. Confirm the remaining design question — Valhalla's 15% boss exception — before treating it as a defect.
+Before adding hundreds of new events, make the **test suite deterministic**. The co-op death ownership bug, the starter-kit duplication and the **event diagnostic** are fixed. Normal death returning to level 1 is confirmed design. Valhalla's 15% boss rate is settled as intended design (C5); do not treat it as a defect.
 
 No game code, balance, probability, content, or player save was changed during this audit.

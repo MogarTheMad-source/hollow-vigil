@@ -1,5 +1,5 @@
 /* Hollow Vigil service worker: makes the game installable and playable offline. */
-const VERSION = 'hv-v132';
+const VERSION = 'hv-v142';
 const CACHE = 'hollow-vigil-' + VERSION;
 
 const ASSETS = [
@@ -66,6 +66,7 @@ const ASSETS = [
   './js/mirror.js',
   './js/ghost.js',
   './js/bard.js',
+  './js/dragonball.js',
   './js/kidnap.js',
   './js/ngplus.js',
   './js/bossscale.js',
@@ -74,6 +75,7 @@ const ASSETS = [
   './js/pizza.js',
   './js/rancor.js',
   './js/godzilla.js',
+  './js/temple.js',
   './js/bride.js',
   './js/pausemenu.js',
   './js/tuning.js',
@@ -87,6 +89,7 @@ const ASSETS = [
   './js/hazards.js',
   './js/devmenu.js',
   './js/eventdiag.js',
+  './js/eventtest.js',
   './js/summon.js',
   './js/companionhp.js',
   './icons/icon-192.png',

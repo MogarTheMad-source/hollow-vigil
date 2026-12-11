@@ -89,6 +89,41 @@
   // enter/start function; scan() adds it automatically.
   const EVENTS = [
     {
+      id: 'concert', name: 'The Last Show on Earth', kind: 'EVENT', api: '__secret',
+      desc: 'The stair down to a punk show. The crowd, the stage and the sound are the real room.',
+      enter: () => api('__secret').enterKind('concert'), exit: () => api('__secret').leave(),
+      status: () => (api('__concert') && api('__concert').active) ? 'AT THE SHOW' : 'idle',
+      chance: '1% ROOM'
+    },
+    {
+      id: 'fnaf', name: 'The Old Pizzeria', kind: 'EVENT', api: '__secret',
+      desc: 'The hidden room behind the door. The animatronics and the office are the real room.',
+      enter: () => api('__secret').enterKind('fnaf'), exit: () => api('__secret').leave(),
+      status: () => (api('__fnaf') && api('__fnaf').active) ? 'IN THE OFFICE' : 'idle',
+      chance: '1% ROOM'
+    },
+    {
+      id: 'lunar', name: 'Lunar Cheese Crisis', kind: 'EVENT', api: '__secret',
+      desc: 'The one room in a hundred thousand. The moon, the cheese and the luchadores are real.',
+      enter: () => api('__secret').enterKind('lunar'), exit: () => api('__secret').leave(),
+      status: () => (api('__lunar') && api('__lunar').active) ? 'ON THE MOON' : 'idle',
+      chance: '0.001% ROOM'
+    },
+    {
+      id: 'mirror', name: 'The Other Knight', kind: 'EVENT', api: '__secret',
+      desc: 'The standing mirror room, opened by its own door.',
+      enter: () => api('__secret').enterKind('mirror'), exit: () => api('__secret').leave(),
+      status: () => (api('__mirror') && api('__mirror').active) ? 'AT THE MIRROR' : 'idle',
+      chance: '0.5% ROOM'
+    },
+    {
+      id: 'ghost', name: 'The Lonely Ghost', kind: 'EVENT', api: '__secret',
+      desc: 'The forgotten room with the dying fire, opened by its own door.',
+      enter: () => api('__secret').enterKind('ghost'), exit: () => api('__secret').leave(),
+      status: () => (api('__ghost') && api('__ghost').active) ? 'WITH THE GHOST' : 'idle',
+      chance: '1% ROOM'
+    },
+    {
       id: 'rift', name: 'The Rift', kind: 'WORLD', api: '__rift',
       desc: 'Zombies tear through the level. Kill them all for the Hollow Shotgun.',
       enter: () => api('__rift').start(), exit: () => api('__rift').leave(),
@@ -158,6 +193,19 @@
       enter: () => api('__secret').enter(), exit: () => api('__secret').leave(),
       status: () => api('__secret').active ? 'ACTIVE' : 'idle', chance: 0.45,
       reward: () => api('__secret').open()
+    },
+    {
+      id: 'temple', name: 'The Temple Trap', kind: 'EVENT', api: '__temple',
+      desc: 'An old stone door and a corridor with a boulder in it. Run, and the card of the dead is yours.',
+      enter: () => api('__temple').start(), exit: () => api('__temple').leave(),
+      status: () => {
+        const s = api('__temple');
+        if (!s) return '—';
+        if (!s.active) return s.done ? 'DONE' : 'idle';
+        return s.phase === 'chase' ? 'THE BOULDER IS COMING' : s.phase === 'cine' ? 'ESCAPED' : 'INSIDE';
+      },
+      chance: 0.01,
+      reward: () => api('__temple').giveCard()
     },
     {
       id: 'poker', name: 'The Skeleton Poker Game', kind: 'EVENT', api: '__poker',
@@ -259,6 +307,30 @@
       status: () => api('__clover').active ? 'ACTIVE' : 'idle', chance: 0.01,
       reward: () => api('__clover').reward(),
       companion: () => api('__clover').givePal(true)
+    },
+    {
+      id: 'dragonball', name: 'The Saiyan Crater', kind: 'WORLD', api: '__dragonball',
+      desc: 'A tear in the air, a crater, and a man with a tail. Goku and Piccolo are here. So is Raditz.',
+      enter: () => api('__dragonball').start(), exit: () => api('__dragonball').leave(),
+      status: () => (api('__dragonball') && api('__dragonball').active) ? 'IN THE CRATER' : 'idle',
+      chance: 0.01,
+      reward: () => api('__dragonball').give()
+    },
+    {
+      id: 'frieza', name: 'The Tyrant Arrives', kind: 'WORLD', api: '__dragonball',
+      desc: 'The orb calls something down. Frieza comes for the Dragon Ball, and Goku comes for the fight.',
+      enter: () => api('__dragonball').startFrieza(), exit: () => api('__dragonball').leave(),
+      status: () => (api('__dragonball') && api('__dragonball').active) ? 'THE TYRANT IS HERE' : 'idle',
+      chance: 1,
+      reward: () => api('__dragonball').learn()
+    },
+    {
+      id: 'frieza3', name: 'The Last Chase', kind: 'WORLD', api: '__dragonball',
+      desc: 'Frieza keeps the ball and the cold. Goku returns for one last fight, and the saga ends here.',
+      enter: () => api('__dragonball').startFrieza3(), exit: () => api('__dragonball').leave(),
+      status: () => (api('__dragonball') && api('__dragonball').active) ? 'THE LAST CHASE' : 'idle',
+      chance: 1,
+      reward: () => api('__dragonball').learnGalick()
     },
     {
       id: 'heaven', name: 'Heaven', kind: 'WORLD', api: '__heaven',
@@ -734,6 +806,22 @@
     get isOpen() { return open; },
     get test() { return !!(GAME && GAME.devTest); },
     get events() { scan(); return REG.map(e => ({ id: e.id, name: e.name, kind: e.kind, chance: chanceText(e) })); },
+    get catalog() {
+      scan();
+      return REG.map(e => ({
+        id: e.id, name: e.name, kind: e.kind, api: e.api || '',
+        desc: e.desc || '', chance: chanceText(e), status: statusOf(e),
+        can: typeof e.enter === 'function'
+      }));
+    },
+    get busy() {
+      scan();
+      return REG.filter(e => {
+        if (e.kind === 'SYSTEM') return false;   // hazards and co-op are not events
+        const s = statusOf(e);
+        return !!s && s !== 'idle' && s !== '—' && s !== 'DONE';
+      }).map(e => e.id);
+    },
     get actions() { return ACTIONS.slice(); },
     get sel() { return sel; },
     get act() { return act; },

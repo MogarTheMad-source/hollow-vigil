@@ -56,7 +56,7 @@ function boot() {
     'secret.js', 'journal.js', 'bride.js', 'hazards.js', 'mimic.js', 'leprechaun.js',
     'giant.js', 'kraken.js', 'pelican.js', 'summon.js', 'pausemenu.js', 'keep.js', 'pizza.js', 'rancor.js', 'godzilla.js',
     'fish.js', 'wasteland.js', 'concert.js', 'poker.js', 'devroom.js', 'aquarium.js',
-    'disco.js', 'fortune.js', 'mirror.js', 'ghost.js', 'fnaf.js', 'lunar.js', 'bard.js',
+    'disco.js', 'fortune.js', 'mirror.js', 'ghost.js', 'fnaf.js', 'lunar.js', 'bard.js', 'dragonball.js',
     'devmenu.js', 'eventdiag.js'
   ];
   for (const f of files) {
@@ -90,7 +90,10 @@ console.log('\nEVERY EVENT TRIGGERS AND COMES BACK');
 for (const e of events) {
   const out = run(`(() => {
     __journal.disabled = true;
+    // a random event must not hijack the level this test starts from
+    const r = Math.random; Math.random = () => 0.9;
     startNewGame();
+    Math.random = r;
     GAME.mode = 'play';
     const before = { level: GAME.levelIndex, name: GAME.level.def.name, mode: GAME.mode, items: GAME.run.inventory.length, gold: GAME.run.gold };
     __dev.trigger('${e.id}');
@@ -101,7 +104,9 @@ for (const e of events) {
       test: !!GAME.devTest,
       api: (() => { const a = window['${e.id}' === 'hazards' ? '__hz' : '${e.api || ''}']; return null; })()
     };
+    const r2 = Math.random; Math.random = () => 0.9;
     __dev.exit();
+    Math.random = r2;
     const after = { level: GAME.levelIndex, name: GAME.level.def.name, mode: GAME.mode, items: GAME.run.inventory.length, gold: GAME.run.gold };
     GAME.devTest = false;
     return { before, mid, after };
@@ -146,6 +151,7 @@ console.log('\nFIRST LEVEL PLANS (3000 runs, level 2)');
 const level = run(`(() => {
   const N = 3000;
   let mimic = 0, giant = 0, kraken = 0, pizza = 0, clover = 0, ufo = 0, fish = 0, waste = 0, pelican = 0;
+  let dragon = 0, dragonMissing = 0;
   let mimicMissing = 0, giantMissing = 0, krakenMissing = 0, pizzaMissing = 0, cloverMissing = 0;
   let ufoMissing = 0, fishMissing = 0, wasteMissing = 0, pelicanMissing = 0;
   let doors = 0;
@@ -153,6 +159,8 @@ const level = run(`(() => {
     __journal.disabled = true;
     startNewGame();
     GAME.mode = 'play';
+    // the fish rolls on every level load; here it must be one roll, on level 2
+    if (GAME.run) GAME.run.strangerMet = false;
     loadLevel(1, true);
     if (GAME.run.mimic === undefined) mimicMissing++; else if (GAME.run.mimic === 'chest') mimic++;
     if (GAME.run.giant === undefined) giantMissing++; else if (GAME.run.giant === 'dormant') giant++;
@@ -163,17 +171,18 @@ const level = run(`(() => {
     if (GAME.run.strangerMet === undefined) fishMissing++; else if (GAME.run.strangerMet) fish++;
     if (!GAME.run.wastePlan) wasteMissing++; else if (GAME.run.wastePlan.hit) waste++;
     if (GAME.run.pelican === undefined) pelicanMissing++; else if (GAME.run.pelican === 'dormant') pelican++;
+    if (GAME.run.dragon === undefined) dragonMissing++; else if (GAME.run.dragon === 'waiting') dragon++;
     if (GAME.level.secretDoor) doors++;
   }
-  return { N, mimic, giant, kraken, pizza, clover, ufo, fish, waste, pelican, doors,
-    missing: { mimicMissing, giantMissing, krakenMissing, pizzaMissing, cloverMissing, ufoMissing, fishMissing, wasteMissing, pelicanMissing } };
+  return { N, mimic, giant, kraken, pizza, clover, ufo, fish, waste, pelican, dragon, doors,
+    missing: { mimicMissing, giantMissing, krakenMissing, pizzaMissing, cloverMissing, ufoMissing, fishMissing, wasteMissing, pelicanMissing, dragonMissing } };
 })()`);
 const lvWant = [
   ['mimic', 0.01, 0.008, 'mimicMissing'], ['giant', 0.01, 0.008, 'giantMissing'],
   ['kraken', 0.01, 0.008, 'krakenMissing'], ['pizza', 0.01, 0.008, 'pizzaMissing'],
   ['clover', 0.01, 0.008, 'cloverMissing'], ['ufo', 0.01, 0.008, 'ufoMissing'],
   ['fish', 0.001, 0.002, 'fishMissing'], ['pelican', 0.01, 0.008, 'pelicanMissing'],
-  ['waste', 0.01, 0.008, 'wasteMissing']
+  ['waste', 0.01, 0.008, 'wasteMissing'], ['dragon', 0.01, 0.008, 'dragonMissing']
 ];
 for (const [k, want, tol, miss] of lvWant) {
   const rate = level[k] / level.N;
@@ -270,8 +279,8 @@ check('every event is on the panel', missing.length === 0, missing);
 const rooms = ['concert', 'poker', 'devroom', 'aquarium', 'disco', 'fortune', 'mirror', 'ghost', 'fnaf', 'lunar'];
 check('all ten hidden rooms are on the panel', rooms.every(id => diag.ids.indexOf(id) >= 0), diag.ids);
 check('the Bard is on the panel', diag.ids.indexOf('bard') >= 0, diag.ids);
-check('the panel lists 35 events', diag.rows === 35, diag.rows);
-const wanted = { valhalla: 0.01, hell: 0.01, heaven: 0.005, west: 0.03, fish: 0.001, sea: 0.01, dragon: 0.05, gb: 0.01, secret: 0.45 };
+check('the panel lists 39 events', diag.rows === 39, diag.rows);
+const wanted = { valhalla: 0.01, hell: 0.01, heaven: 0.005, west: 0.03, fish: 0.001, sea: 0.01, dragon: 0.05, gb: 0.01, secret: 0.45, temple: 0.01 };
 for (const id of Object.keys(wanted)) {
   check(id + ' shows ' + pct(wanted[id]), diag.chances[id] === wanted[id], diag.chances[id]);
 }

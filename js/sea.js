@@ -489,6 +489,7 @@
     if (!falling || !g || !g.run || g.mode !== 'play') return;
     if (inSea) return;
     if (window.__sea && window.__sea.disabled) return;
+    if (window.__temple && window.__temple.active) return;
     if (window.__rift && window.__rift.active) return;
     if (window.__past && window.__past.active) return;
     if (window.__hunter && window.__hunter.active) return;
