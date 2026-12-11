@@ -76,7 +76,11 @@ function boot(seed) {
     'spells.js', 'valhalla.js', 'quips.js', 'helmets.js', 'save.js', 'coop.js', 'hazards.js',
     'summon.js', 'pirates.js', 'hell.js', 'chest.js', 'west.js', 'ufo.js', 'sea.js',
     'padmap.js', 'gameboy.js', 'mimic.js', 'giant.js', 'kraken.js', 'pelican.js', 'secret.js',
-    'journal.js', 'bride.js', 'pausemenu.js', 'tuning.js', 'leprechaun.js', 'devmenu.js'
+    'journal.js', 'bride.js', 'pausemenu.js', 'tuning.js', 'leprechaun.js',
+    'concert.js', 'fnaf.js', 'lunar.js', 'poker.js', 'devroom.js', 'aquarium.js',
+    'disco.js', 'fortune.js', 'mirror.js', 'ghost.js', 'dragonball.js', 'temple.js',
+    'pizza.js', 'rancor.js', 'godzilla.js', 'fish.js', 'wasteland.js', 'bard.js',
+    'kidnap.js', 'heaven.js', 'devmenu.js'
   ];
   for (const f of files) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), sandbox, { filename: f });
@@ -101,11 +105,32 @@ const A = boot();
 const run = A.run;
 const ls = A.ls;
 
+// stop every event module that is still open, so the next trigger starts from
+// a clean level. A test that only reads the registry would pass while an event
+// silently refused to start, so this must be honest.
+const STOP = {
+  '__secret': 'leave', '__concert': 'stop', '__poker': 'stop', '__devroom': 'stop',
+  '__aquarium': 'stop', '__disco': 'stop', '__fortune': 'stop', '__mirror': 'stop',
+  '__ghost': 'stop', '__fnaf': 'stop', '__lunar': 'stop', '__temple': 'leave',
+  '__kidnap': 'clear', '__mimic': 'clear', '__giant': 'clear', '__kraken': 'clear',
+  '__pelican': 'clear', '__clover': 'leave', '__dragonball': 'leave', '__heaven': 'leave',
+  '__rancor': 'leave', '__godzilla': 'leave', '__fish': 'leave', '__pizza': 'leave',
+  '__wasteland': 'leave', '__bard': 'clear', '__rift': 'leave', '__past': 'leave',
+  '__hunter': 'leave', '__pirates': 'leave', '__hell': 'leave', '__dragon': 'leave',
+  '__west': 'leave', '__ufo': 'leave', '__sea': 'leave', '__gb': 'leave',
+  '__bride': 'leave', '__valhalla': 'leave'
+};
 const fresh = (level) => run(`(() => {
   GAME.devTest = false;
+  const stops = ${JSON.stringify(STOP)};
+  for (const k of Object.keys(stops)) {
+    const a = window[k];
+    if (a && typeof a[stops[k]] === 'function') { try { a[stops[k]](); } catch (err) { /* optional */ } }
+  }
   for (const n of ['__clover', '__dragon', '__pirates', '__hell', '__west', '__ufo', '__sea',
     '__secret', '__rift', '__past', '__hunter', '__valhalla', '__bride', '__gb', '__shop',
-    '__mimic', '__giant', '__kraken', '__pelican', '__journal', '__hz']) {
+    '__mimic', '__giant', '__kraken', '__pelican', '__fish', '__pizza', '__wasteland',
+    '__bard', '__temple', '__journal', '__hz']) {
     if (window[n]) window[n].disabled = true;
   }
   startNewGame();
@@ -125,12 +150,20 @@ scenario('registry and normal odds', () => {
     'hazards', 'coop']) {
     check('registry has ' + id, ids.includes(id));
   }
-  for (const id of ['blackbeard', 'silverman', 'hellwarden', 'hoarddragon', 'billy', 'alienqueen',
+  for (const id of ['blackbeard', 'hellwarden', 'hoarddragon', 'billy', 'alienqueen',
     'aquaman', 'mimicking', 'ancientgiant', 'krakenboss', 'elitezealot', 'kingclover', 'thor',
     'odin', 'gymleader', 'champion', 'bride1', 'bride2', 'bride3', 'bride4', 'bride5']) {
     check('registry has boss ' + id, ids.includes(id));
   }
   check('registry is complete', ids.length >= 40, ids.length);
+  check('every id is unique', new Set(ids).size === ids.length, ids.filter((id, i) => ids.indexOf(id) !== i));
+  const names = run('__dev.events.map(e => e.name)');
+  check('every display name is used once', new Set(names).size === names.length, names.filter((n, i) => names.indexOf(n) !== i));
+  check('the room double entries are gone', !ids.includes('otherknight') && !ids.includes('lonelyghost'), ids);
+  check('the identical hunter boss row is gone', !ids.includes('silverman'), ids);
+  check('the kidnapping is registered', ids.includes('kidnap'));
+  check('the auto-registered events keep their ids', ['fish', 'pizza', 'wasteland', 'bard'].every(id => ids.includes(id)), ids);
+  check('menus and systems are not events', !ids.includes('keep') && !ids.includes('ng'), ids);
   check('rift odds', run('__rift.chance') === 0.15);
   check('past odds', run('__past.chance') === 0.10);
   check('hunter odds', run('__hunter.chance') === 0.01);
@@ -167,8 +200,13 @@ scenario('every event triggers and exits', () => {
   const ids = run('__dev.events.map(e => e.id)');
   for (const id of ids) {
     fresh(0);
-    const ok = run(`__dev.trigger(${JSON.stringify(id)})`);
-    check('trigger ' + id, ok === true);
+    const r = run(`(() => {
+      let ret = false, err = null;
+      try { ret = __dev.trigger(${JSON.stringify(id)}); } catch (e) { err = String(e && e.message || e); }
+      const row = __dev.catalog.find(e => e.id === ${JSON.stringify(id)});
+      return { ret, err, mode: GAME.mode, level: GAME.levelIndex, busy: __dev.busy, status: row && row.status, cur: __dev.current };
+    })()`);
+    check('trigger ' + id, r.ret === true, r);
     check('test mode ' + id, run('__dev.test') === true);
     run('__dev.exit()');
     check('exit ' + id, run('GAME.mode') === 'play');

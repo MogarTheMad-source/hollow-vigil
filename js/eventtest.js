@@ -36,8 +36,6 @@
   let armed = false;
   let keyHold = { f8: false, f9: false };
   let realRewards = false;   // explicit opt-in: let a test keep its rewards
-  let prevBtn = [];
-  const prevStick = { up: false, down: false };
   const hist = {};
 
   function ls() {
@@ -62,6 +60,7 @@
   function categoryOf(id, kind, group) {
     if (group === 'room') return 'ROOMS';
     if (kind === 'BOSS') return 'BOSS';
+    if (id === 'kidnap') return 'SPECIAL';
     if (URBAN.indexOf(id) >= 0) return 'LEGENDS';
     if (kind === 'WORLD') return 'WORLDS';
     if (group === 'death' || group === 'pit' || group === 'chest') return 'SPECIAL';
@@ -201,6 +200,7 @@
     top = 0;
     q = '';
     cat = 'ALL';
+    resetNav();
     refresh();
     hideHud(true);
     return true;
@@ -315,44 +315,86 @@
   }
 
   // ---------------------------------------------------------------- input
-  function padEdges() {
-    const p = padRaw();
-    const out = { up: false, down: false, left: false, right: false, a: false, b: false };
-    if (!p) return out;
-    const now = [];
-    for (let i = 0; i < 16; i++) now[i] = pressed(p, i);
-    out.up = now[12] && !prevBtn[12];
-    out.down = now[13] && !prevBtn[13];
-    out.left = now[14] && !prevBtn[14];
-    out.right = now[15] && !prevBtn[15];
-    out.a = now[0] && !prevBtn[0];
-    out.b = now[1] && !prevBtn[1];
-    const ay = p.axes && p.axes[1];
-    if (typeof ay === 'number') {
-      if (ay < -0.6 && !prevStick.up) out.up = true;
-      if (ay > 0.6 && !prevStick.down) out.down = true;
-      prevStick.up = ay < -0.6;
-      prevStick.down = ay > 0.6;
-    }
-    prevBtn = now;
-    return out;
+  // One list step per press. A held direction waits, then repeats at a steady
+  // rate, so the list never jumps past an event. The keyboard, the D-pad and
+  // the stick all feed this one state, and the pad does not also write key
+  // edges, so one physical press can never move the selection twice.
+  const NAV_DELAY = 0.36;              // seconds before a held key starts to repeat
+  const NAV_RATE = 0.09;               // one step this often while it stays held
+  const navWas = { up: false, down: false, left: false, right: false };
+  const stickWas = { up: false, down: false };
+  let navDir = null;
+  let navT = 0;
+
+  function padHeld(p, i) {
+    if (!p || !p.buttons || !p.buttons[i]) return false;
+    const b = p.buttons[i];
+    return b === true || !!b.pressed;
   }
 
-  function handleInput() {
+  function readNav() {
+    const k = (typeof keys !== 'undefined') ? keys : {};
+    const p = padRaw();
+    const ay = (p && p.axes) ? p.axes[1] : 0;
+    return {
+      up: !!(k.ArrowUp || k.KeyW) || padHeld(p, 12),
+      down: !!(k.ArrowDown || k.KeyS) || padHeld(p, 13),
+      left: !!(k.ArrowLeft || k.KeyA) || padHeld(p, 14),
+      right: !!(k.ArrowRight || k.KeyD) || padHeld(p, 15),
+      stickUp: typeof ay === 'number' && ay < -0.6,
+      stickDown: typeof ay === 'number' && ay > 0.6
+    };
+  }
+
+  function resetNav() {
+    const n = readNav();
+    navWas.up = n.up; navWas.down = n.down; navWas.left = n.left; navWas.right = n.right;
+    stickWas.up = n.stickUp; stickWas.down = n.stickDown;
+    navDir = null;
+    navT = 0;
+  }
+
+  function moveSel(dir) {
+    const n = Math.max(1, view.length);
+    if (dir === 'left') { setCategory(CATS[(CATS.indexOf(cat) + CATS.length - 1) % CATS.length]); return; }
+    if (dir === 'right') { setCategory(CATS[(CATS.indexOf(cat) + 1) % CATS.length]); return; }
+    if (dir === 'up') sel = (sel - 1 + n) % n;
+    else if (dir === 'down') sel = (sel + 1) % n;
+    else return;
+    refresh();
+  }
+
+  function stepNav(dt) {
+    const n = readNav();
+    const vertical = (n.up && !n.down) ? 'up' : ((n.down && !n.up) ? 'down' : null);
+    if (vertical !== navDir) {
+      navDir = vertical;
+      navT = -NAV_DELAY;
+      if (vertical) moveSel(vertical);
+    } else if (vertical) {
+      navT += dt;
+      if (navT >= 0) {
+        navT -= NAV_RATE;
+        moveSel(vertical);
+      }
+    }
+    // a tab is one step per press; a held tab key must not flick through them
+    if (n.left && !navWas.left) moveSel('left');
+    if (n.right && !navWas.right) moveSel('right');
+    // the stick keeps one step per crossing, so drift never scrolls the list
+    if (n.stickUp && !stickWas.up) moveSel('up');
+    if (n.stickDown && !stickWas.down) moveSel('down');
+    navWas.up = n.up; navWas.down = n.down; navWas.left = n.left; navWas.right = n.right;
+    stickWas.up = n.stickUp; stickWas.down = n.stickDown;
+  }
+
+  function handleInput(dt) {
     if (typeof just === 'undefined') return;
     const L = layout();
-    const p = padEdges();
-    const up = just.ArrowUp || just.KeyW || p.up;
-    const down = just.ArrowDown || just.KeyS || p.down;
-    const left = just.ArrowLeft || just.KeyA || p.left;
-    const right = just.ArrowRight || just.KeyD || p.right;
-    const run = just.Enter || just.Space || p.a;
-    const back = just.Escape || just.Backspace || p.b;
+    stepNav(dt === undefined ? 1 / 60 : dt);
+    const run = just.Enter || just.Space;
+    const back = just.Escape || just.Backspace;
 
-    if (up) { sel = (sel - 1 + Math.max(1, view.length)) % Math.max(1, view.length); refresh(); }
-    if (down) { sel = (sel + 1) % Math.max(1, view.length); refresh(); }
-    if (left) setCategory(CATS[(CATS.indexOf(cat) + CATS.length - 1) % CATS.length]);
-    if (right) setCategory(CATS[(CATS.indexOf(cat) + 1) % CATS.length]);
     if (run) trigger(current() && current().id);
     if (back) {
       if (searching) { searching = false; if (q) { q = ''; refresh(); } }
@@ -522,7 +564,7 @@
   const baseUpdate = update;
   update = function (dt) {
     tickCombo(dt);
-    if (open) { handleInput(); return; }
+    if (open) { handleInput(dt); return; }
     if (noticeT > 0) noticeT -= dt;
     baseUpdate(dt);
   };
@@ -540,6 +582,8 @@
     get count() { return events.length; },
     get shown() { return view.length; },
     get sel() { return sel; },
+    get top() { return top; },
+    get rows() { return visibleRows(); },
     get timer() { return holdT; },
     get armed() { return armed; },
     get category() { return cat; },

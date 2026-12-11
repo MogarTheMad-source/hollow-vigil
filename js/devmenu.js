@@ -19,6 +19,9 @@
     __theme: 1, __quips: 1, __spells: 1, __summon: 1, __hz: 1, __coop: 1,
     __items: 1, __boss: 1, __level: 1
   };
+  // Modules that are systems, not events: the Keep is the campaign hub and
+  // NG+ is a run modifier. scan() must never list either as an event.
+  const NOT_EVENTS = { __keep: 1, __ng: 1 };
 
   const REG = [];
   let open = false;
@@ -32,6 +35,7 @@
   let skip = 0;
   let taps = [];
   let lastTap = 0;
+  let kidnapTurn = 0;
 
   function ls() {
     try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; }
@@ -110,18 +114,20 @@
       chance: '0.001% ROOM'
     },
     {
-      id: 'mirror', name: 'The Other Knight', kind: 'EVENT', api: '__secret',
-      desc: 'The standing mirror room, opened by its own door.',
+      id: 'mirror', name: 'The Other Knight', kind: 'EVENT', api: '__mirror', enable: '__secret',
+      desc: 'The standing mirror room, opened by its own door. The reflection moves on its own.',
       enter: () => api('__secret').enterKind('mirror'), exit: () => api('__secret').leave(),
       status: () => (api('__mirror') && api('__mirror').active) ? 'AT THE MIRROR' : 'idle',
-      chance: '0.5% ROOM'
+      chance: '0.5% ROOM',
+      reward: () => api('__mirror').give()
     },
     {
-      id: 'ghost', name: 'The Lonely Ghost', kind: 'EVENT', api: '__secret',
+      id: 'ghost', name: 'The Lonely Ghost', kind: 'EVENT', api: '__ghost', enable: '__secret',
       desc: 'The forgotten room with the dying fire, opened by its own door.',
       enter: () => api('__secret').enterKind('ghost'), exit: () => api('__secret').leave(),
       status: () => (api('__ghost') && api('__ghost').active) ? 'WITH THE GHOST' : 'idle',
-      chance: '1% ROOM'
+      chance: '1% ROOM',
+      reward: () => api('__ghost').give()
     },
     {
       id: 'rift', name: 'The Rift', kind: 'WORLD', api: '__rift',
@@ -190,7 +196,7 @@
     {
       id: 'secret', name: 'Secret Room', kind: 'WORLD', api: '__secret',
       desc: 'A hidden door and a merchant. Buy the chest, take the advice.',
-      enter: () => api('__secret').enter(), exit: () => api('__secret').leave(),
+      enter: () => api('__secret').enterKind('ordinary'), exit: () => api('__secret').leave(),
       status: () => api('__secret').active ? 'ACTIVE' : 'idle', chance: 0.45,
       reward: () => api('__secret').open()
     },
@@ -208,51 +214,56 @@
       reward: () => api('__temple').giveCard()
     },
     {
-      id: 'poker', name: 'The Skeleton Poker Game', kind: 'EVENT', api: '__poker',
+      id: 'kidnap', name: 'The Kidnapping', kind: 'EVENT', api: '__kidnap',
+      desc: 'The scheduler that takes the knight to the UFO, the pirates or the past. It arms a real kidnap and skips the walk-up wait.',
+      enter: () => {
+        const k = api('__kidnap');
+        if (!k) return false;
+        const ids = ['ufo', 'pirates', 'past'];
+        const next = ids[kidnapTurn++ % ids.length];
+        if (k.arm(next) !== true) return false;
+        if (!k.pending) return false;      // deferred: the moment is not safe
+        return k.hurry() !== false;
+      },
+      exit: () => { const k = api('__kidnap'); if (k) k.cancel(); },
+      status: () => {
+        const k = api('__kidnap');
+        if (!k) return '—';
+        if (k.active) return 'IN ' + String(k.active).toUpperCase();
+        return k.pending ? 'QUEUED ' + String(k.pending.id).toUpperCase() : 'idle';
+      },
+      chance: '1% / 10% / 10%'
+    },
+    {
+      id: 'poker', name: 'The Skeleton Poker Game', kind: 'EVENT', api: '__poker', enable: '__secret',
       desc: 'A hidden room with four dead gamblers. One free hand of five-card draw.',
       enter: () => api('__poker').start(), exit: () => api('__poker').stop(),
       status: () => (api('__poker') && api('__poker').active) ? 'AT THE TABLE' : 'idle',
       chance: '1% ROOM'
     },
     {
-      id: 'devroom', name: "The Developer's Room", kind: 'EVENT', api: '__devroom',
+      id: 'devroom', name: "The Developer's Room", kind: 'EVENT', api: '__devroom', enable: '__secret',
       desc: 'The back stage of the world. Floating objects, unfinished creatures and a fish.',
       enter: () => api('__devroom').start(), exit: () => api('__devroom').stop(),
       status: () => (api('__devroom') && api('__devroom').active) ? 'IN THE BACK STAGE' : 'idle',
       chance: '0.1% ROOM'
     },
     {
-      id: 'fortune', name: 'The Fortune Teller', kind: 'EVENT', api: '__fortune',
+      id: 'fortune', name: 'The Fortune Teller', kind: 'EVENT', api: '__fortune', enable: '__secret',
       desc: 'A round chamber, a crystal ball and a hooded figure. Past, present, future.',
       enter: () => api('__fortune').start(), exit: () => api('__fortune').stop(),
       status: () => (api('__fortune') && api('__fortune').active) ? 'AT THE TABLE' : 'idle',
       chance: '1% ROOM'
     },
     {
-      id: 'otherknight', name: 'The Other Knight', kind: 'EVENT', api: '__mirror',
-      desc: 'A stone room and a standing mirror. The reflection is you, until it is not.',
-      enter: () => api('__mirror').start(), exit: () => api('__mirror').stop(),
-      status: () => (api('__mirror') && api('__mirror').active) ? 'AT THE MIRROR' : 'idle',
-      chance: '0.5% ROOM',
-      reward: () => api('__mirror').give()
-    },
-    {
-      id: 'lonelyghost', name: 'The Lonely Ghost', kind: 'EVENT', api: '__ghost',
-      desc: 'A forgotten room, a dying fire, and someone who has waited a long time.',
-      enter: () => api('__ghost').start(), exit: () => api('__ghost').stop(),
-      status: () => (api('__ghost') && api('__ghost').active) ? 'WITH THE GHOST' : 'idle',
-      chance: '1% ROOM',
-      reward: () => api('__ghost').give()
-    },
-    {
-      id: 'disco', name: 'The Undead Disco', kind: 'EVENT', api: '__disco',
+      id: 'disco', name: 'The Undead Disco', kind: 'EVENT', api: '__disco', enable: '__secret',
       desc: 'A cellar nightclub full of dancing skeletons. Dance, talk, take the crown.',
       enter: () => api('__disco').start(), exit: () => api('__disco').stop(),
       status: () => (api('__disco') && api('__disco').active) ? 'IN THE DISCO' : 'idle',
       chance: '0.5% ROOM'
     },
     {
-      id: 'aquarium', name: 'The Underground Aquarium', kind: 'EVENT', api: '__aquarium',
+      id: 'aquarium', name: 'The Underground Aquarium', kind: 'EVENT', api: '__aquarium', enable: '__secret',
       desc: 'A hidden hall of tanks and strange fish. One of them can come along.',
       enter: () => api('__aquarium').start(), exit: () => api('__aquarium').stop(),
       status: () => (api('__aquarium') && api('__aquarium').active) ? 'IN THE TANKS' : 'idle',
@@ -270,16 +281,21 @@
     },
     {
       id: 'mimic', name: 'The Mimic Chest', kind: 'EVENT', api: '__mimic',
-      desc: 'A chest with legs. Wake it, fight the king, open the hoard.',
-      enter: () => api('__mimic').fight(), exit: () => api('__mimic').clear(),
-      status: () => api('__mimic').active ? 'ACTIVE' : 'idle', chance: 0.01,
+      desc: 'A chest with no owner follows the knight in the real level. The king it becomes is the boss entry.',
+      enter: () => api('__mimic').place(), exit: () => api('__mimic').clear(),
+      status: () => {
+        const m = api('__mimic');
+        if (!m) return '—';
+        if (m.active) return 'ACTIVE';
+        return m.stage && m.stage !== 'none' ? m.stage.toUpperCase() : 'idle';
+      }, chance: 0.01,
       reward: () => api('__mimic').open(),
       companion: () => api('__mimic').unlockPal()
     },
     {
       id: 'giant', name: 'The Ancient Giant', kind: 'EVENT', api: '__giant',
-      desc: 'A mountain with a face. Disturb it, beat it, take the armor.',
-      enter: () => { api('__giant').place(); api('__giant').disturb(); },
+      desc: 'A dormant mound in the real level. Walk up and disturb it to start the fight. The boss entry starts the fight at once.',
+      enter: () => api('__giant').place(),
       exit: () => api('__giant').clear(),
       status: () => api('__giant').stage !== 'none' ? api('__giant').stage.toUpperCase() : 'idle',
       chance: 0.01,
@@ -307,6 +323,45 @@
       status: () => api('__clover').active ? 'ACTIVE' : 'idle', chance: 0.01,
       reward: () => api('__clover').reward(),
       companion: () => api('__clover').givePal(true)
+    },
+    {
+      id: 'fish', name: 'The Diplomatic Fish', kind: 'EVENT', api: '__fish',
+      desc: 'A calm stranger on the road and a fish that opens a talk with a campaign boss.',
+      enter: () => api('__fish').start(), exit: () => api('__fish').leave(),
+      status: () => {
+        const f = api('__fish');
+        if (!f) return '—';
+        if (f.talking) return 'TALKING';
+        return f.stranger ? 'ON THE ROAD' : 'idle';
+      },
+      chance: 0.001,
+      reward: () => api('__fish').give()
+    },
+    {
+      id: 'pizza', name: 'Pizza Delivery', kind: 'EVENT', api: '__pizza',
+      desc: 'A delivery that turns into a weapon pick. The pie is the prize.',
+      enter: () => api('__pizza').start(), exit: () => api('__pizza').leave(),
+      status: () => (api('__pizza') && api('__pizza').active) ? 'ON THE RUN' : 'idle',
+      chance: 0.01
+    },
+    {
+      id: 'wasteland', name: 'The Wasteland', kind: 'WORLD', api: '__wasteland',
+      desc: 'A dead world of raiders and their king. The armor is the prize.',
+      enter: () => api('__wasteland').enter(), exit: () => api('__wasteland').leave(),
+      status: () => (api('__wasteland') && api('__wasteland').active) ? 'ACTIVE' : 'idle',
+      chance: 0.01
+    },
+    {
+      id: 'bard', name: 'The Skeleton Bard', kind: 'EVENT', api: '__bard',
+      desc: 'A skeleton with a lute joins a boss fight. He plays for the fight, and for the death.',
+      enter: () => api('__bard').start(), exit: () => api('__bard').stop(),
+      status: () => {
+        const b = api('__bard');
+        if (!b) return '—';
+        if (b.active) return 'PLAYING';
+        return b.seen ? 'SEEN' : 'idle';
+      },
+      chance: 0.01
     },
     {
       id: 'dragonball', name: 'The Saiyan Crater', kind: 'WORLD', api: '__dragonball',
@@ -378,7 +433,6 @@
   // optional bosses: each one starts its event and puts the knight at the gate
   const BOSSES = [
     { id: 'blackbeard', name: 'Blackbeard', api: '__pirates', desc: 'Pirate captain. The Black Tide.', enter: () => { api('__pirates').start(); toArena(); } },
-    { id: 'silverman', name: 'The Silver Man', api: '__hunter', desc: 'The hunter that walks through bullets.', enter: () => api('__hunter').start() },
     { id: 'hellwarden', name: 'The Hell Warden', api: '__hell', desc: 'The chainsaw at the end of the corridor.', enter: () => { api('__hell').enter(); toArena(); } },
     { id: 'hoarddragon', name: 'The Hoard Dragon', api: '__dragon', desc: 'The dragon in the gold. It can be a friend.', enter: () => { api('__dragon').enter(); toArena(); } },
     { id: 'billy', name: 'Billy the Kid', api: '__west', desc: 'The fastest gun in the old world.', enter: () => { api('__west').start(); toArena(); } },
@@ -387,10 +441,10 @@
     { id: 'rancor', name: 'The Rancor', api: '__rancor', desc: 'Devourer of the pit.', enter: () => { api('__rancor').start(); toArena(); } },
     { id: 'godzilla', name: 'The King of Monsters', api: '__godzilla', desc: 'Run. Do not fight it.', enter: () => { api('__godzilla').start(); toArena(); } },
     { id: 'mimicking', name: 'The Mimic King', api: '__mimic', desc: 'The chest that bites back.', enter: () => api('__mimic').fight() },
-    { id: 'ancientgiant', name: 'The Ancient Giant', api: '__giant', desc: 'The mountain that stands up.', enter: () => { api('__giant').place(); api('__giant').disturb(); } },
+    { id: 'ancientgiant', name: 'The Ancient Giant (Fight)', api: '__giant', desc: 'The mountain that stands up.', enter: () => { api('__giant').place(); api('__giant').disturb(); } },
     { id: 'krakenboss', name: 'The Kraken', api: '__kraken', desc: 'The sea itself, with a beak.', enter: () => { api('__kraken').enter(); toArena(); } },
     { id: 'elitezealot', name: 'The Elite Zealot', api: '__pelican', desc: 'The shielded zealot on the ship.', enter: () => { api('__pelican').start(); api('__pelican').enter(); api('__pelican').zealot(); } },
-    { id: 'kingclover', name: 'The Clover King', api: '__clover', desc: 'The king at the end of the rainbow.', enter: () => { api('__clover').start(); api('__clover').clear(); } },
+    { id: 'kingclover', name: 'The Clover King (Fight)', api: '__clover', desc: 'The king at the end of the rainbow.', enter: () => { api('__clover').start(); api('__clover').clear(); } },
     { id: 'thor', name: 'Thor', api: '__valhalla', desc: 'The thunder god in the hall.', enter: () => { api('__valhalla').enter(); api('__valhalla').stay(); } },
     { id: 'odin', name: 'Odin', api: '__valhalla', desc: 'The all-father. Choose him, then stay.', enter: () => { api('__valhalla').enter(); api('__valhalla').choice = 'odin'; api('__valhalla').stay(); } },
     { id: 'gymleader', name: 'The Gym Leader', api: '__gb', desc: 'The trainer in the green world.', enter: () => { api('__gb').enter(); api('__gb').fight('leader'); } },
@@ -435,7 +489,7 @@
 
   function scan() {
     for (const k of Object.keys(window)) {
-      if (k.indexOf('__') !== 0 || SKIP[k]) continue;
+      if (k.indexOf('__') !== 0 || SKIP[k] || NOT_EVENTS[k]) continue;
       const id = k.slice(2);
       if (REG.some(e => e.id === id)) continue;
       const a = window[k];
@@ -504,6 +558,17 @@
   // ---------------------------------------------------------------- actions
   function current() { return REG[sel] || null; }
 
+  // A test must be able to wake a module that normal play has switched off.
+  // Some entries run through a second handle (the mirror and ghost rooms are
+  // entered through __secret), so both handles are cleared.
+  function enable(e) {
+    for (const name of [e.api, e.enable]) {
+      if (!name) continue;
+      const a = api(name);
+      if (a && 'disabled' in a) { try { a.disabled = false; } catch (err) { /* read only */ } }
+    }
+  }
+
   function trigger(id) {
     const e = id ? REG.find(x => x.id === id) : current();
     if (!e) return false;
@@ -514,9 +579,10 @@
     sel = REG.indexOf(e);
     GAME.devTest = true;
     GAME.mode = 'play';
-    const a = api(e.api);
-    if (a && 'disabled' in a) { try { a.disabled = false; } catch (err) { /* read only */ } }
-    try { e.enter(); } catch (err) { if (typeof console !== 'undefined') console.error(err); }
+    enable(e);
+    let started = true;
+    try { started = e.enter() !== false; } catch (err) { if (typeof console !== 'undefined') console.error(err); started = false; }
+    if (!started) { GAME.mode = 'play'; return false; }
     open = false;
     return true;
   }

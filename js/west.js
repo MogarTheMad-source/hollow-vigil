@@ -121,7 +121,8 @@
       run.inventory.push(gun);
     }
     run.equipped.weapon = gun;
-    run.horse = true;
+    // a horse lost to death stays lost for the rest of this run
+    if (!run.horseLost) run.horse = true;
     refreshStats();
   }
 
@@ -267,8 +268,19 @@
   // ---------------------------------------------------------------- art
   function drawHorse(g, p) {
     const x = Math.round(p.x), y = Math.round(p.y);
+    // the art is drawn with its head on the left. A rider who faces right gets
+    // the whole horse mirrored; a rider who faces left keeps it as drawn.
+    // p.face keeps its last value, so a still horse keeps its last direction.
+    const flip = p.face > 0;
     const trot = Math.abs(p.vx) > 20 && p.onGround;
     const s = trot ? Math.sin(g.time * 14) * 2 : 0;
+    if (flip) {
+      const cx = x + 3;                   // mirror around the horse's middle
+      ctx.save();
+      ctx.translate(cx, 0);
+      ctx.scale(-1, 1);
+      ctx.translate(-cx, 0);
+    }
     rect(x - 8, y + 12, 26, 9, '#6a4426');
     rect(x - 8, y + 12, 26, 2, '#8a5c34');
     rect(x + 4, y + 14, 14, 5, '#5a3620');
@@ -289,6 +301,7 @@
     // saddle
     rect(x - 1, y + 10, 12, 3, '#8a2f24');
     rect(x + 1, y + 9, 8, 1, '#b8481e');
+    if (flip) ctx.restore();
   }
 
   function drawBanditHat(e) {
@@ -579,11 +592,19 @@
   const basePlayerDie = playerDie;
   playerDie = function (g) {
     const game = g || GAME;
+    const wasPlay = !!(game && game.mode === 'play');
     if (inWest) {
       inWest = false;
       asked = false;
     }
     basePlayerDie(game);
+    // only a real death takes the horse. An event that wakes the knight up or
+    // sends him back leaves the mode in play and is left alone. The lost flag
+    // rides in the run, so respawning cannot hand the horse back
+    if (wasPlay && game && game.mode === 'dead' && game.run) {
+      game.run.horse = false;
+      game.run.horseLost = true;
+    }
   };
 
   window.__west = {

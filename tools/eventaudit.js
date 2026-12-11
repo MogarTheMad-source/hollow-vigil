@@ -269,10 +269,13 @@ check('the panel exists', diag.has === true);
 check('the panel is hidden by default', diag.hidden === true);
 // Every registered event must have a row. The panel also lists the Bard and the
 // ten hidden rooms, which the dev menu registers under other names (or not at
-// all), so the check maps those names and skips the two systems.
-const ALIAS = { otherknight: 'mirror', lonelyghost: 'ghost' };
+// all), so the check maps those names and skips the systems.
+const ALIAS = {};
 const RANDOM_KIND = ['WORLD', 'EVENT', 'QUEST'];   // bosses and systems are not random events
-const NOT_RANDOM = ['keep'];                       // the Hollow Keep is a hub, not an event
+// The kidnapping is the scheduler that carries the knight to the UFO, the
+// pirates or the past. Those three events have their own rows and their own
+// rolls; the scheduler itself has no roll, so it has no panel row.
+const NOT_RANDOM = ['kidnap'];
 const missing = events.filter(e => RANDOM_KIND.indexOf(e.kind) >= 0 && NOT_RANDOM.indexOf(e.id) < 0)
   .map(e => ALIAS[e.id] || e.id).filter(id => diag.ids.indexOf(id) < 0);
 check('every event is on the panel', missing.length === 0, missing);

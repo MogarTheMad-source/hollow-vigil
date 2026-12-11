@@ -106,7 +106,29 @@ function pad() {
 function press(i, on) { pad().buttons[i].pressed = !!on; }
 function releaseAll() { for (let i = 0; i < 16; i++) press(i, false); }
 
+// Stop every event module that is still open, so a launch test starts from a
+// clean level and cannot be refused because an earlier event is still active.
+const STOP = {
+  '__secret': 'leave', '__concert': 'stop', '__poker': 'stop', '__devroom': 'stop',
+  '__aquarium': 'stop', '__disco': 'stop', '__fortune': 'stop', '__mirror': 'stop',
+  '__ghost': 'stop', '__fnaf': 'stop', '__lunar': 'stop', '__temple': 'leave',
+  '__kidnap': 'clear', '__mimic': 'clear', '__giant': 'clear', '__kraken': 'clear',
+  '__pelican': 'clear', '__clover': 'leave', '__dragonball': 'leave', '__heaven': 'leave',
+  '__rancor': 'leave', '__godzilla': 'leave', '__fish': 'leave', '__pizza': 'leave',
+  '__wasteland': 'leave', '__bard': 'clear', '__rift': 'leave', '__past': 'leave',
+  '__hunter': 'leave', '__pirates': 'leave', '__hell': 'leave', '__dragon': 'leave',
+  '__west': 'leave', '__ufo': 'leave', '__sea': 'leave', '__gb': 'leave',
+  '__bride': 'leave', '__valhalla': 'leave'
+};
+
 function boot() {
+  run(`(() => {
+    const stops = ${JSON.stringify(STOP)};
+    for (const k of Object.keys(stops)) {
+      const a = window[k];
+      if (a && typeof a[stops[k]] === 'function') { try { a[stops[k]](); } catch (err) { /* optional */ } }
+    }
+  })()`);
   run('startNewGame(); GAME.mode = "play"; loadLevel(0, true); GAME.mode = "play";');
   // no random event may be active when a test asks for one
   run('GAME.run.riftPlan = { hit: false, at: 0, fired: false }; GAME.run.pastPlan = { hit: false, at: 0, fired: false }; GAME.run.hunterPlan = { hit: false, at: 0, fired: false }; GAME.run.piratePlan = { hit: false, at: 0, fired: false };');
@@ -114,9 +136,13 @@ function boot() {
   run('GAME.player.x = 300; GAME.player.hp = 999; GAME.player.maxHp = 999; GAME.enemies = []; GAME.boss = null;');
   run('if (__etest.open) __etest.close();');
   releaseAll();
+  run('for (const k in keys) keys[k] = false;');
   run('__etest.hold(false, false);');
   tick(2);
 }
+
+function tapDown() { run('keys.ArrowDown = true;'); tick(1); run('keys.ArrowDown = false;'); tick(1); }
+function tapUp() { run('keys.ArrowUp = true;'); tick(1); run('keys.ArrowUp = false;'); tick(1); }
 
 scenario('a short hold does not open the menu', () => {
   boot();
@@ -190,6 +216,83 @@ scenario('the list is the live registry, not a short hand list', () => {
   check('the alternate worlds are listed', ['rift', 'past', 'west', 'ufo', 'sea', 'wasteland', 'gb'].every(id => out.all.indexOf(id) >= 0));
 });
 
+scenario('the inventory has no duplicate and no system', () => {
+  boot();
+  run('__etest.openMenu();');
+  const out = run(`(() => {
+    const cat = __dev.catalog.filter(e => e.kind !== 'SYSTEM');
+    const ids = cat.map(e => e.id);
+    const names = cat.map(e => e.name);
+    return {
+      ids, count: __etest.count, all: __etest.all,
+      dupIds: ids.filter((id, i) => ids.indexOf(id) !== i),
+      dupNames: names.filter((n, i) => names.indexOf(n) !== i),
+      noHandle: cat.filter(e => !e.can).map(e => e.id)
+    };
+  })()`);
+  check('no id is registered twice', out.dupIds.length === 0, out.dupIds);
+  check('no display name is used twice', out.dupNames.length === 0, out.dupNames);
+  check('the menu count is the unique count', out.count === out.ids.length && new Set(out.all).size === out.all.length, [out.count, out.ids.length, out.all.length]);
+  check('every listed event has a launch handle', out.noHandle.length === 0, out.noHandle);
+  check('the room double entries are gone', ['otherknight', 'lonelyghost', 'silverman'].every(id => !out.ids.includes(id)), out.ids);
+  check('the kidnapping is listed once', out.ids.filter(id => id === 'kidnap').length === 1, out.ids);
+  check('menus and systems are not listed', !out.ids.includes('keep') && !out.ids.includes('ng') && !out.ids.includes('hazards') && !out.ids.includes('coop'), out.ids);
+  check('the auto-registered events keep their real names', run('["The Diplomatic Fish", "Pizza Delivery", "The Wasteland", "The Skeleton Bard"].every(n => __etest.list.some(e => e.name === n))'), run('__etest.list.map(e => e.name).filter(n => /FISH|PIZZA|WASTELAND|BARD/.test(n))'));
+});
+
+scenario('same-named encounters launch their own code', () => {
+  boot();
+  run('__etest.openMenu();');
+  const chest = run('__etest.trigger("mimic")');
+  tick(2);
+  const m = run('({ stage: __mimic.stage, inEvent: __mimic.active, boss: !!(GAME.boss && GAME.boss.mimic) })');
+  check('the mimic event starts the stalking chest', chest === true && m.stage === 'dormant' && m.inEvent === false && m.boss === false, m);
+  run('__etest.returnToRun();');
+  tick(2);
+
+  boot();
+  run('__etest.openMenu();');
+  const king = run('__etest.trigger("mimicking")');
+  tick(3);
+  const k = run('({ inEvent: __mimic.active, boss: !!(GAME.boss && GAME.boss.mimic) })');
+  check('the mimic boss starts the king fight', king === true && k.inEvent === true && k.boss === true, k);
+  run('__etest.returnToRun();');
+  tick(2);
+
+  boot();
+  run('__etest.openMenu();');
+  const mound = run('__etest.trigger("giant")');
+  tick(2);
+  const g1 = run('({ stage: __giant.stage, boss: !!(GAME.boss && GAME.boss.giant) })');
+  check('the giant event leaves a dormant mound', mound === true && g1.stage === 'dormant' && g1.boss === false, g1);
+  run('__etest.returnToRun();');
+  tick(2);
+
+  boot();
+  run('__etest.openMenu();');
+  const fight = run('__etest.trigger("ancientgiant")');
+  tick(3);
+  const g2 = run('({ stage: __giant.stage, boss: !!(GAME.boss && GAME.boss.giant) })');
+  check('the giant boss starts the fight', fight === true && g2.stage !== 'dormant' && g2.stage !== 'none', g2);
+  run('__etest.returnToRun();');
+  tick(2);
+});
+
+scenario('the kidnapping scheduler launches a real kidnap', () => {
+  boot();
+  run('__etest.openMenu();');
+  const ok = run('__etest.trigger("kidnap")');
+  const queued = run('__kidnap.pending');
+  check('the kidnap row launches', ok === true && !!queued, { ok, queued, notice: run('__etest.notice') });
+  tick(40);
+  const state = run('({ pending: __kidnap.pending, safe: __kidnap.safe(), busy: __kidnap.isBusy(), ufo: !!(window.__ufo && __ufo.active), pirates: !!(window.__pirates && __pirates.active), past: !!(window.__past && __past.active) })');
+  check('the real kidnap sequence starts', !!(state.pending && state.pending.phase !== 'wait') || state.ufo || state.pirates || state.past, state);
+  run('__etest.returnToRun();');
+  run('__kidnap.clear();');
+  tick(2);
+  check('the menu comes back to the run', run('__etest.open') === false && run('GAME.mode') === 'play', run('GAME.mode'));
+});
+
 scenario('search and categories narrow the list', () => {
   boot();
   run('__etest.openMenu(); __etest.search("lunar");');
@@ -258,6 +361,154 @@ scenario('a newly registered event appears without a code change', () => {
   check('search finds the new event', run('__etest.list').some(e => e.id === 'zztest'));
   const ok = run('__etest.trigger("zztest")');
   check('the new event launches', ok === true && run('window.__zzran') === true, ok);
+});
+
+scenario('navigation moves exactly one event per press', () => {
+  boot();
+  run('__etest.openMenu();');
+  const count = run('__etest.count');
+  const rows = run('__etest.rows');
+  check('the list is longer than the screen', count > rows, [count, rows]);
+
+  const down = [];
+  for (let i = 0; i < count + 2; i++) {
+    tapDown();
+    down.push(run('__etest.sel'));
+  }
+  const wantDown = [];
+  for (let i = 0; i < count + 2; i++) wantDown.push((i + 1) % count);
+  check('down steps one event at a time, to the end and round', JSON.stringify(down) === JSON.stringify(wantDown), down.slice(0, 6));
+  check('the whole list was crossed', Math.max.apply(null, down) === count - 1, Math.max.apply(null, down));
+
+  run('__etest.pick(0);');
+  const up = [];
+  for (let i = 0; i < count + 2; i++) {
+    tapUp();
+    up.push(run('__etest.sel'));
+  }
+  const wantUp = [];
+  for (let i = 0; i < count + 2; i++) wantUp.push((count - 1 - i + count) % count);
+  check('up steps one event at a time, to the start and round', JSON.stringify(up) === JSON.stringify(wantUp), up.slice(0, 6));
+
+  const all = run('__etest.all');
+  const bad = [];
+  for (let i = 0; i < count; i++) {
+    run('__etest.pick(' + i + ');');
+    const shown = run('__etest.list[__etest.sel] && __etest.list[__etest.sel].id');
+    if (shown !== all[i]) bad.push([i, shown, all[i]]);
+  }
+  check('every event can be selected on its own', bad.length === 0, bad.slice(0, 4));
+  check('no registered event is missing', all.length === count && new Set(all).size === count, [all.length, count]);
+
+  run('__etest.pick(0);');
+  const offscreen = [];
+  for (let i = 0; i < count + 1; i++) {
+    const s = run('__etest.sel'), t = run('__etest.top'), r = run('__etest.rows');
+    if (s < t || s >= t + r) offscreen.push([s, t, r]);
+    tapDown();
+  }
+  check('the selected event always stays on screen', offscreen.length === 0, offscreen.slice(0, 4));
+});
+
+scenario('a held direction scrolls without skipping', () => {
+  boot();
+  run('__etest.openMenu(); __etest.pick(0);');
+  const count = run('__etest.count');
+  run('keys.ArrowDown = true;');
+  const steps = [];
+  let prev = run('__etest.sel');
+  for (let i = 0; i < 90; i++) {
+    tick(1);
+    const s = run('__etest.sel');
+    steps.push((s - prev + count) % count);
+    prev = s;
+  }
+  run('keys.ArrowDown = false;');
+  tick(2);
+  const stopped = run('__etest.sel');
+  tick(30);
+  check('the held key never jumps more than one event', steps.every(d => d === 0 || d === 1), steps.slice(0, 40));
+  check('the held key keeps scrolling', steps.filter(d => d === 1).length >= 4, steps.filter(d => d === 1).length);
+  check('releasing the key stops the scroll at once', run('__etest.sel') === stopped);
+});
+
+scenario('one pad press moves one event', () => {
+  boot();
+  run('__etest.openMenu(); __etest.pick(0);');
+  const count = run('__etest.count');
+  press(13, true);
+  tick(1);
+  const first = run('__etest.sel');
+  check('a short press moves one step, not two', first === 1, first);
+  const steps = [];
+  let prev = first;
+  for (let i = 0; i < 60; i++) {
+    tick(1);
+    const s = run('__etest.sel');
+    steps.push((s - prev + count) % count);
+    prev = s;
+  }
+  releaseAll();
+  tick(3);
+  const stopped = run('__etest.sel');
+  tick(30);
+  check('a held D-pad never jumps more than one event', steps.every(d => d === 0 || d === 1), steps.slice(0, 40));
+  check('a held D-pad keeps scrolling', steps.filter(d => d === 1).length >= 3, steps.filter(d => d === 1).length);
+  check('releasing the D-pad stops the scroll', run('__etest.sel') === stopped);
+
+  run('__etest.pick(0);');
+  const taps = [];
+  for (let i = 0; i < 6; i++) { press(13, true); tick(1); press(13, false); tick(1); taps.push(run('__etest.sel')); }
+  check('quick pad taps step one each', taps.join(',') === '1,2,3,4,5,6', taps);
+
+  run('__etest.pick(0);');
+  pad().axes[1] = 0.9;
+  tick(1);
+  const stick1 = run('__etest.sel');
+  tick(10);
+  const stick2 = run('__etest.sel');
+  pad().axes[1] = 0;
+  tick(2);
+  check('the stick moves one step per push', stick1 === 1 && stick2 === 1, [stick1, stick2]);
+});
+
+scenario('search and filters keep navigation intact', () => {
+  boot();
+  run('__etest.openMenu(); __etest.search("room"); __etest.pick(0);');
+  const shown = run('__etest.shown');
+  const rows = run('__etest.rows');
+  const steps = [];
+  for (let i = 0; i < shown + 2; i++) { tapDown(); steps.push(run('__etest.sel')); }
+  const want = [];
+  for (let i = 0; i < shown + 2; i++) want.push((i + 1) % shown);
+  check('a filtered list steps one event at a time', JSON.stringify(steps) === JSON.stringify(want), steps.slice(0, 6));
+  const off = [];
+  for (let i = 0; i < shown + 1; i++) {
+    const s = run('__etest.sel'), t = run('__etest.top'), r = run('__etest.rows');
+    if (s < t || s >= t + r) off.push([s, t, r]);
+    tapDown();
+  }
+  check('the filtered selection stays on screen', off.length === 0, off.slice(0, 4));
+  run('__etest.search(""); __etest.setCategory("ROOMS"); __etest.pick(0);');
+  const rooms = run('__etest.shown');
+  for (let i = 0; i < rooms + 1; i++) tapDown();
+  check('a category steps and wraps inside its own list', run('__etest.sel') === (rooms + 1) % rooms, run('__etest.sel'));
+  run('__etest.setCategory("ALL"); __etest.search("");');
+  check('the full list comes back after the filter', run('__etest.shown') === run('__etest.count'));
+});
+
+scenario('the highlighted event is the one that launches', () => {
+  boot();
+  run('__devEvents.register({ id: "zzpick", name: "ZZ PICK", kind: "EVENT", desc: "A pick test.", enter: () => { window.__zzpicked = true; }, chance: 1 });');
+  run('__etest.openMenu();');
+  const at = run('__etest.all.indexOf("zzpick")');
+  check('the pick test event is listed', at >= 0, at);
+  run('__etest.pick(' + at + ');');
+  check('the highlighted row is that event', run('__etest.list[__etest.sel].id') === 'zzpick', run('__etest.list[__etest.sel].id'));
+  run('just.Enter = true;');
+  tick(2);
+  check('the highlighted event launched', run('window.__zzpicked') === true);
+  check('the history names the same event', run('__etest.history("zzpick").ok') === true);
 });
 
 scenario('rewards are safe unless the developer opts in', () => {
