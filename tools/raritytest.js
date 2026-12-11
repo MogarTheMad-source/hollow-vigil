@@ -56,16 +56,21 @@ function check(name, cond, info) {
 const d2 = n => Math.round(n * 100) / 100;
 
 // ---------------------------------------------------------------- the tiers
-console.log('\nTHE FIVE TIERS KEEP THEIR NAMES AND COLOURS');
+console.log('\nTHE FIVE DROP TIERS KEEP THEIR NAMES AND COLOURS');
 const rar = run('RARITY.map(r => ({ name: r.name, color: r.color, mult: r.mult, weight: r.weight, hp: r.hp }))');
-check('five tiers', rar.length === 5, rar.length);
-check('names are Worn, Fine, Rare, Cursed, Relic', rar.map(r => r.name).join(',') === 'Worn,Fine,Rare,Cursed,Relic', rar.map(r => r.name));
-check('colours are unchanged', rar.map(r => r.color).join(',') === '#9aa3b2,#7fd2a0,#6fa8ff,#c07cff,#ffc94d', rar.map(r => r.color));
-check('drop weights are unchanged', rar.map(r => r.weight).join(',') === '46,27,16,8,3', rar.map(r => r.weight));
+const dropTiers = rar.slice(0, 5);
+check('the five drop tiers are still five', dropTiers.length === 5, dropTiers.length);
+check('names are Worn, Fine, Rare, Cursed, Relic', dropTiers.map(r => r.name).join(',') === 'Worn,Fine,Rare,Cursed,Relic', dropTiers.map(r => r.name));
+check('colours are unchanged', dropTiers.map(r => r.color).join(',') === '#9aa3b2,#7fd2a0,#6fa8ff,#c07cff,#ffc94d', dropTiers.map(r => r.color));
+check('drop weights are unchanged', dropTiers.map(r => r.weight).join(',') === '46,27,16,8,3', dropTiers.map(r => r.weight));
+check('armour health is unchanged', dropTiers.map(r => r.hp).join(',') === '0,4,8,12,18', dropTiers.map(r => r.hp));
+check('Mythic is added on top', rar.length === 6 && rar[5].name === 'Mythic', rar.map(r => r.name));
+check('Mythic is orange', rar[5].color === '#ff8a2b', rar[5].color);
+check('Mythic never drops', rar[5].weight === 0, rar[5].weight);
 let rising = true;
 for (let i = 1; i < rar.length; i++) if (!(rar[i].mult > rar[i - 1].mult)) rising = false;
 check('every tier is stronger than the one below', rising, rar.map(r => r.mult));
-check('armour health rises with the tier', rar.map(r => r.hp).join(',') === '0,4,8,12,18', rar.map(r => r.hp));
+check('armour health rises with the tier', rar.slice(0, 5).every((r, i, a) => i === 0 || r.hp > a[i - 1].hp), rar.map(r => r.hp));
 
 // ---------------------------------------------------------------- weapons
 console.log('\nA WEAPON OF A HIGHER TIER BEATS A LOWER ONE (same level)');

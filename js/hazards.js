@@ -230,16 +230,24 @@
   }
 
   // ---------------------------------------------------------------- damage
-  function hurt(g, type, x) {
-    const p = g.player;
-    if (!p || p.dead || p.iframes > 0 || g.mode !== 'play') return;
+  function partyAlive(g) {
+    return (window.__party && window.__party.alive) ? window.__party.alive(g) : [g.player, g.p2].filter(Boolean);
+  }
+
+  function hurt(g, type, x, p) {
+    const t = p || g.player;
+    if (!t || t.dead || t.iframes > 0 || g.mode !== 'play') return;
     const base = 6 + g.levelIndex * 0.85;
     const dmg = Math.max(3, Math.round(base * (HURT[type] || 1)));
-    damagePlayer(g, dmg, x);
+    damagePlayer(g, dmg, x, t);
   }
 
   function playerBox(g) {
     const p = g.player;
+    return { x: p.x + 2, y: p.y + 2, w: p.w - 4, h: p.h - 2 };
+  }
+
+  function boxOf(p) {
     return { x: p.x + 2, y: p.y + 2, w: p.w - 4, h: p.h - 2 };
   }
 
@@ -249,24 +257,25 @@
     const hz = lv.hz;
     if (!hz) return;
     const p = g.player;
-    if (!p) return;
+    const players = partyAlive(g);
+    if (!players.length) return;
     const pb = playerBox(g);
-    const alive = !p.dead;
+    const alive = !!(p && !p.dead);
 
-    // ---- moving platforms carry the knight
+    // ---- moving platforms carry every knight standing on them
     for (const m of hz.movers) {
       const nx = Math.round(m.x0 + Math.sin(g.time / m.period * 6.283 + m.ph) * m.ax);
       const ny = Math.round(m.y0 + Math.sin(g.time / m.period * 6.283 + m.ph + 1.57) * m.ay);
       const dx = nx - m.x;
       const dy = ny - m.y;
-      const riding = alive && Math.abs((p.y + p.h) - m.y) <= 2 &&
-        p.x + p.w > m.x - 1 && p.x < m.x + m.w + 1;
+      const riders = [];
+      for (const q of players) {
+        if (!q || q.dead) continue;
+        if (Math.abs((q.y + q.h) - m.y) <= 2 && q.x + q.w > m.x - 1 && q.x < m.x + m.w + 1) riders.push(q);
+      }
       m.x = nx;
       m.y = ny;
-      if (riding && (dx || dy)) {
-        p.x += dx;
-        p.y += dy;
-      }
+      for (const q of riders) { q.x += dx; q.y += dy; }
     }
 
     // ---- crumbling ledges: shake, drop, come back
@@ -281,8 +290,8 @@
         }
         continue;
       }
-      const on = alive && p.onGround && Math.abs((p.y + p.h) - c.y) <= 2 &&
-        p.x + p.w > c.x + 1 && p.x < c.x + c.w - 1;
+      const on = players.some(q => q && !q.dead && q.onGround &&
+        Math.abs((q.y + q.h) - c.y) <= 2 && q.x + q.w > c.x + 1 && q.x < c.x + c.w - 1);
       if (on) {
         cr.t += dt;
         if (cr.t >= cr.wait) {
@@ -303,16 +312,21 @@
 
     // ---- spikes
     for (const s of hz.spikes) {
-      if (alive && box(pb, { x: s.x + 2, y: s.y - 12, w: s.w - 4, h: 12 })) {
-        hurt(g, 'spike', s.x + s.w / 2);
+      const sb = { x: s.x + 2, y: s.y - 12, w: s.w - 4, h: 12 };
+      for (const q of players) {
+        if (!q || q.dead) continue;
+        if (box(boxOf(q), sb)) hurt(g, 'spike', s.x + s.w / 2, q);
       }
     }
 
     // ---- lava and poison pools
     for (const pl of hz.pools) {
-      if (!alive) continue;
-      const feet = { x: p.x + 2, y: p.y + p.h - 6, w: p.w - 4, h: 8 };
-      if (box(feet, { x: pl.x, y: pl.y - 7, w: pl.w, h: 8 })) hurt(g, 'pool', pl.x + pl.w / 2);
+      const pool = { x: pl.x, y: pl.y - 7, w: pl.w, h: 8 };
+      for (const q of players) {
+        if (!q || q.dead) continue;
+        const feet = { x: q.x + 2, y: q.y + q.h - 6, w: q.w - 4, h: 8 };
+        if (box(feet, pool)) hurt(g, 'pool', pl.x + pl.w / 2, q);
+      }
     }
 
     // ---- fire vents
@@ -324,15 +338,18 @@
       const burning = !warn && t < j.warn + j.on;
       j.state = burning ? 'on' : warn ? 'warn' : 'off';
       j.heat = burning ? 1 : warn ? t / j.warn : 0;
-      if (burning && alive) {
+      if (burning) {
         const col = { x: j.x - 9, y: j.y - 84, w: 18, h: 84 };
-        if (box(pb, col)) hurt(g, 'jet', j.x);
+        for (const q of players) {
+          if (!q || q.dead) continue;
+          if (box(boxOf(q), col)) hurt(g, 'jet', j.x, q);
+        }
       }
     }
 
     // ---- falling rocks: shake, drop, rest
     for (const r of hz.rocks) {
-      const near = alive && Math.abs((p.x + p.w / 2) - r.x) < 74;
+      const near = players.some(q => q && !q.dead && Math.abs((q.x + q.w / 2) - r.x) < 74);
       if (r.state === 'wait') {
         r.y = r.home;
         if (near) { r.state = 'shake'; r.t = 0; }
@@ -342,8 +359,10 @@
       } else if (r.state === 'fall') {
         r.vy += 1350 * dt;
         r.y += r.vy * dt;
-        if (alive && box({ x: r.x - r.r, y: r.y - r.r, w: r.r * 2, h: r.r * 2 }, pb)) {
-          hurt(g, 'rock', r.x);
+        const rockBox = { x: r.x - r.r, y: r.y - r.r, w: r.r * 2, h: r.r * 2 };
+        for (const q of players) {
+          if (!q || q.dead) continue;
+          if (box(rockBox, boxOf(q))) hurt(g, 'rock', r.x, q);
         }
         let floor = null;
         for (const q of lv.plats) {
@@ -375,16 +394,20 @@
       b.py = b.y - 54;
       b.tipX = b.px + Math.sin(a) * b.len;
       b.tipY = b.py + Math.cos(a) * b.len;
-      if (alive) {
+      {
         const mid = { x: (b.px + b.tipX) / 2, y: (b.py + b.tipY) / 2 };
         const hb = { x: mid.x - 7, y: mid.y - 7, w: 14, h: 14 };
         const tb = { x: b.tipX - 6, y: b.tipY, w: 12, h: 15 };
-        if (box(pb, hb) || box(pb, tb)) hurt(g, 'blade', mid.x);
+        for (const q of players) {
+          if (!q || q.dead) continue;
+          const qb = boxOf(q);
+          if (box(qb, hb) || box(qb, tb)) hurt(g, 'blade', mid.x, q);
+        }
       }
     }
 
     // ---- crates break under a blow
-    if (p.state === 'attack' && p.t > 0.06 && p.t < 0.22) {
+    if (p && p.state === 'attack' && p.t > 0.06 && p.t < 0.22) {
       const hb = typeof attackHitbox === 'function' ? attackHitbox(g, p)
         : { x: p.face > 0 ? p.x + p.w : p.x - 28, y: p.y, w: 28, h: p.h };
       for (let k = hz.crates.length - 1; k >= 0; k--) {

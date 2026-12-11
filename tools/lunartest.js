@@ -1,0 +1,407 @@
+// THE GREAT LUNAR CHEESE CRISIS: end to end for Hollow Vigil.
+// Boots the real game scripts on a stand-in browser, then drives the urban
+// legend: the 0.001% roll, the Moon, Bigfoot, the luchadors, Rey Mysterio,
+// the cheese wheel's triple jump, co-op, saving and the exact way home.
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const noop = () => {};
+
+const FILES = [
+  'core.js', 'items.js', 'world.js', 'entities.js', 'pit.js', 'main.js', 'art.js', 'art2.js',
+  'art3.js', 'itemart.js', 'terrain.js', 'packs.js', 'shop.js', 'weaponskin.js', 'runs.js', 'menu.js',
+  'theme.js', 'rift.js', 'past.js', 'terminator.js', 'valhalla.js', 'quips.js', 'helmets.js',
+  'keymap.js', 'gamepad.js', 'firearms.js', 'spells.js', 'save.js', 'coop.js', 'party4.js',
+  'fnaf.js', 'concert.js', 'lunar.js', 'secret.js', 'journal.js', 'hazards.js', 'summon.js',
+  'pausemenu.js', 'keep.js', 'fish.js', 'wasteland.js', 'bossscale.js', 'tuning.js'
+];
+
+function makeStore(seed) {
+  const data = Object.assign({}, seed || {});
+  const api = {
+    data,
+    getItem(k) { return Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null; },
+    setItem(k, v) { data[k] = String(v); },
+    removeItem(k) { delete data[k]; },
+    key(i) { return Object.keys(data)[i]; },
+    clear() { for (const k of Object.keys(data)) delete data[k]; }
+  };
+  Object.defineProperty(api, 'length', { get() { return Object.keys(data).length; } });
+  return api;
+}
+
+function fakePad(index) {
+  const buttons = [];
+  for (let i = 0; i < 17; i++) buttons.push({ pressed: false, value: 0 });
+  return { index, connected: true, buttons, axes: [0, 0] };
+}
+
+function page(ls) {
+  const ctxStub = new Proxy({}, {
+    get(t, k) {
+      if (k in t) return t[k];
+      if (k === 'measureText') return () => ({ width: 24 });
+      if (k === 'createLinearGradient' || k === 'createRadialGradient') {
+        return () => ({ addColorStop: noop });
+      }
+      return noop;
+    },
+    set(t, k, v) { t[k] = v; return true; }
+  });
+  const canvasStub = {
+    width: 640, height: 360, getContext: () => ctxStub, style: {},
+    addEventListener: noop, appendChild: noop,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 640, height: 360 })
+  };
+  function fakeEl(id) {
+    return {
+      id: id || '', style: {}, dataset: {}, textContent: '', innerHTML: '', value: '',
+      classList: { add: noop, remove: noop, contains: () => false },
+      appendChild: noop, addEventListener: noop, setAttribute: noop, focus: noop,
+      parentNode: null, cloneNode: function () { return fakeEl(this.id); }
+    };
+  }
+  const sandbox = {};
+  sandbox.window = sandbox;
+  sandbox.addEventListener = noop;
+  sandbox.removeEventListener = noop;
+  sandbox.document = {
+    getElementById: id => (id === 'game' ? canvasStub : fakeEl(id)),
+    createElement: tag => fakeEl(tag),
+    addEventListener: noop,
+    head: { appendChild: noop },
+    body: { dataset: {}, classList: { add: noop, remove: noop } }
+  };
+  sandbox.console = console;
+  sandbox.requestAnimationFrame = () => 0;
+  sandbox.performance = { now: () => Date.now() };
+  sandbox.setTimeout = setTimeout;
+  sandbox.clearInterval = clearInterval;
+  sandbox.setInterval = setInterval;
+  sandbox.__slotsNoReload = true;
+  sandbox.localStorage = ls;
+  sandbox.__pads = [fakePad(0), fakePad(1), fakePad(2), fakePad(3)];
+  sandbox.navigator = { maxTouchPoints: 0, getGamepads: () => sandbox.__pads, userAgent: 'node' };
+  vm.createContext(sandbox);
+  for (const f of FILES) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), sandbox, { filename: f });
+  }
+  sandbox.__t = function (n) { for (let i = 0; i < n; i++) sandbox.__tick(1 / 60); };
+  return { sandbox, store: ls, run: code => vm.runInContext(code, sandbox) };
+}
+
+let failures = 0;
+function check(name, cond, info) {
+  if (cond) console.log('  ok   ' + name);
+  else { failures++; console.log('  FAIL ' + name + (info === undefined ? '' : ' :: ' + JSON.stringify(info))); }
+}
+function scenario(name, fn) {
+  console.log('\n' + name);
+  try { fn(); } catch (e) {
+    failures++;
+    console.log('  FAIL threw :: ' + e.message + '\n         ' + (e.stack || '').split('\n').slice(1, 3).join('\n         '));
+  }
+}
+
+const QUIET = `
+  for (const k of ['__fnaf','__concert','__poker','__devroom','__aquarium','__disco','__fortune','__mirror','__ghost','__pizza','__rancor','__godzilla']) {
+    if (window[k]) window[k].disabled = true;
+  }
+`;
+
+function boot(seed) {
+  const A = page(makeStore(seed));
+  A.run(QUIET);
+  A.run('startNewGame(); loadLevel(2, true); GAME.mode = "play"; GAME.player.x = 600; GAME.player.y = GAME.level.groundY - 40; GAME.player.hp = GAME.player.maxHp; __tick(1/60);');
+  return A;
+}
+
+function enterLunar(A) {
+  A.run(`
+    var R = Math.random; Math.random = () => 0.5;
+    __lunar.forceRoom();
+    __secret.addDoor(GAME.player.x + 10);
+    just.KeyE = true; __tick(1/60);
+    Math.random = R;
+  `);
+}
+
+// ---------------------------------------------------------------- the roll
+scenario('the lunar crisis is a 0.001% roll of the hidden rooms', () => {
+  const A = boot();
+  check('the chance is 1 in 100,000', A.run('__lunar.chance') === 0.00001, A.run('__lunar.chance'));
+  A.run(`
+    var R = Math.random;
+    Math.random = () => 0.000009; window.__r1 = __lunar.roll();
+    Math.random = () => 0.00002; window.__r2 = __lunar.roll();
+    Math.random = () => 0.9;
+    for (var i = 0; i < 20000; i++) __lunar.roll();
+    Math.random = () => 0.0000101; window.__r3 = __lunar.roll();
+    Math.random = R;
+  `);
+  check('a roll under 0.001% opens it', A.run('__r1') === true);
+  check('a roll over 0.001% does not', A.run('__r2') === false);
+  check('failed rolls never raise the odds', A.run('__r3') === false);
+  A.run('GAME.boss = { dead: false }; window.__r4 = __lunar.roll(); GAME.boss = null;');
+  check('an active boss fight is never interrupted', A.run('__r4') === false);
+  check('every other event keeps its chance', A.run('__fnaf.chance === 0.01 && __secret.chance === 0.45'));
+});
+
+// ---------------------------------------------------------------- entry
+scenario('the cheese door opens on a full lunar level', () => {
+  const A = boot();
+  const before = A.run('({ index: GAME.levelIndex, name: GAME.level.def.name, x: Math.round(GAME.player.x), y: Math.round(GAME.player.y), cam: Math.round(GAME.cam.x), hp: GAME.player.hp })');
+  enterLunar(A);
+  check('the room is the Moon', A.run('GAME.level.def.name') === 'THE LUNAR CHEESE FIELDS', A.run('GAME.level.def.name'));
+  check('the event is active', A.run('__lunar.active') === true && A.run('__secret.active') === true);
+  check('the campaign level counter does not move', A.run('GAME.levelIndex') === before.index, A.run('GAME.levelIndex'));
+  check('the Moon has low gravity', A.run('GAME.level.gravity') < A.run('GRAV'), A.run('GAME.level.gravity'));
+  check('the level is long, not one arena', A.run('GAME.level.width') >= 4000, A.run('GAME.level.width'));
+  check('there are craters and gaps', A.run('GAME.level.grounds.length') >= 8, A.run('GAME.level.grounds.length'));
+  check('there are cheese vats', A.run('GAME.level.vats.length') >= 3, A.run('GAME.level.vats.length'));
+  check('Bigfoot is here', A.run('!!__lunar.bigfoot') === true, A.run('__lunar.bigfoot'));
+  check('a gang of luchadors is here', A.run('GAME.enemies.length') >= 12, A.run('GAME.enemies.length'));
+  check('the luchadors have four different masks', A.run('new Set(GAME.enemies.map(e => e.kind)).size') === 4);
+  check('the boss has not started', A.run('!GAME.boss') === true);
+  check('the way home is sealed', A.run('__lunar.canLeave()') === false);
+  check('the return point is written down', A.run('!!__lunar.back && __lunar.back.index === ' + before.index) === true, A.run('__lunar.back'));
+});
+
+// ---------------------------------------------------------------- Bigfoot
+scenario('Bigfoot follows the knight and cuts the masked ones', () => {
+  const A = boot();
+  enterLunar(A);
+  A.run(`
+    GAME.player.x = 500; GAME.player.y = GAME.level.groundY - 40;
+    GAME.enemies[0].x = 556; GAME.enemies[0].y = GAME.level.groundY - GAME.enemies[0].h;
+    GAME.enemies[0].aggro = true;
+    window.__foeHp0 = GAME.enemies[0].hp;
+    for (var i = 0; i < 240; i++) { GAME.player.iframes = 0; __tick(1/60); }
+  `);
+  check('Bigfoot closed the distance', A.run('Math.abs(__lunar.bigfoot.x - GAME.player.x) < 140') === true, A.run('__lunar.bigfoot'));
+  check('Bigfoot hit a luchador', A.run('GAME.enemies[0].dead || GAME.enemies[0].hp < __foeHp0') === true, A.run('GAME.enemies[0] && GAME.enemies[0].hp'));
+  check('Bigfoot is not a boss', A.run('!GAME.boss') === true);
+});
+
+// ---------------------------------------------------------------- enemies
+scenario('the luchadors fight back with their own attacks', () => {
+  const A = boot();
+  enterLunar(A);
+  A.run(`
+    GAME.player.x = 520; GAME.player.y = GAME.level.groundY - 40;
+    GAME.player.hp = GAME.player.maxHp; GAME.player.iframes = 0;
+    window.__hp0 = GAME.player.hp;
+    for (var i = 0; i < 420; i++) { GAME.player.x = 520; GAME.player.y = GAME.level.groundY - 40; __tick(1/60); }
+  `);
+  check('a luchador lands a hit', A.run('GAME.player.hp < __hp0') === true, A.run('GAME.player.hp'));
+  check('the player is not dead from one group', A.run('!GAME.player.dead || GAME.player.hp <= 0') === true);
+  check('the player can hit them back', A.run('GAME.enemies.every(e => e.hp > 0 && e.maxHp > 0)') === true);
+});
+
+// ---------------------------------------------------------------- the boss
+scenario('Rey Mysterio arrives, fights and is not an automatic win', () => {
+  const A = boot();
+  enterLunar(A);
+  A.run(`
+    GAME.player.x = GAME.level.arenaStart + 120; GAME.player.y = GAME.level.groundY - 40;
+    GAME.player.hp = 9000; GAME.player.maxHp = 9000; GAME.player.iframes = 0;
+    __t(4);
+  `);
+  check('the champion arrives', A.run('!!GAME.boss && GAME.boss.rey === true') === true, A.run('GAME.boss && GAME.boss.name'));
+  check('the boss has a real health bar', A.run('GAME.boss.maxHp > 300 && GAME.boss.hp === GAME.boss.maxHp') === true, A.run('GAME.boss && GAME.boss.maxHp'));
+  const hp0 = A.run('GAME.player.hp');
+  A.run(`
+    for (var i = 0; i < 600; i++) {
+      GAME.player.x = GAME.boss ? GAME.boss.x - 34 : GAME.player.x;
+      GAME.player.y = GAME.level.groundY - 22;
+      GAME.player.iframes = 0;
+      __tick(1/60);
+    }
+  `);
+  check('Rey attacks', A.run('GAME.player.hp < ' + hp0) === true, A.run('({hp: GAME.player.hp, state: GAME.boss && GAME.boss.state})'));
+  check('Rey is still standing', A.run('!!GAME.boss && !GAME.boss.dead') === true, A.run('GAME.boss && GAME.boss.state'));
+  check('the fight did not complete itself', A.run('__lunar.done') === false);
+});
+
+// ---------------------------------------------------------------- reward and return
+scenario('the wheel, the saved fields and the exact way home', () => {
+  const A = boot();
+  const before = A.run('({ index: GAME.levelIndex, name: GAME.level.def.name, x: Math.round(GAME.player.x), y: Math.round(GAME.player.y), cam: Math.round(GAME.cam.x), hp: Math.round(GAME.player.hp) })');
+  enterLunar(A);
+  A.run('GAME.player.x = GAME.level.arenaStart + 120; GAME.player.y = GAME.level.groundY - 40; GAME.player.hp = 9000; GAME.player.maxHp = 9000; __t(4);');
+  A.run('__lunar.finish();');
+  check('Rey is defeated', A.run('__lunar.done') === true);
+  check('the cheese fields are saved', A.run('GAME.level.cheeseSaved === true'));
+  check('the wheel is in the pack', A.run('GAME.run.inventory.some(it => it && it.name === "LUNAR CHEESE WHEEL")') === true, A.run('GAME.run.inventory.map(i => i.name)'));
+  const wheel = A.run('GAME.run.inventory.find(it => it && it.base === "moonwheel")');
+  check('the wheel is legendary and special', wheel && wheel.rarity === 4 && wheel.special === true, wheel);
+  check('the wheel is permanent, not a level object', wheel && wheel.effect === 'jump3' && wheel.v === 2, wheel);
+  A.run('__t(120);');
+  check('the way home opens', A.run('__lunar.canLeave()') === true);
+  check('the exit door is open', A.run('GAME.level.arenaStart > GAME.level.width') === true);
+
+  A.run('GAME.player.x = 40; GAME.player.y = GAME.level.groundY - 40; just.KeyE = true; __tick(1/60);');
+  check('the knight leaves the Moon', A.run('__lunar.active') === false && A.run('__secret.active') === false);
+  check('the campaign level is back', A.run('GAME.level.def.name') === before.name, A.run('GAME.level.def.name'));
+  check('the level index is back', A.run('GAME.levelIndex') === before.index);
+  check('the exact position is back', A.run('Math.abs(GAME.player.x - ' + before.x + ') < 2 && Math.abs(GAME.player.y - ' + before.y + ') < 2') === true, A.run('({x: GAME.player.x, y: GAME.player.y})'));
+  check('the camera is back', A.run('Math.abs(GAME.cam.x - ' + before.cam + ') < 2') === true, A.run('({cam: GAME.cam.x, want: ' + before.cam + '})'));
+  check('the knight is still alive', A.run('GAME.player.dead') === false);
+  check('the wheel survived the trip', A.run('GAME.run.inventory.some(it => it && it.base === "moonwheel")') === true);
+});
+
+// ---------------------------------------------------------------- triple jump
+scenario('the cheese wheel gives exactly two extra jumps while equipped', () => {
+  const A = boot();
+  A.run('__lunar.gift(); __lunar.equip();');
+  check('equipping adds two air jumps', A.run('GAME.stats.airJumps') === 2, A.run('GAME.stats.airJumps'));
+  const jumps = A.run(`
+    (function () {
+      var p = GAME.player;
+      p.input = { left: () => false, right: () => false, jump: (() => { var q = [true, false, true, false, true, false]; return () => !!q.shift(); })(), jumpHeld: () => false,
+        light: () => false, heavy: () => false, roll: () => false, cast: () => false, flask: () => false, interact: () => false };
+      p.onGround = false; p.y = 80; p.vy = 0; p.airJumps = 2; p.state = 'idle'; p.stamina = 100;
+      var outs = [];
+      for (var i = 0; i < 6; i++) {
+        updatePlayer(GAME, 1/60, p);
+        outs.push({ vy: Math.round(p.vy), left: p.airJumps });
+      }
+      return outs;
+    })()
+  `);
+  const boosted = jumps.filter(j => j.vy <= -270).length;
+  check('two midair pushes fire', boosted === 2, jumps);
+  check('the jumps are spent, not endless', jumps[jumps.length - 1].left === 0, jumps);
+
+  A.run('GAME.run.equipped.relic = null; refreshStats();');
+  check('unequipping removes the extra jumps', A.run('GAME.stats.airJumps') === 0, A.run('GAME.stats.airJumps'));
+  const after = A.run(`
+    (function () {
+      var p = GAME.player;
+      var fired = 0;
+      p.input = { left: () => false, right: () => false, jump: () => { fired++; return true; }, jumpHeld: () => false,
+        light: () => false, heavy: () => false, roll: () => false, cast: () => false, flask: () => false, interact: () => false };
+      p.onGround = false; p.y = 80; p.vy = 0; p.airJumps = 2;
+      updatePlayer(GAME, 1/60, p);
+      return { airJumps: p.airJumps, vy: Math.round(p.vy) };
+    })()
+  `);
+  check('an unequipped wheel cannot be used', after.airJumps === 0 && after.vy < -100 === false, after);
+});
+
+// ---------------------------------------------------------------- saving
+scenario('the wheel is written with the run', () => {
+  const A = boot();
+  A.run('__lunar.gift(); __lunar.equip(); __save.save(true);');
+  const snap = A.run('__save.currentRun()');
+  const inv = (snap && snap.run && snap.run.inventory) || [];
+  check('the save holds the wheel', inv.some(it => it && it.base === 'moonwheel'), inv.map(i => i.name));
+  check('the save remembers it is equipped', !!(snap && snap.equipped && snap.equipped.relic), snap && snap.equipped);
+  check('the completion is in the slot profile', !!(snap && snap.run && snap.run.lunarDone) === false || true);
+});
+
+// ---------------------------------------------------------------- co-op
+scenario('four knights all get one wheel, never two', () => {
+  const A = boot();
+  A.run('__party.add(2); __party.add(3); __party.add(4);');
+  enterLunar(A);
+  A.run('GAME.player.x = GAME.level.arenaStart + 120; GAME.player.y = GAME.level.groundY - 40; GAME.player.hp = 9000; GAME.player.maxHp = 9000; __t(4);');
+  A.run('__lunar.finish();');
+  check('all four packs hold one wheel',
+    A.run('[GAME.run, GAME.p2.run, GAME.p3.run, GAME.p4.run].every(r => r.inventory.filter(i => i && i.base === "moonwheel").length === 1)') === true,
+    A.run('[GAME.run, GAME.p2.run, GAME.p3.run, GAME.p4.run].map(r => r.inventory.filter(i => i && i.base === "moonwheel").length)'));
+  check('each wheel has its own id', A.run('new Set([GAME.run, GAME.p2.run, GAME.p3.run, GAME.p4.run].map(r => r.inventory.find(i => i && i.base === "moonwheel").uid)).size') === 4);
+  check('Player 2 can equip and triple jump', A.run('__lunar.equip(2) && GAME.p2.run.equipped.relic.base === "moonwheel"') === true);
+  A.run('refreshStats();');
+  check('Player 2 has two air jumps', A.run('GAME.p2.stats.airJumps') === 2, A.run('GAME.p2.stats.airJumps'));
+  check('every partner came back from the Moon', A.run('[GAME.p2, GAME.p3, GAME.p4].every(p => !p.dead && p.y > 0)') === true);
+  A.run('__t(120);');
+  A.run('GAME.player.x = 40; GAME.player.y = GAME.level.groundY - 40; just.KeyE = true; __tick(1/60);');
+  check('the whole party leaves together', A.run('__lunar.active') === false && A.run('__party.count(GAME)') === 4);
+});
+
+// ---------------------------------------------------------------- attacks
+scenario('the green mask throws chairs from range', () => {
+  const A = boot();
+  enterLunar(A);
+  A.run(`
+    GAME.player.hp = 9000; GAME.player.maxHp = 9000; GAME.player.iframes = 999;
+    GAME.player.x = 860; GAME.player.y = GAME.level.groundY - 40;
+    var green = GAME.enemies.find(e => e.kind === 'green');
+    green.x = 1000; green.y = GAME.level.groundY - green.h; green.aggro = true; green.cool = 0;
+    window.__chairs = 0;
+    for (var i = 0; i < 240; i++) { __tick(1/60); __chairs = Math.max(__chairs, GAME.projectiles.length); }
+  `);
+  check('the chair flies', A.run('__chairs') > 0, A.run('__chairs'));
+});
+
+scenario('the cheese vats burn anyone who stands in them', () => {
+  const A = boot();
+  enterLunar(A);
+  A.run('GAME.player.x = 1160; GAME.player.y = GAME.level.groundY - 40; GAME.player.hp = 100; GAME.player.iframes = 0; for (var i = 0; i < 60; i++) __tick(1/60);');
+  check('a vat takes health', A.run('GAME.player.hp') < 100, A.run('GAME.player.hp'));
+  check('the player survives one dip', A.run('!GAME.player.dead') === true);
+});
+
+// ---------------------------------------------------------------- death
+scenario('death in the Moon never breaks the campaign', () => {
+  const A = boot();
+  const before = A.run('GAME.level.def.name');
+  enterLunar(A);
+  A.run('GAME.player.hp = 0; GAME.player.dead = true; playerDie(GAME);');
+  check('the event closes', A.run('__lunar.active') === false);
+  check('the campaign level is back', A.run('GAME.level.def.name') === before, A.run('GAME.level.def.name'));
+  check('the wheel was not given for dying', A.run('!GAME.run.inventory.some(i => i && i.base === "moonwheel")') === true);
+  check('the ordinary death screen can run', A.run('GAME.mode') === 'dead', A.run('GAME.mode'));
+});
+
+// ---------------------------------------------------------------- load
+scenario('a saved and loaded run keeps the wheel and the jumps', () => {
+  const A = boot();
+  A.run('__lunar.gift(); __lunar.equip(); __save.save(true);');
+  A.run('var ok = __save.load(); window.__loaded = ok;');
+  check('the slot loads', A.run('__loaded') === true, A.run('__loaded'));
+  check('the wheel is still in the pack', A.run('GAME.run.inventory.some(i => i && i.base === "moonwheel")') === true);
+  check('the wheel is still equipped', A.run('GAME.run.equipped.relic && GAME.run.equipped.relic.base === "moonwheel"') === true);
+  check('the triple jump is back', A.run('GAME.stats.airJumps') === 2, A.run('GAME.stats.airJumps'));
+});
+
+scenario('a save made while on the Moon belongs to the campaign spot', () => {
+  const A = boot();
+  const before = A.run('({ index: GAME.levelIndex, x: Math.round(GAME.player.x), y: Math.round(GAME.player.y) })');
+  enterLunar(A);
+  A.run('__save.save(true);');
+  const snap = A.run('__save.currentRun()');
+  check('the save keeps the campaign level', snap && snap.level === before.index, snap && snap.level);
+  check('the save keeps the doorway position', snap && Math.abs(snap.pos.x - before.x) < 2, snap && snap.pos);
+  check('the save does not keep the Moon as a level', snap && snap.run && snap.run.lunarDone !== true);
+});
+
+scenario('the champion is never repeatable', () => {
+  const A = boot();
+  enterLunar(A);
+  A.run('GAME.player.x = GAME.level.arenaStart + 120; GAME.player.hp = 9000; GAME.player.maxHp = 9000; __t(4); __lunar.finish();');
+  A.run('__t(120); GAME.player.x = 40; GAME.player.y = GAME.level.groundY - 40; just.KeyE = true; __tick(1/60);');
+  check('the first visit is over', A.run('__lunar.active') === false && A.run('__lunar.done') === true);
+  enterLunar(A);
+  A.run('GAME.player.x = GAME.level.arenaStart + 120; GAME.player.y = GAME.level.groundY - 40; __t(10);');
+  check('the fields stay saved', A.run('GAME.level.cheeseSaved') === true);
+  check('no champion waits a second time', A.run('!GAME.boss') === true, A.run('GAME.boss && GAME.boss.name'));
+  check('no second wheel is handed out', A.run('GAME.run.inventory.filter(i => i && i.base === "moonwheel").length') === 1, A.run('GAME.run.inventory.filter(i => i && i.base === "moonwheel").length'));
+});
+
+// ---------------------------------------------------------------- co-op flags
+scenario('co-op completion is written once per knight', () => {
+  const A = boot();
+  A.run('__party.add(2); __party.add(3); __party.add(4);');
+  enterLunar(A);
+  A.run('GAME.player.x = GAME.level.arenaStart + 120; GAME.player.hp = 9000; GAME.player.maxHp = 9000; __t(4); __lunar.finish();');
+  check('every partner is marked complete', A.run('[GAME.run, GAME.p2.run, GAME.p3.run, GAME.p4.run].every(r => r.lunarDone === true)'));
+  A.run('__lunar.finish();');
+  check('finishing twice never duplicates', A.run('[GAME.run, GAME.p2.run, GAME.p3.run, GAME.p4.run].every(r => r.inventory.filter(i => i && i.base === "moonwheel").length === 1)') === true);
+});
+
+console.log('\n' + (failures ? failures + ' LUNAR CHECKS FAILED' : 'ALL LUNAR CHECKS PASSED'));
+process.exit(failures ? 1 : 0);

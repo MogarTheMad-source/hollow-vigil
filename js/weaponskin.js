@@ -51,6 +51,20 @@
         rect(6 + Math.round(L * 0.5), 0, 1, 1, shade);
         break;
       }
+      case 'godsbane': {
+        // the god-killer: a long blade that never really cools
+        guard();
+        const gl = Math.round(L * 1.18);
+        rect(6, -2, gl, 3, '#ffb14a');
+        rect(6, -1, gl, 1, '#fff3d2');
+        rect(6, 1, gl, 1, '#ff7a1a');
+        rect(6 + gl, -1, 3, 2, '#ffd9a0');
+        rect(10, -4, 3, 8, gold);
+        rect(9, -6, 5, 2, '#d8b26a');
+        rect(1, -4, 2, 3, '#ff8a2b');
+        rect(6, -4, Math.round(gl * 0.75), 1, '#ff6a10');
+        break;
+      }
       case 'katana': {
         rect(4, -1, 2, 2, '#2b2f38');
         rect(6, -1, Math.round(L * 0.38), 2, metal);
@@ -350,12 +364,13 @@
         if (!shot) {
           // every tip draws its own trail: a katana cuts, a staff sweeps wide,
           // a nunchaku spins a full circle, a sai stabs short and fast
-          const wide = wbase === 'bo' ? 1.7 : wbase === 'nunchaku' ? Math.PI * 1.35 : wbase === 'sai' ? 0.45 : wbase === 'claw' ? 1.15 : 0.9;
-          const far = wbase === 'bo' ? reach + 14 : wbase === 'sai' ? reach - 3 : wbase === 'claw' ? reach + 8 : reach + 5;
+          const myth = wbase === 'godsbane';
+          const wide = wbase === 'bo' ? 1.7 : wbase === 'nunchaku' ? Math.PI * 1.35 : wbase === 'sai' ? 0.45 : wbase === 'claw' ? 1.15 : myth ? 1.25 : 0.9;
+          const far = wbase === 'bo' ? reach + 14 : wbase === 'sai' ? reach - 3 : wbase === 'claw' ? reach + 8 : myth ? reach + 12 : reach + 5;
           ctx.save();
           ctx.translate(10, 12);
-          ctx.globalAlpha = 0.20;
-          ctx.fillStyle = p.attackType === 'heavy' ? '#ffe6b0' : accent;
+          ctx.globalAlpha = myth ? 0.30 : 0.20;
+          ctx.fillStyle = myth ? '#ff8a2b' : (p.attackType === 'heavy' ? '#ffe6b0' : accent);
           ctx.beginPath();
           ctx.moveTo(0, 0);
           ctx.arc(0, 0, far, swing - wide, swing);

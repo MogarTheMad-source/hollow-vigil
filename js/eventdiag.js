@@ -30,6 +30,7 @@
     { id: 'pelican', name: 'THE PELICAN', group: 'level', state: 'pelican', hit: ['dormant', 'won'], chance: 0.01, trigger: 'LEVEL LOAD' },
     { id: 'wasteland', name: 'THE WASTELAND', group: 'level', plan: 'wastePlan', chance: 0.01, trigger: 'LEVEL LOAD' },
     { id: 'fish', name: 'THE DIPLOMATIC FISH', group: 'level', fish: true, chance: 0.001, trigger: 'LEVEL LOAD' },
+    { id: 'lunar', name: 'THE LUNAR CHEESE CRISIS', group: 'level', api: '__lunar', chance: 0.00001, trigger: 'HIDDEN ROOM' },
     { id: 'secret', name: 'THE HIDDEN ROOM', group: 'level', secret: true, chance: 0.45, trigger: 'LEVEL LOAD' },
     { id: 'dragon', name: "DRAGON'S HOARD", group: 'chest', api: '__dragon', chance: 0.05, trigger: 'CHEST OPEN' },
     { id: 'gb', name: 'THE GAME BOY', group: 'chest', api: '__gb', chance: 0.01, trigger: 'CHEST OPEN' },

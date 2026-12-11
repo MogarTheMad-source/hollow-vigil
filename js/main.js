@@ -129,18 +129,24 @@ function loadLevel(i, fresh) {
 }
 
 // ---------------------------------------------------------------- actions
-function equipItem(g, it) {
+// who: the knight whose menu is open. Player 1's run is GAME.run; every other
+// knight carries its own run, so this can never touch another pack.
+function equipItem(g, it, who) {
   if (!it) return;
-  g.run.equipped[it.kind] = it;
+  const p = who || (window.__party && window.__party.menuPlayer ? window.__party.menuPlayer() : g.player);
+  const run = (p && window.__party && window.__party.runOf) ? window.__party.runOf(g, p) : g.run;
+  run.equipped[it.kind] = it;
   refreshStats();
   sfx('pickup');
   msg(g, 'EQUIPPED ' + it.name.toUpperCase(), itemColor(it));
 }
 
-function openChest(g, c) {
+function openChest(g, c, who) {
   if (c.opened) return;
   c.opened = true;
-  g.run.inventory.push(c.item);
+  const p = who || g.player;
+  const run = (p && window.__party && window.__party.runOf) ? window.__party.runOf(g, p) : g.run;
+  run.inventory.push(c.item);
   const gold = randInt(6, 16) + g.levelIndex * 2;
   g.run.gold += gold;
   g.banner = { text: c.item.name.toUpperCase(), sub: itemDesc(c.item) + '   ·   +' + gold + ' gold', t: 2.8, color: itemColor(c.item) };
@@ -152,13 +158,14 @@ function restAtEmber(g) {
   const em = g.level.ember;
   if (em.used) { msg(g, 'THE EMBER IS COLD', '#8a7a5a'); return; }
   em.used = true;
-  for (const p of [g.player, g.p2]) {
+  for (const p of [g.player, g.p2, g.p3, g.p4]) {
     if (!p || p.dead) continue;
     p.hp = p.maxHp;
     p.mp = p.maxMp;
     p.stam = p.maxStam;
+    const run = (window.__party && window.__party.runOf) ? window.__party.runOf(g, p) : g.run;
+    if (run) run.flasks = run.maxFlasks;
   }
-  g.run.flasks = g.run.maxFlasks;
   sfx('ember');
   spark(g, em.x, em.y, 26, '#ffb35c', 150, 0.8);
   g.banner = { text: 'EMBER RESTED', sub: 'Health and mana restored · flasks refilled', t: 2.2, color: '#ffb35c' };
@@ -176,25 +183,66 @@ function buyFlask(g) {
   msg(g, '+1 FLASK', '#e8bd63');
 }
 
-function reclaimCorpse(g, idx) {
+function reclaimCorpse(g, idx, who) {
   const c = g.corpses[idx];
-  if (!c) return;
-  for (const it of c.items) g.run.inventory.push(it);
-  g.run.gold += c.gold;
+  if (!c) return false;
+  // A co-op corpse belongs to the knight who fell there. A single-player
+  // corpse has no owner and still goes to the run, exactly as before.
+  const owner = c.owner || who;
+  let run = g.run;
+  if (owner && window.__party && window.__party.playerOf) {
+    const p = window.__party.playerOf(g, owner);
+    if (!p) return false;                 // that knight has left; the gear waits
+    run = window.__party.runOf(g, p);
+  }
+  if (!run || !Array.isArray(run.inventory)) return false;
+  const items = Array.isArray(c.items) ? c.items : [];
+  for (const it of items) run.inventory.push(it);
+  run.gold = (run.gold || 0) + (c.gold || 0);
   g.corpses.splice(idx, 1);
   spark(g, c.x + 6, c.y + 6, 22, '#a8ecff', 150, 0.7);
   sfx('pickup');
   g.banner = {
     text: 'GEAR RECLAIMED',
-    sub: c.items.length + ' items returned' + (c.gold ? '  ·  +' + c.gold + ' gold' : ''),
+    sub: items.length + ' items returned' + (c.gold ? '  ·  +' + c.gold + ' gold' : ''),
     t: 2.6,
     color: '#a8ecff'
   };
+  return true;
 }
 
 function playerDie(g) {
   if (g.mode !== 'play') return;
   const p = g.player, run = g.run;
+  // A co-op party wipe leaves one corpse for each knight, at that knight's
+  // own feet, holding that knight's own pack and gold. A lone knight keeps
+  // the original single-player path below.
+  const party = (window.__party && window.__party.all) ? window.__party.all(g) : null;
+  if (party && party.length > 1 && party.every(q => q && q.dead)) {
+    g.deaths = (g.deaths || 0) + 1;
+    for (const q of party) {
+      const qRun = window.__party.runOf(g, q);
+      g.corpses.push({
+        level: g.levelIndex,
+        x: Math.round(q.x),
+        y: Math.round(q.y),
+        items: (qRun.inventory || []).slice(),
+        gold: qRun.gold || 0,
+        owner: window.__party.whoOf(g, q)
+      });
+      const kit = starterKit();
+      qRun.inventory = kit.inventory;
+      qRun.equipped = kit.equipped;
+      qRun.gold = 0;
+    }
+    refreshStats();
+    g.mode = 'dead';
+    g.deadT = 0;
+    g.shake = 12;
+    for (const q of party) spark(g, q.x + q.w / 2, q.y + q.h / 2, 44, '#ff5c4d', 230, 1.3);
+    sfx('die');
+    return;
+  }
   g.deaths++;
   g.corpses.push({
     level: g.levelIndex,
@@ -232,7 +280,7 @@ function bossDie(g, b) {
   if ((g.levelIndex + 1) % 3 === 0) run.maxFlasks = Math.min(8, run.maxFlasks + 1);
   if (g.levelIndex === 3 || g.levelIndex === 7) run.spells = Math.min(3, run.spells + 1);
   refreshStats();
-  for (const p of [g.player, g.p2]) {
+  for (const p of [g.player, g.p2, g.p3, g.p4]) {
     if (!p || p.dead) continue;
     p.hp = p.maxHp;
     p.mp = p.maxMp;
@@ -278,7 +326,7 @@ function tryInteract(g, p) {
   let used = false;
   for (const c of g.level.chests) {
     if (!c.opened && Math.abs(c.x - (p.x + p.w / 2)) < 32 && Math.abs(c.y - (p.y + p.h / 2)) < 46) {
-      openChest(g, c);
+      openChest(g, c, p);
       used = true;
       break;
     }
@@ -301,8 +349,10 @@ function tryInteract(g, p) {
 function partyAtGate(g, p) {
   if (!g.level.gateOpen || !p || p.dead) return false;
   if (Math.abs(g.level.gate.x - (p.x + p.w / 2)) > 50) return false;
-  const other = otherPlayer(g, p);
-  if (other && !other.dead) return Math.abs(g.level.gate.x - (other.x + other.w / 2)) <= 90;
+  for (const q of [g.player, g.p2, g.p3, g.p4]) {
+    if (!q || q === p || q.dead) continue;
+    if (Math.abs(g.level.gate.x - (q.x + q.w / 2)) > 90) return false;
+  }
   return true;
 }
 
@@ -417,10 +467,18 @@ function update(dt) {
       updateParticles(g, dt);
       if (g.deadT > 0.9 && K.confirm()) restartAfterDeath(g);
       break;
-    case 'win':
+    case 'win': {
       updateParticles(g, dt);
-      if (K.confirm()) { g.mode = 'title'; g.level = null; }
+      const canPlus = !!(window.__ng && window.__ng.canStart && window.__ng.canStart());
+      const startPlus = () => { if (canPlus) window.__ng.start(); };
+      if (K.confirm()) { startPlus(); break; }
+      if (K.pause()) { g.mode = 'title'; g.level = null; break; }
+      if (mouse.justDown) {
+        if (canPlus && mouse.x >= 170 && mouse.x <= 470 && mouse.y >= 232 && mouse.y <= 252) { startPlus(); break; }
+        if (mouse.x >= 230 && mouse.x <= 410 && mouse.y >= 258 && mouse.y <= 276) { g.mode = 'title'; g.level = null; }
+      }
       break;
+    }
   }
   const bodyEl = (typeof document !== 'undefined') ? document.body : null;
   if (bodyEl && bodyEl.dataset && bodyEl.dataset.mode !== g.mode) bodyEl.dataset.mode = g.mode;
@@ -777,7 +835,7 @@ function drawBuild(g) {
     rect(316, y - 2, 3, 14, itemColor(it));
     text(String(i + 1), 324, y + 2, 7, '#6f7a90');
     text(it.name, 336, y, 8, itemColor(it));
-    text(itemSlotName(it.kind), 542, y + 1, 6, '#6f7a90');
+    text(it.special ? 'SPECIAL' : itemSlotName(it.kind), 542, y + 1, 6, '#6f7a90');
     if (equipped) text('EQUIPPED', 596, y + 1, 6, '#7fd2a0', 'right');
     else text(itemDesc(it), 596, y + 1, 6, '#8b93a6', 'right');
   }
@@ -819,7 +877,13 @@ function drawWin(g) {
   text('Levels cleared: ' + LEVEL_TOTAL, W / 2, 194, 9, '#c3cad8', 'center');
   text('Gold: ' + g.run.gold, W / 2, 212, 9, '#e8bd63', 'center');
   text('Gear still lost: ' + g.corpses.length, W / 2, 230, 9, '#ff9a6a', 'center');
-  if (Math.floor(g.time * 2) % 2 === 0) text(TOUCH_UI ? 'TAP TO CONTINUE' : 'PRESS ENTER', W / 2, 280, 11, '#e8bd63', 'center');
+  const ng = (window.__ng && window.__ng.state) ? window.__ng.state() : { level: 0, clears: 0, unlocked: 0 };
+  text('Campaigns cleared: ' + ng.clears + '   ·   New Game+ ' + ng.level, W / 2, 248, 8, '#c3cad8', 'center');
+  if (window.__ng && window.__ng.canStart()) {
+    text(TOUCH_UI ? 'TAP TO BEGIN NEW GAME+ ' + (ng.level + 1) : 'ENTER  ·  BEGIN NEW GAME+ ' + (ng.level + 1), W / 2, 276, 10, '#ffd76a', 'center');
+  } else {
+    text(TOUCH_UI ? 'TAP TO RETURN TO THE MENU' : 'PRESS ENTER FOR THE MENU', W / 2, 276, 10, '#e8bd63', 'center');
+  }
 }
 
 function render() {

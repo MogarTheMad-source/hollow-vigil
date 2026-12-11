@@ -266,33 +266,40 @@
     say('hit');
   }
 
+  function rancorParty(g) {
+    return (window.__party && window.__party.alive) ? window.__party.alive(g) : [g.player, g.p2].filter(Boolean);
+  }
+
   function swipeHit(g, b) {
-    const p = g.player;
-    if (!p || p.dead) return;
     const reach = 78;
     const x0 = b.face > 0 ? b.x + b.w - 10 : b.x - reach + 10;
     const box = { x: x0, y: b.y + 10, w: reach, h: b.h - 10 };
-    const pb = { x: p.x, y: p.y, w: p.w, h: p.h };
-    if (pb.x < box.x + box.w && pb.x + pb.w > box.x && pb.y < box.y + box.h && pb.y + pb.h > box.y) {
-      damagePlayer(g, b.dmg, b.x + b.w / 2);
-      g.shake = Math.max(g.shake, 8);
+    for (const p of rancorParty(g)) {
+      if (!p || p.dead) continue;
+      const pb = { x: p.x, y: p.y, w: p.w, h: p.h };
+      if (pb.x < box.x + box.w && pb.x + pb.w > box.x && pb.y < box.y + box.h && pb.y + pb.h > box.y) {
+        damagePlayer(g, b.dmg, b.x + b.w / 2, p);
+        g.shake = Math.max(g.shake, 8);
+      }
     }
     spark(g, b.face > 0 ? b.x + b.w + 20 : b.x - 20, b.y + b.h * 0.5, 14, '#ffd76a', 180, 0.4);
   }
 
   function grabCheck(g, b) {
-    const p = g.player;
-    if (!p || p.dead) return false;
     const cx = b.x + b.w / 2 + b.face * 46;
-    if (Math.abs((p.x + p.w / 2) - cx) < 52 && Math.abs((p.y + p.h) - (b.y + b.h)) < 70) {
-      b.grab = 0.95;
-      b.held = true;
-      p.vx = 0;
-      p.vy = 0;
-      p.iframes = 0;
-      say('hit');
-      g.shake = Math.max(g.shake, 10);
-      return true;
+    for (const p of rancorParty(g)) {
+      if (!p || p.dead) continue;
+      if (Math.abs((p.x + p.w / 2) - cx) < 52 && Math.abs((p.y + p.h) - (b.y + b.h)) < 70) {
+        b.grab = 0.95;
+        b.held = true;
+        b.grabbed = p;
+        p.vx = 0;
+        p.vy = 0;
+        p.iframes = 0;
+        say('hit');
+        g.shake = Math.max(g.shake, 10);
+        return true;
+      }
     }
     return false;
   }
@@ -309,20 +316,24 @@
       return;
     }
     if (b.held) {
-      // the knight is in the fist: he can break out
+      // the knight in the fist is the one that was grabbed, not the nearest now
+      const held = (b.grabbed && !b.grabbed.dead) ? b.grabbed : p;
       b.grab -= dt;
       const escape = (typeof just !== 'undefined') && (just.KeyA || just.KeyD || just.Space || just.KeyJ || just.KeyW);
       if (escape || b.grab <= 0) {
         b.held = false;
         if (!escape) {
-          damagePlayer(g, b.dmg * 1.2, b.x + b.w / 2);
-          floatText(g, p.x + p.w / 2, p.y - 10, 'SWALLOWED', '#ff5c5c', 8);
-        } else {
-          floatText(g, p.x + p.w / 2, p.y - 10, 'BREAK FREE', '#9fe0bc', 8);
+          damagePlayer(g, b.dmg * 1.2, b.x + b.w / 2, held);
+          if (held) floatText(g, held.x + held.w / 2, held.y - 10, 'SWALLOWED', '#ff5c5c', 8);
+        } else if (held) {
+          floatText(g, held.x + held.w / 2, held.y - 10, 'BREAK FREE', '#9fe0bc', 8);
         }
-        p.iframes = 1.1;
-        p.vx = b.face * 150;
-        p.vy = -170;
+        if (held) {
+          held.iframes = 1.1;
+          held.vx = b.face * 150;
+          held.vy = -170;
+        }
+        b.grabbed = null;
         setB(b, 'rec');
         b.dur = 0.5;
       }
@@ -727,7 +738,7 @@
     if (window.__ufo && window.__ufo.active) return;
     if (window.__valhalla && window.__valhalla.stage) return;
     if (window.__pizza && window.__pizza.active) return;
-    if (Math.random() >= CHANCE) return;
+    if (Math.random() >= ngChance(CHANCE)) return;
     enterPit(g);
   };
 

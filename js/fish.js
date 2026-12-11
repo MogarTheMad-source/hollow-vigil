@@ -267,7 +267,7 @@
 
     if (g.run.strangerMet) return;
     if (forced) { forced = false; place(g); return; }
-    if (Math.random() < CHANCE) place(g);
+    if (Math.random() < ngChance(CHANCE)) place(g);
   };
 
   // a boss talked past does not come back: the road is already open

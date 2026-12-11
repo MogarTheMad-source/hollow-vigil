@@ -16,7 +16,8 @@
     { id: 'tyrant', name: 'TYRANT CREST', note: 'A bone from the far past.', note2: 'Put down the tyrant king.', event: 'past' },
     { id: 'silver', name: 'SILVER SKULL', note: 'It fits too well.', note2: 'Put down the silver man.', event: 'hunter' },
     { id: 'winged', name: 'WINGED HELM', note: 'From the hall of the slain.', note2: 'Reach Valhalla.', event: 'valhalla' },
-    { id: 'thorns', name: 'CROWN OF THORNS', note: 'Thirteen kings paid for this.', note2: 'Beat all 13 main bosses.', event: 'crown' }
+    { id: 'thorns', name: 'CROWN OF THORNS', note: 'Thirteen kings paid for this.', note2: 'Beat all 13 main bosses.', event: 'crown' },
+    { id: 'disco', name: 'DISCO CROWN', note: 'A small ball of mirrors.', note2: 'A gift from the Disco King.', event: 'disco' }
   ];
 
   const state = { helmet: 'vigil', owned: ['vigil'], bosses: [] };
@@ -135,6 +136,15 @@
       rect(x - 3 * s, y - 1 * s, 3 * s, 2 * s, '#c9a24b');
       rect(x + 10 * s, y - 3 * s, 4 * s, 2 * s, '#f0cd7c');
       rect(x + 12 * s, y - 1 * s, 3 * s, 2 * s, '#c9a24b');
+    } else if (id === 'disco') {
+      rect(x + 1 * s, y - 1 * s, 10 * s, 2 * s, '#6a5a2a');
+      rect(x + 1 * s, y - 1 * s, 10 * s, 1 * s, '#ffe66a');
+      for (let k = 0; k < 4; k++) {
+        const c = k % 2 ? '#6ae8ff' : '#ff6ad5';
+        rect(x + (2 + k * 2.2) * s, y - 4 * s, 1 * s, 3 * s, c);
+        rect(x + (2.4 + k * 2.2) * s, y - 5 * s, 1 * s, 1 * s, '#ffffff');
+      }
+      rect(x + 4.4 * s, y - 3 * s, 1 * s, 1 * s, '#ffd76a');
     } else if (id === 'thorns') {
       rect(x + 1 * s, y, 10 * s, 2 * s, '#4f3b2c');
       rect(x + 1 * s, y, 10 * s, 1 * s, '#7a5b43');

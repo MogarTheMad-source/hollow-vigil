@@ -60,7 +60,7 @@ const files = [
   'art.js', 'art2.js', 'art3.js', 'itemart.js', 'terrain.js', 'packs.js',
   'shop.js', 'bosshud.js', 'weaponskin.js', 'keymap.js', 'menu.js', 'runs.js',
   'theme.js', 'gamepad.js', 'firearms.js', 'spells.js', 'save.js', 'coop.js',
-  'hazards.js', 'summon.js'
+  'hazards.js', 'summon.js', 'bossscale.js'
 ];
 for (const f of files) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), sandbox, { filename: f });

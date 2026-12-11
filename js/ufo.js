@@ -443,13 +443,15 @@
     if (i < 1) return;
     if (!g.run.ufoPlan) {
       g.run.ufoPlan = {
-        hit: Math.random() < CHANCE,
+        hit: Math.random() < ngChance(CHANCE),
         at: 1 + Math.floor(Math.random() * 12),
         fired: false
       };
     }
     const plan = g.run.ufoPlan;
-    if (!plan.hit || plan.fired || plan.at !== i) return;
+    // an "armed" plan only means something while the scheduler still holds it
+    if (plan.armed && !(window.__kidnap && window.__kidnap.pending && window.__kidnap.pending.id === 'ufo')) plan.armed = false;
+    if (!plan.hit || plan.fired || plan.armed || plan.at !== i) return;
     if (window.__ufo && window.__ufo.disabled) return;
     // one event at a time: wait for the next level if another world is open
     if (window.__rift && window.__rift.active) { plan.at = i + 1; return; }
@@ -459,6 +461,12 @@
     if (window.__hell && window.__hell.active) { plan.at = i + 1; return; }
     if (window.__dragon && window.__dragon.active) { plan.at = i + 1; return; }
     if (window.__valhalla && window.__valhalla.stage) { plan.at = i + 1; return; }
+    // the roll already happened; the beam now waits for an ordinary walk
+    if (window.__kidnap && window.__kidnap.arm) {
+      plan.armed = true;
+      if (!window.__kidnap.arm('ufo', g)) { plan.armed = false; plan.at = i + 1; }
+      return;
+    }
     plan.fired = true;
     enterUfo(g);
   };

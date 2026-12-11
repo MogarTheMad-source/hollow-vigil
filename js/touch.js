@@ -44,8 +44,13 @@
   // actions
   bind(byId('btn-attack'), () => { just.KeyJ = true; });
   bind(byId('btn-roll'), () => { just.ShiftLeft = true; });
-  bind(byId('btn-cast'), () => { just.KeyF = true; });
-  bind(byId('btn-flask'), () => { just.KeyQ = true; });
+  // the screen buttons press whatever key that action is bound to
+  const press = id => {
+    const b = window.__keys && window.__keys.binds;
+    just[(b && b[id]) || (id === 'cast' ? 'KeyC' : 'KeyX')] = true;
+  };
+  bind(byId('btn-cast'), () => { press('cast'); });
+  bind(byId('btn-flask'), () => { press('flask'); });
   bind(byId('btn-use'), () => { just.KeyE = true; });
 
   // menus

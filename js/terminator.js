@@ -82,7 +82,7 @@
     if (e.hurt > 0) e.hurt -= dt;
     e.t += dt;
     e.anim += dt;
-    const p = g.player;
+    const p = (typeof nearestPlayer === 'function' ? nearestPlayer(g, e.x) : g.player) || g.player;
     if (!p) return;
     const dx = (p.x + p.w / 2) - (e.x + e.w / 2);
     const dy = (p.y + p.h / 2) - (e.y + e.h / 2);
@@ -133,9 +133,11 @@
         const box = e.face > 0
           ? { x: e.x + e.w - 4, y: e.y + 2, w: 32, h: e.h }
           : { x: e.x - 28, y: e.y + 2, w: 32, h: e.h };
-        if (overlap(box, p)) {
-          damagePlayer(g, e.dmg, e.x + e.w / 2);
-          spark(g, p.x + p.w / 2, p.y + p.h / 2, 12, '#ff9a6a', 160, 0.35);
+        const list = (window.__party && window.__party.alive) ? window.__party.alive(g) : [g.player, g.p2].filter(Boolean);
+        for (const q of list) {
+          if (!q || q.dead || !overlap(box, q)) continue;
+          damagePlayer(g, e.dmg, e.x + e.w / 2, q);
+          spark(g, q.x + q.w / 2, q.y + q.h / 2, 12, '#ff9a6a', 160, 0.35);
         }
         g.shake = Math.max(g.shake, 5);
       }
@@ -269,7 +271,7 @@
     const run = g.run;
     if (!run.hunterPlan) {
       run.hunterPlan = {
-        hit: Math.random() < CHANCE,
+        hit: Math.random() < ngChance(CHANCE),
         at: 1 + Math.floor(Math.random() * 12),
         fired: false
       };

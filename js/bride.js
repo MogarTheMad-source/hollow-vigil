@@ -459,7 +459,7 @@
     if (!q.met) {
       if (!q.plan) {
         q.plan = {
-          hit: Math.random() < CHANCE,
+          hit: Math.random() < ngChance(CHANCE),
           at: 1 + Math.floor(Math.random() * 12),
           fired: false
         };
@@ -790,7 +790,7 @@
     baseStartNewGame();
     const q = record(GAME);
     if (q && !q.met) {
-      q.plan = { hit: Math.random() < CHANCE, at: 1 + Math.floor(Math.random() * 12), fired: false };
+      q.plan = { hit: Math.random() < ngChance(CHANCE), at: 1 + Math.floor(Math.random() * 12), fired: false };
       q.stage = 0;
     }
   };

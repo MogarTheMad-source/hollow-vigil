@@ -189,19 +189,28 @@
     if (!g.run || !g.player || g.mode !== 'play') return;
     if (!g.run.piratePlan) {
       g.run.piratePlan = {
-        hit: Math.random() < CHANCE,
+        hit: Math.random() < ngChance(CHANCE),
         at: 1 + Math.floor(Math.random() * 12),
         fired: false
       };
     }
     const plan = g.run.piratePlan;
+    if (plan.armed && !(window.__kidnap && window.__kidnap.pending && window.__kidnap.pending.id === 'pirates')) plan.armed = false;
     if (window.__pirates && window.__pirates.disabled) return;   // smoke tests
-    if (!plan.hit || plan.fired || i !== plan.at) return;
+    if (!plan.hit || plan.fired || plan.armed || i !== plan.at) return;
     // one event at a time
     if (window.__rift && window.__rift.active) { plan.at = i + 1; return; }
+    if (window.__ufo && window.__ufo.active) { plan.at = i + 1; return; }
     if (window.__past && window.__past.active) { plan.at = i + 1; return; }
     if (window.__hunter && window.__hunter.active) { plan.at = i + 1; return; }
+    if (window.__hell && window.__hell.active) { plan.at = i + 1; return; }
     if (window.__valhalla && window.__valhalla.stage) { plan.at = i + 1; return; }
+    // the roll already happened; the ambush waits for an ordinary walk
+    if (window.__kidnap && window.__kidnap.arm) {
+      plan.armed = true;
+      if (!window.__kidnap.arm('pirates', g)) { plan.armed = false; plan.at = i + 1; }
+      return;
+    }
     plan.fired = true;
     startRaid(g);
   };

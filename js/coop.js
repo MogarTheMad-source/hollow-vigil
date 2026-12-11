@@ -22,7 +22,6 @@
   const REVIVE_RANGE = 46;      // how close a friend must stand
   const REVIVE_TIME = 2.2;      // seconds beside a fallen friend
   const HP_SCALE = 1.5;         // two blades, tougher enemies
-  const BOSS_SCALE = 1.6;
 
   let role = null;              // 'host', 'guest' or 'local'
   let peer = null;
@@ -250,11 +249,6 @@
       e.hp = Math.round(e.hp * HP_SCALE);
       e.maxHp = Math.round(e.maxHp * HP_SCALE);
       e.coopScaled = true;
-    }
-    if (g.boss && !g.boss.dead && !g.boss.coopScaled) {
-      g.boss.hp = Math.round(g.boss.hp * BOSS_SCALE);
-      g.boss.maxHp = Math.round(g.boss.maxHp * BOSS_SCALE);
-      g.boss.coopScaled = true;
     }
   }
 
@@ -672,19 +666,13 @@
     finally { g.player = real; g.stats = realSt; }
   };
 
-  // every new enemy and boss is sized for two players
+  // every new enemy is sized for two players; bosses are sized by
+  // js/bossscale.js, which reads the real party count
   const baseCreateEnemy = createEnemy;
   createEnemy = function (type, x, y, level) {
     const e = baseCreateEnemy(type, x, y, level);
     if (p2) { e.hp = Math.round(e.hp * HP_SCALE); e.maxHp = e.hp; e.coopScaled = true; }
     return e;
-  };
-
-  const baseCreateBoss = createBoss;
-  createBoss = function (def, level) {
-    const b = baseCreateBoss(def, level);
-    if (p2) { b.hp = Math.round(b.hp * BOSS_SCALE); b.maxHp = b.hp; b.coopScaled = true; }
-    return b;
   };
 
   const baseLoadLevel = loadLevel;

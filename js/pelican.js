@@ -274,8 +274,6 @@
     b.rise = INTRO_TIME;
     b.state = 'intro';
     b.attack = 'sword';
-    b.hp = def.hp;
-    b.maxHp = def.hp;
     g.boss = b;
     g.bossIntro = 0;
     g.fogActive = false;
@@ -305,8 +303,12 @@
     say('cast');
   }
 
+  function pelicanParty(g) {
+    return (window.__party && window.__party.alive) ? window.__party.alive(g) : [g.player, g.p2].filter(Boolean);
+  }
+
   function zealotAI(g, b, dt) {
-    const p = g.player;
+    const p = (typeof nearestPlayer === 'function' ? nearestPlayer(g, b.x) : g.player) || g.player;
     if (b.rise > 0) {
       b.rise -= dt;
       b.vx = 0;
@@ -363,8 +365,11 @@
       if (!b.did && b.t > 0.24) {
         b.did = true;
         const cx = b.x + b.w / 2;
-        if (p && Math.abs((p.x + p.w / 2) - cx) < 90 && Math.abs((p.y + p.h) - (b.y + b.h)) < 60) {
-          damagePlayer(g, b.dmg, cx);
+        for (const q of pelicanParty(g)) {
+          if (!q || q.dead) continue;
+          if (Math.abs((q.x + q.w / 2) - cx) < 90 && Math.abs((q.y + q.h) - (b.y + b.h)) < 60) {
+            damagePlayer(g, b.dmg, cx, q);
+          }
         }
         g.shake = 8;
         spark(g, cx + (p && p.x < b.x ? -40 : 40), b.y + 50, 12, '#8a5aff', 160, 0.4);
@@ -383,9 +388,12 @@
         b.lungeT -= 1 / 60;
         b.x += b.vx / 60;
         b.x = clamp(b.x, 80, g.level.width - 140);
-        if (p && Math.abs((p.x + p.w / 2) - (b.x + b.w / 2)) < 46 && Math.abs((p.y + p.h) - (b.y + b.h)) < 60) {
-          damagePlayer(g, b.dmg * 0.9, b.x);
-          b.lungeT = 0;
+        for (const q of pelicanParty(g)) {
+          if (!q || q.dead) continue;
+          if (Math.abs((q.x + q.w / 2) - (b.x + b.w / 2)) < 46 && Math.abs((q.y + q.h) - (b.y + b.h)) < 60) {
+            damagePlayer(g, b.dmg * 0.9, b.x, q);
+            b.lungeT = 0;
+          }
         }
       }
       if (b.t > (fast ? 0.55 : 0.75)) { b.vx = 0; setBoss(b, 'rec'); b.dur = 0.45; }
@@ -645,7 +653,7 @@
     const g = GAME;
     if (!g || !g.run || !g.level || !mainLevel(i)) return;
     if (g.run.pelican === undefined) {
-      const hit = Math.random() < CHANCE;
+      const hit = Math.random() < ngChance(CHANCE);
       g.run.pelican = hit ? 'dormant' : 'none';
       if (hit) {
         const total = typeof LEVEL_TOTAL === 'number' ? LEVEL_TOTAL : 13;

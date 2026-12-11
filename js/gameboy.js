@@ -14,6 +14,7 @@
   if (typeof openChest !== 'function' || typeof equipItem !== 'function') return;
 
   const CHANCE = 0.01;              // one chest in a hundred, unchanged
+  const GBIN = (typeof window !== 'undefined' && window.__GBIN) ? window.__GBIN : null;
   const STORE = 'hv-gb-mons-v1';    // the permanent collection
   const T = 32;                     // tile size
   const SPEED = 104;
@@ -124,11 +125,56 @@
     slam: 'SLAMS A FOE HARD'
   };
 
+  // ---------------------------------------------------------------- the catalogue
+  // The long roster lives in js/gbdex.js: 158 base species, their evolutions,
+  // 40 moves and four extra types. It is merged once, so every function in this
+  // file keeps reading the same SPECIES, MOVES and TYPE_CHART objects.
+  const DEX = (typeof window !== 'undefined' && window.__GBDEX) ? window.__GBDEX : null;
+  if (DEX) {
+    const dm = DEX.MOVES || {};
+    for (const k in dm) if (!MOVES[k]) MOVES[k] = dm[k];
+    Object.assign(SPECIES, DEX.SPECIES || {});
+    const chart = DEX.TYPE_CHART || {};
+    for (const k in chart) TYPE_CHART[k] = Object.assign({}, TYPE_CHART[k] || {}, chart[k]);
+  }
+
+  // The eight creatures from the first build of this world grow up too: one new
+  // form each, so every creature that could be caught before has a future.
+  const LEGACY = [
+    ['emberling', 'emberlord', 'EMBERLORD', 'demon', 'flame', 'A furnace with a crown. It no longer purrs; it roars.'],
+    ['sparkit', 'voltlynx', 'VOLTLYNX', 'quadruped', 'bolt', 'Storms follow it across the meadow like dogs.'],
+    ['mossling', 'mosswarden', 'MOSSWARDEN', 'tree', 'leaf', 'Older than the wood. It counts the seasons by its rings.'],
+    ['dewdrop', 'deepweller', 'DEEPWELLER', 'serpent', 'fin', 'A river that learned a name and kept it.'],
+    ['pebblit', 'pebblord', 'PEBBLORD', 'golem', 'gem', 'A hillside stood up. It is in no hurry.'],
+    ['zephyroo', 'skyroo', 'SKYROO', 'bird', 'wing', 'It has not landed since the day it grew up.'],
+    ['nocturne', 'gloamking', 'GLOAMKING', 'ghost', 'mask', 'The dark puts on a face when it wants to be polite.'],
+    ['ironmaw', 'ironwrought', 'IRONWROUGHT', 'robot', 'rune', 'A hinge that became a knight, one dent at a time.']
+  ];
+  for (const row of LEGACY) {
+    const base = SPECIES[row[0]];
+    if (!base || SPECIES[row[1]]) continue;
+    SPECIES[row[1]] = {
+      name: row[2], type: base.type,
+      hp: base.hp + 6, atk: base.atk + 6, def: base.def + 5, spd: base.spd + 4,
+      body: base.body, dark: base.dark, light: base.light, belly: base.belly,
+      shape: row[3], mark: row[4], moves: base.moves.slice(0, 3), ability: base.ability,
+      note: row[5], habitat: 'ruins', rarity: 3, art: 'dex', from: row[0]
+    };
+    base.evo = [{ to: row[1], lv: 18 }];
+  }
+  const OLD_WILD = { emberling: 'meadow', sparkit: 'meadow', mossling: 'forest', dewdrop: 'water', pebblit: 'cave', zephyroo: 'mountain', nocturne: 'cave', ironmaw: 'ruins' };
+  for (const id in OLD_WILD) {
+    const s = SPECIES[id];
+    if (!s) continue;
+    if (!s.habitat) s.habitat = OLD_WILD[id];
+    if (!s.rarity) s.rarity = 2;
+  }
+
   // ---------------------------------------------------------------- creature data
   const state = {
-    v: 1, mons: [], orbs: 8, potions: 2, seen: {}, taken: {}, trainers: {},
-    grunt: false, champion: false, summon: null, wins: 0, losses: 0,
-    starter: false, pos: null, legacy: {}
+    v: 2, mons: [], orbs: 8, potions: 2, seen: {}, caught: {}, taken: {}, trainers: {},
+    grunt: false, champion: false, summon: null, summon2: null, summon3: null, summon4: null, wins: 0, losses: 0,
+    starter: false, pos: null, returnPos: null, legacy: {}
   };
   let nextUid = 1;
 
@@ -136,27 +182,54 @@
     try { return (typeof localStorage !== 'undefined') ? localStorage : null; } catch (e) { return null; }
   }
 
+  const MAXLV = 30;                  // the last level a creature can reach
   function maxHpOf(sp, lv) {
     const s = SPECIES[sp] || SPECIES.emberling;
-    return 16 + s.hp + lv * 4;
+    return 16 + s.hp + clamp(lv | 0, 1, MAXLV) * 4;
   }
 
-  function makeMon(sp, lv) {
-    const level = clamp(lv | 0, 1, 30);
+  // the XP a creature must earn to reach the next level
+  function xpNeed(lv) { return clamp(lv | 0, 1, MAXLV) * 18; }
+
+  function makeMon(sp, lv, owner) {
+    const level = clamp(lv | 0, 1, MAXLV);
     const hp = maxHpOf(sp, level);
-    return { uid: nextUid++, sp: SPECIES[sp] ? sp : 'emberling', lv: level, xp: 0, hp, maxHp: hp };
+    const spId = SPECIES[sp] ? sp : 'emberling';
+    return {
+      uid: nextUid++, sp: spId, lv: level, xp: 0, xpNext: xpNeed(level),
+      hp, maxHp: hp, owner: whoN(owner || 1), ability: SPECIES[spId].ability || null, waitEvo: 0
+    };
   }
 
   function fixMon(m) {
     if (!m || !SPECIES[m.sp]) return null;
-    const lv = clamp(m.lv | 0, 1, 30);
+    const lv = clamp(m.lv | 0, 1, MAXLV);
     const hp = clamp(Number(m.hp) || 0, 0, maxHpOf(m.sp, lv));
     return {
       uid: typeof m.uid === 'number' ? m.uid : nextUid++,
-      sp: m.sp, lv, xp: Math.max(0, Number(m.xp) || 0),
+      sp: m.sp, lv, xp: Math.max(0, Number(m.xp) || 0), xpNext: lv >= MAXLV ? 0 : xpNeed(lv),
       hp: hp || (m.hp === 0 ? 0 : maxHpOf(m.sp, lv)),
-      maxHp: maxHpOf(m.sp, lv)
+      maxHp: maxHpOf(m.sp, lv),
+      owner: whoN(Number(m.owner) || 1),
+      waitEvo: Math.max(0, Number(m.waitEvo) || 0),
+      ability: typeof m.ability === 'string' ? m.ability : (SPECIES[m.sp].ability || null)
     };
+  }
+
+  // the permanent world unlock: the boss fell, so the doorway stays open.
+  // It lives in the run, which means it is saved with its own slot.
+  function travelOpen(g) {
+    const game = g || GAME;
+    if (state.grunt) return true;
+    return !!(game && game.run && (game.run.gbTravel || game.run.gbBoss));
+  }
+
+  function markTravel(g) {
+    const game = g || GAME;
+    if (!game || !game.run) return false;
+    game.run.gbTravel = true;
+    try { if (window.__save && window.__save.save) window.__save.save(); } catch (e) { /* no save */ }
+    return true;
   }
 
   function loadState() {
@@ -174,15 +247,21 @@
       state.potions = clamp(Number(d.potions) || 0, 0, 99);
       state.seen = d.seen && typeof d.seen === 'object' ? d.seen : {};
       state.taken = d.taken && typeof d.taken === 'object' ? d.taken : {};
+      state.caught = d.caught && typeof d.caught === 'object' ? d.caught : {};
       state.trainers = d.trainers && typeof d.trainers === 'object' ? d.trainers : {};
       state.legacy = d.legacy && typeof d.legacy === 'object' ? d.legacy : {};
       state.grunt = !!d.grunt;
       state.champion = !!d.champion;
-      state.starter = !!d.starter;
+      state.starter = typeof d.starter === 'string' ? d.starter : !!d.starter;
+      if (d.returnPos && typeof d.returnPos.map === 'string') state.returnPos = d.returnPos;
       state.wins = Number(d.wins) || 0;
       state.losses = Number(d.losses) || 0;
       state.summon = typeof d.summon === 'number' ? d.summon : null;
+      state.summon2 = typeof d.summon2 === 'number' ? d.summon2 : null;
+      state.summon3 = typeof d.summon3 === 'number' ? d.summon3 : null;
+      state.summon4 = typeof d.summon4 === 'number' ? d.summon4 : null;
       if (d.pos && typeof d.pos.map === 'string') state.pos = d.pos;
+      if (state.grunt && GAME && GAME.run) GAME.run.gbTravel = true;
     } catch (e) { /* keep the defaults */ }
   }
 
@@ -206,14 +285,14 @@
     }
   } catch (e) { /* no page */ }
 
-  function addMon(sp, lv) {
+  function addMon(sp, lv, owner) {
     if (!SPECIES[sp]) return null;
     if (state.mons.length >= 30) return null;
-    const m = makeMon(sp, lv);
+    const m = makeMon(sp, lv, owner);
     state.mons.push(m);
     state.seen[sp] = true;
-    // the first creature caught becomes the one the panel points at
-    if (!state.summon) state.summon = m.uid;
+    state.caught[sp] = true;
+    // catching a creature never calls it: the summon panel does that
     saveState();
     return m;
   }
@@ -274,7 +353,41 @@
     put(m, x + ((w / 2) | 0), y + h - 1, 'D');
   }
 
-  const SOLID = { '#': 1, 'B': 1, '~': 1, 'R': 1, 'S': 1, 'D': 1, ' ': 1 };
+  const SOLID = { '#': 1, 'B': 1, '~': 1, 'R': 1, 'S': 1, 'D': 1, ' ': 1, 'W': 1, 'T': 1, 'd': 1 };
+
+  // ---------------------------------------------------------------- wild pools
+  // Every base creature belongs to one place. Rarity turns into weight, so a
+  // common one is seen often and a legendary almost never. The two starters you
+  // did not pick are left out of every pool: they are not found in the grass.
+  function pool(habitat, rareOnly) {
+    const out = [];
+    const chosen = (state && typeof state.starter === 'string') ? state.starter : '';
+    const skip = (DEX && DEX.STARTERS) ? DEX.STARTERS : [];
+    for (const id in SPECIES) {
+      const s = SPECIES[id];
+      if (!s || s.from) continue;
+      if (skip.indexOf(id) >= 0) continue;
+      if (habitat && s.habitat !== habitat) continue;
+      const r = s.rarity || 2;
+      if (rareOnly) { if (r < 4) continue; }
+      const w = rareOnly ? 1 : (r <= 1 ? 6 : r === 2 ? 4 : r === 3 ? 2 : r === 4 ? 1 : 0);
+      if (!w) continue;
+      for (let i = 0; i < w; i++) out.push(id);
+    }
+    void chosen;
+    return out.length ? out : ['emberling'];
+  }
+
+  function pickWild(tab) {
+    const list = tab.mons || [];
+    const rare = tab.rare || [];
+    if (rare.length) {
+      const odds = state.grunt ? 0.07 : 0.02;
+      if (Math.random() < odds) return rare[Math.floor(Math.random() * rare.length)];
+    }
+    if (!list.length) return 'emberling';
+    return list[Math.floor(Math.random() * list.length)];
+  }
 
   function buildVillage() {
     const m = grid(26, 20, '.');
@@ -285,7 +398,10 @@
     house(m, 18, 3, 5, 4);
     house(m, 4, 13, 5, 4);
     house(m, 18, 13, 5, 4);
+    house(m, 14, 13, 4, 3);
     fill(m, 7, 7, 3, 2, '~');
+    fill(m, 6, 11, 4, 2, ',');
+    put(m, 0, 10, '=');
     m.id = 'village';
     m.name = 'MOSSBELL VILLAGE';
     m.spawn = { tx: 12, ty: 16 };
@@ -297,7 +413,19 @@
       npc('elder', 21, 7, 'down', 'village', 'OLD HALLOW', scriptElder)
     ];
     m.items = [item('sign', 14, 11, 'sign', 'A wooden sign: "SOUTH ROAD · TALL GRASS · DAMP HOLLOW CAVE"')];
-    m.warps = [{ x: 12, y: 18, w: 2, h: 1, to: 'route', tx: 21, ty: 2 }];
+    m.table = { mons: pool('town'), lv: [2, 4], rate: 0.1 };
+    m.warps = [
+      { x: 12, y: 18, w: 2, h: 1, to: 'route', tx: 21, ty: 2 },
+      { x: 0, y: 10, w: 1, h: 1, to: 'woods', tx: 2, ty: 12 }
+    ];
+    // every house in the village has a door you can walk through
+    m.doors = [
+      { tx: 5, ty: 6, to: 'center', into: true, label: 'CREATURE CENTER' },
+      { tx: 20, ty: 6, to: 'lab', into: true, label: 'RESEARCH LAB' },
+      { tx: 6, ty: 16, to: 'house', into: true, label: 'A HOUSE' },
+      { tx: 20, ty: 16, to: 'shop', into: true, label: 'THE ORB SHOP' },
+      { tx: 16, ty: 15, to: 'link', into: true, label: 'THE LINK STATION' }
+    ];
     return m;
   }
 
@@ -333,10 +461,13 @@
     put(m, 42, 13, 'R');
     put(m, 42, 15, 'R');
     put(m, 42, 14, 'D');
+    put(m, 42, 21, '=');
+    put(m, 43, 21, 'D');
+    put(m, 41, 21, '=');
     m.id = 'route';
     m.name = 'ROUTE ONE';
     m.spawn = { tx: 21, ty: 2 };
-    m.table = { mons: ['emberling', 'mossling', 'sparkit', 'dewdrop', 'zephyroo'], lv: [3, 6], rate: 0.15 };
+    m.table = { mons: pool('meadow'), rare: pool('meadow', 4), lv: [3, 6], rate: 0.15 };
     m.npcs = [
       npc('tavi', 14, 17, 'up', 'trainer', 'WING TAVI', scriptTavi),
       npc('odd', 31, 12, 'down', 'trainer', 'CAVE ODD', scriptOdd),
@@ -348,7 +479,12 @@
       item('orbsign', 19, 13, 'sign', 'ORBS ARE THROWN AT WEAK CREATURES. WEAKEN FIRST.')
     ];
     m.warps = [{ x: 21, y: 1, w: 2, h: 1, to: 'village', tx: 12, ty: 17 }];
-    m.doors = [{ tx: 42, ty: 14, to: 'cave', tx: 2, ty: 11, label: 'DAMP HOLLOW CAVE' }];
+    m.doors = [
+      { tx: 42, ty: 14, to: 'cave', tx: 2, ty: 11, label: 'DAMP HOLLOW CAVE' },
+      { tx: 6, ty: 19, to: 'dojo', into: true, label: 'THE DOJO' },
+      { tx: 12, ty: 19, to: 'house2', into: true, label: 'A SMALL HOUSE' },
+      { tx: 43, ty: 21, to: 'peaks', tx: 2, ty: 11, label: 'ASHEN PEAKS' }
+    ];
     return m;
   }
 
@@ -370,7 +506,7 @@
     m.id = 'cave';
     m.name = 'DAMP HOLLOW CAVE';
     m.spawn = { tx: 2, ty: 11 };
-    m.table = { mons: ['pebblit', 'nocturne', 'ironmaw', 'sparkit'], lv: [5, 8], rate: 0.1 };
+    m.table = { mons: pool('cave'), rare: pool('cave', 4), lv: [5, 8], rate: 0.1 };
     m.npcs = [
       npc('grunt', 26, 16, 'left', 'grunt', 'CINDER GRUNT', scriptGrunt),
       npc('miner', 8, 16, 'right', 'village', 'LOST MINER', scriptMiner)
@@ -380,10 +516,120 @@
     return m;
   }
 
-  const MAP_BUILD = { village: buildVillage, route: buildRoute, cave: buildCave };
+  // two more wild places, so the woods and the mountain have their own creatures
+  function buildWoods() {
+    const m = grid(30, 24, '.');
+    border(m, '#');
+    fill(m, 1, 11, 28, 2, '=');
+    fill(m, 14, 3, 2, 9, '=');
+    fill(m, 14, 18, 2, 5, '=');
+    fill(m, 4, 4, 6, 4, ',');
+    fill(m, 18, 5, 6, 4, ',');
+    fill(m, 6, 16, 7, 4, ',');
+    fill(m, 20, 15, 5, 4, ',');
+    fill(m, 22, 8, 4, 3, '~');
+    let seed = 31;
+    const rnd = function () { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    for (let i = 0; i < 90; i++) {
+      const x = 1 + Math.floor(rnd() * (m.w - 2));
+      const y = 1 + Math.floor(rnd() * (m.h - 2));
+      if (tileAt(m, x, y) !== '.') continue;
+      if (y >= 10 && y <= 12) continue;
+      if (x >= 13 && x <= 16) continue;
+      put(m, x, y, '#');
+    }
+    m.id = 'woods';
+    m.name = 'MOSSBELL WOODS';
+    m.spawn = { tx: 2, ty: 12 };
+    m.table = { mons: pool('forest'), rare: pool('forest', 4), lv: [4, 8], rate: 0.16 };
+    m.water = { mons: pool('water'), lv: [4, 9] };
+    m.npcs = [npc('elm', 8, 9, 'down', 'village', 'WOODWARDEN ELM', scriptWoods)];
+    m.items = [
+      item('pond', 21, 10, 'pond', 'THE POND'),
+      item('woodsign', 4, 12, 'sign', 'MOSSBELL WOODS. STAY ON THE PATH. THE GRASS BITES.')
+    ];
+    m.doors = [{ tx: 1, ty: 12, to: 'village', tx: 2, ty: 10, label: 'MOSSBELL VILLAGE' }];
+    return m;
+  }
+
+  function buildPeaks() {
+    const m = grid(26, 22, '.');
+    border(m, '#');
+    fill(m, 1, 10, 24, 2, '=');
+    fill(m, 12, 3, 2, 8, '=');
+    fill(m, 12, 17, 2, 4, '=');
+    fill(m, 4, 4, 5, 4, 'R');
+    fill(m, 18, 4, 5, 5, 'R');
+    fill(m, 4, 15, 4, 4, 'R');
+    fill(m, 19, 14, 4, 4, 'R');
+    let seed = 53;
+    const rnd = function () { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    for (let i = 0; i < 40; i++) {
+      const x = 1 + Math.floor(rnd() * (m.w - 2));
+      const y = 1 + Math.floor(rnd() * (m.h - 2));
+      if (tileAt(m, x, y) !== '.') continue;
+      if (y >= 9 && y <= 12) continue;
+      if (x >= 11 && x <= 14) continue;
+      put(m, x, y, 'S');
+    }
+    m.id = 'peaks';
+    m.name = 'ASHEN PEAKS';
+    m.spawn = { tx: 2, ty: 11 };
+    m.table = { mons: pool('mountain'), rare: pool('mountain', 4), lv: [7, 12], rate: 0.15 };
+    m.npcs = [npc('scout', 9, 11, 'down', 'village', 'SCOUT BRISK', scriptScout)];
+    m.items = [item('peaksign', 3, 10, 'sign', 'ASHEN PEAKS. STRONG CREATURES LIVE UP HERE. SO DO STORMS.')];
+    m.doors = [{ tx: 1, ty: 11, to: 'route', tx: 42, ty: 21, label: 'ROUTE ONE' }];
+    return m;
+  }
+
+  // the six interiors come from js/gbinteriors.js as plain data
+  const INTERIOR_IDS = { center: 1, shop: 1, lab: 1, house: 1, house2: 1, dojo: 1, link: 1 };
+  const ROLE_SCRIPT = {
+    nurse: scriptCenter, clerk: scriptClerk, prof: scriptLab,
+    keeper: scriptKeeper, kid: scriptKidHome, npc: scriptNeighbour, trainer: scriptDojo
+  };
+
+  function buildInterior(id) {
+    const src = (typeof window !== 'undefined' && window.__GBMAPS) ? window.__GBMAPS[id] : null;
+    if (!src) {
+      const m = grid(13, 9, '=');
+      border(m, 'B');
+      put(m, 6, 8, 'D');
+      m.id = id; m.name = 'A ROOM';
+      m.exit = { tx: 6, ty: 8 }; m.spawn = { tx: 6, ty: 7 };
+      m.npcs = []; m.items = [];
+      m.doors = [{ tx: 6, ty: 8, home: true, label: 'OUTSIDE' }];
+      return m;
+    }
+    const m = src({ grid: grid, put: put, fill: fill, border: border });
+    m.npcs = (m.npcs || []).map(function (n, i) {
+      return npc('i' + id + i, n.tx, n.ty, n.dir, n.role, n.name, ROLE_SCRIPT[n.role] || scriptNeighbour);
+    });
+    m.items = (m.items || []).map(function (it, i) {
+      return item(id + '_s' + i, it.tx, it.ty, 'sign', it.msg);
+    });
+    // indoors: stone wall around the room and a board floor inside
+    for (let y = 0; y < m.h; y++) {
+      for (let x = 0; x < m.w; x++) {
+        if (x === 0 || y === 0 || x === m.w - 1 || y === m.h - 1) put(m, x, y, 'W');
+        else if (tileAt(m, x, y) === 'B') put(m, x, y, 'T');
+        else if (tileAt(m, x, y) === '=' || tileAt(m, x, y) === '.') put(m, x, y, 'I');
+      }
+    }
+    put(m, m.exit.tx, m.exit.ty, 'd');
+    m.doors = [{ tx: m.exit.tx, ty: m.exit.ty, home: true, label: 'OUTSIDE' }];
+    m.table = null;
+    return m;
+  }
+
+  const MAP_BUILD = { village: buildVillage, route: buildRoute, cave: buildCave, woods: buildWoods, peaks: buildPeaks };
   const MAPS = {};
   function getMap(id) {
-    if (!MAPS[id]) MAPS[id] = (MAP_BUILD[id] || buildVillage)();
+    if (!MAPS[id]) {
+      if (MAP_BUILD[id]) MAPS[id] = MAP_BUILD[id]();
+      else if (INTERIOR_IDS[id]) MAPS[id] = buildInterior(id);
+      else MAPS[id] = buildVillage();
+    }
     return MAPS[id];
   }
 
@@ -413,12 +659,39 @@
   let menuView = 'root';
   let menuSel = 0;
   let battle = null;
-  let ally = null;
+  // One creature body for each knight. Co-op players never share a summon:
+  // each of the four knights keeps its own creature and its own output id.
+  const allies = { 1: null, 2: null, 3: null, 4: null };
+  function whoN(who) { return clamp(who | 0, 1, 4); }
+  function allyOf(who) { return allies[whoN(who)]; }
+  function setAlly(who, v) { allies[whoN(who)] = v; }
+  function summonKey(who) { const w = whoN(who); return w === 1 ? 'summon' : ('summon' + w); }
+  function playerFor(g, who) {
+    if (!g) return null;
+    const w = whoN(who);
+    const party = window.__party;
+    if (party && party.playerOf) return party.playerOf(g, w);
+    if (w === 1) return g.player || null;
+    return g['p' + w] || null;
+  }
   let collOpen = false;
   let csel = 0;
   let listStart = 0;
   let travel = 0;
   let encT = 0;
+  let fade = 0;
+  let shopOpen = false;
+  let shopSel = 0;
+  let starterOpen = false;
+  let starterSel = 0;
+  let starterAsk = false;
+  let evoBox = null;
+  let pendingEvo = null;
+  let gbToast = null;                // a level-up or travel notice inside the handheld
+  let dexSel = 0;
+  let dexTop = 0;
+  let shopMsg = '';
+  let shopMsgT = 0;
   let t = 0;
   let disabled = false;
   let touchA = false, touchB = false, touchDir = null;
@@ -451,8 +724,8 @@
     hero.moving = false;
     travel = 0;
     encT = 0.4;
-    cam.x = clamp(hero.x - W / 2, 0, Math.max(0, map.w * T - W));
-    cam.y = clamp(hero.y - H / 2, 0, Math.max(0, map.h * T - H));
+    cam.x = map.w * T <= W ? (map.w * T - W) / 2 : clamp(hero.x - W / 2, 0, map.w * T - W);
+    cam.y = map.h * T <= H ? (map.h * T - H) / 2 : clamp(hero.y - H / 2, 0, map.h * T - H);
     state.pos = { map: map.id, tx: px, ty: py };
     if (!keepPos) saveState();
   }
@@ -472,14 +745,15 @@
     const p = state.pos || { map: 'village', tx: 12, ty: 16 };
     setMap(p.map, p.tx, p.ty, true);
     say('level');
+    if (GBIN) GBIN.reset();
     if (!state.starter) {
       startDlg('THE SMALL MACHINE', [
         'The screen swallows you whole.',
         'Tall grass, a dirt road, a village ahead.',
-        'A gang called the Cinder Grunt took the road.',
-        'Find them. Catch what you can. Come back stronger.',
-        'ARROWS move  ·  ENTER talk  ·  ESC menu'
-      ], null);
+        'Three small creatures are waiting in a room with no door.',
+        'One of them is yours. Pick well.',
+        'ARROWS / PAD move  ·  ENTER / A talk  ·  ESC / B menu'
+      ], function () { openStarter(); });
     } else if (state.grunt) {
       startDlg('THE SMALL MACHINE', ['The road is quiet now.', 'Your creatures are waiting in the pack.']);
     }
@@ -499,7 +773,9 @@
       g.mode = 'play';
       if (g.player) g.player.iframes = Math.max(g.player.iframes || 0, 0.8);
       banner(g, 'THE SCREEN DIMS',
-        state.grunt ? 'PRESS V TO CALL A CREATURE  ·  ALL OF THEM ARE KEPT' : 'YOUR CREATURES ARE KEPT  ·  EQUIP THE GAME BOY AGAIN',
+        travelOpen(g)
+          ? 'PRESS V TO CALL A CREATURE  ·  GAME BOY IN THE PAUSE MENU RETURNS YOU'
+          : 'YOUR CREATURES ARE KEPT  ·  EQUIP THE GAME BOY AGAIN',
         '#9fe86a');
     }
     setBody('play');
@@ -509,29 +785,37 @@
 
   // ---------------------------------------------------------------- input
   function aPressed() {
-    return !!(just.Enter || just.KeyE || just.KeyZ || just.Space || touchA);
+    return !!(just.Enter || just.KeyE || just.KeyZ || just.Space || touchA || (GBIN && GBIN.just('a')));
   }
   function bPressed() {
-    return !!(just.Escape || just.KeyX || just.Backspace || touchB);
+    return !!(just.Escape || just.KeyX || just.Backspace || touchB || (GBIN && GBIN.just('b')));
   }
+  function menuPressed() {
+    return !!(just.KeyM || (GBIN && (GBIN.just('start') || GBIN.just('select'))));
+  }
+  // menu steps: a key fires once, a pad repeats after a short wait
+  function navUp() { return !!(just.ArrowUp || just.KeyW || (GBIN && GBIN.repeat('up'))); }
+  function navDown() { return !!(just.ArrowDown || just.KeyS || (GBIN && GBIN.repeat('down'))); }
+  function navLeft() { return !!(just.ArrowLeft || just.KeyA || (GBIN && GBIN.repeat('left'))); }
+  function navRight() { return !!(just.ArrowRight || just.KeyD || (GBIN && GBIN.repeat('right'))); }
   function padState() {
     return (typeof window !== 'undefined' && window.__pad && window.__pad.state) ? window.__pad.state : null;
   }
   function heldLeft() {
     const p = padState();
-    return !!(keys.KeyA || keys.ArrowLeft || (p && p.left));
+    return !!(keys.KeyA || keys.ArrowLeft || (p && p.left) || (GBIN && GBIN.down('left')));
   }
   function heldRight() {
     const p = padState();
-    return !!(keys.KeyD || keys.ArrowRight || (p && p.right));
+    return !!(keys.KeyD || keys.ArrowRight || (p && p.right) || (GBIN && GBIN.down('right')));
   }
   function heldUp() {
     const p = padState();
-    return !!(keys.KeyW || keys.ArrowUp || (p && p.up));
+    return !!(keys.KeyW || keys.ArrowUp || (p && p.up) || (GBIN && GBIN.down('up')));
   }
   function heldDown() {
     const p = padState();
-    return !!(keys.KeyS || keys.ArrowDown || (p && p.down));
+    return !!(keys.KeyS || keys.ArrowDown || (p && p.down) || (GBIN && GBIN.down('down')));
   }
 
   function readTouch() {
@@ -632,7 +916,7 @@
     if (!firstAlive()) { startDlg('EMPTY HANDS', ['You have no creature to send out.', 'Talk to Professor Alder in the village.']); return false; }
     encT = 1.2;
     const tab = map.table;
-    const sp = tab.mons[Math.floor(Math.random() * tab.mons.length)];
+    const sp = pickWild(tab);
     const lv = tab.lv[0] + Math.floor(Math.random() * (tab.lv[1] - tab.lv[0] + 1));
     state.seen[sp] = true;
     return startBattle('wild', [makeMon(sp, lv)], {});
@@ -677,12 +961,35 @@
     if (menuOpen) return true;
     const door = closestDoor();
     if (door) {
-      setMap(door.to, door.tx, door.ty);
+      if (door.home) {
+        // back out the way you came in, standing on the same doorstep
+        const b = state.returnPos || { map: 'village', tx: 12, ty: 15 };
+        setMap(b.map, b.tx, b.ty);
+      } else {
+        const ft = feetTile();
+        // the hero is already on the doorstep: come back to this same tile
+        state.returnPos = { map: map.id, tx: ft.tx, ty: ft.ty };
+        saveState();
+        if (door.into) setMap(door.to);
+        else setMap(door.to, door.tx, door.ty);
+      }
+      fade = 0.34;
       say('jump');
       return true;
     }
     const obj = closestObj();
     if (!obj) return false;
+    if (obj.kind === 'pond') {
+      if (!firstAlive()) { startDlg('EMPTY HANDS', ['You have no creature to send out.']); return true; }
+      const wtab = (map && map.water) ? map.water : { mons: pool('water'), lv: [4, 9] };
+      const wsp = wtab.mons[Math.floor(Math.random() * wtab.mons.length)];
+      const wlv = wtab.lv[0] + Math.floor(Math.random() * (wtab.lv[1] - wtab.lv[0] + 1));
+      state.seen[wsp] = true;
+      startDlg('THE POND', ['Something ripples under the surface.', 'You call your creature to the edge.'], function () {
+        startBattle('wild', [makeMon(wsp, wlv)], {});
+      });
+      return true;
+    }
     if (obj.kind === 'orb' || obj.kind === 'sign') {
       if (obj.kind === 'orb') {
         if (state.taken[obj.id]) { startDlg('EMPTY', ['Nothing left in here.']); return true; }
@@ -736,17 +1043,10 @@
       startDlg('PROFESSOR ALDER', [
         'A knight, pulled through a little screen. How wonderful.',
         'The Cinder Grunt took the south road and sealed the cave.',
-        'Take this Mossling. It is small. It is stubborn.',
-        'Here are orbs. Weaken a wild creature, then throw one.',
-        'And knight: bring every creature home with you.'
-      ], function () {
-        const m = addMon('mossling', 5);
-        state.starter = true;
-        state.orbs = Math.min(99, state.orbs + 8);
-        saveState();
-        banner(g, 'MOSSLING JOINS YOU', 'ORBS ' + state.orbs + '  ·  TALK TO IT IN THE MENU', '#9fe86a');
-        say('pickup');
-      });
+        'But first: three creatures are waiting. One of them is yours.',
+        'Look at all three. Then choose. You cannot have two.'
+      ], function () { openStarter(); });
+      void g;
       return;
     }
     startDlg('PROFESSOR ALDER', [
@@ -821,6 +1121,126 @@
       startBattle('grunt', TRAINERS.grunt.team.map(function (x) { return makeMon(x[0], x[1]); }),
         { trainer: 'grunt', name: TRAINERS.grunt.name, reward: TRAINERS.grunt.reward });
     });
+  }
+
+  // ---------------------------------------------------------------- the keepers
+  const SHOP = [
+    { name: '5 ORBS', gold: 150, give: function () { state.orbs = Math.min(99, state.orbs + 5); } },
+    { name: '12 ORBS', gold: 320, give: function () { state.orbs = Math.min(99, state.orbs + 12); } },
+    { name: '2 POTIONS', gold: 200, give: function () { state.potions = Math.min(99, state.potions + 2); } },
+    { name: 'FULL HEAL', gold: 80, give: function () { healAll(); } }
+  ];
+
+  function goldOf() {
+    return (GAME && GAME.run && GAME.run.gold) ? Math.max(0, Math.round(GAME.run.gold)) : 0;
+  }
+
+  function spendGold(n) {
+    if (!GAME || !GAME.run) return false;
+    if (goldOf() < n) return false;
+    GAME.run.gold -= n;
+    try { if (window.__save && window.__save.save) window.__save.save(); } catch (e) { /* no save */ }
+    return true;
+  }
+
+  function scriptCenter() {
+    healAll();
+    say('flask');
+    startDlg('NURSE WREN', [
+      'Every creature on your list is mended.',
+      'No coin. A hurt creature is a locked door.',
+      'Come back whenever the road is unkind.'
+    ]);
+  }
+
+  function scriptClerk() {
+    shopOpen = true;
+    shopSel = 0;
+    say('pickup');
+  }
+
+  function scriptLab() {
+    const first = state.mons[0];
+    const sp = first ? SPECIES[first.sp] : null;
+    const lines = [
+      'PROFESSOR ALDER, at your service.',
+      'A creature grows with every fight.',
+      'At the right level it can change shape. We call it evolution.',
+      'If it asks and you say later, it will ask again next level.',
+      'Habitats matter: woods, caves, mountains and water keep different creatures.'
+    ];
+    if (first && sp) {
+      const ev = nextEvo(first);
+      if (ev) lines.push(sp.name + ' WILL CHANGE AT LV ' + ev.lv + '.');
+      else lines.push(sp.name + ' HAS REACHED ITS LAST FORM.');
+    }
+    startDlg('PROFESSOR ALDER', lines);
+  }
+
+  function scriptKeeper() {
+    if (state.taken.homeGift) { startDlg('KEEPER MOSS', ['The kettle is on. Sit a while.']); return; }
+    state.taken.homeGift = true;
+    state.potions = Math.min(99, state.potions + 2);
+    saveState();
+    startDlg('KEEPER MOSS', [
+      'You are the one from the small machine?',
+      'Take these two potions. The cave is not gentle.',
+      'My boy went up the peaks and came back with a bird that talks. Imagine.'
+    ], null);
+  }
+
+  function scriptKidHome() {
+    startDlg('TILLY', [
+      'The peak creatures are stronger but they are not unfair.',
+      'Bring something that hits water hard.',
+      'And if a big rock looks at you, that is a creature. Run or catch it.'
+    ]);
+  }
+
+  function scriptNeighbour() {
+    startDlg('OLD BRAMBLE', [
+      'Before the Grunt, before the machine, this was just a road.',
+      'Everything with a name came from somewhere.',
+      'The book in your menu remembers all of them. Even the ones you only saw.'
+    ]);
+  }
+
+  function scriptDojo() {
+    if (!firstAlive()) { startDlg('DOJO MASTER', ['No creature, no lesson.']); return; }
+    const lv = Math.max(3, Math.round(teamLevel()));
+    const picks = pool('meadow');
+    const a = picks[Math.floor(Math.random() * picks.length)];
+    const b = picks[Math.floor(Math.random() * picks.length)];
+    startDlg('DOJO MASTER', [
+      'Training is free. Losing is also free.',
+      'Two of mine, level ' + lv + '. No orbs change hands.',
+      'Ready?'
+    ], function () {
+      startBattle('trainer', [makeMon(a, lv), makeMon(b, lv)], { name: 'DOJO MASTER', reward: {} });
+    });
+  }
+
+  function scriptWoods() {
+    startDlg('WOODWARDEN ELM', [
+      'The woods keep their own creatures. So does the pond.',
+      'Stand at the water and press the talk button. Something will answer.',
+      'Nothing here is a copy of anything else. Look closely.'
+    ]);
+  }
+
+  function scriptScout() {
+    startDlg('SCOUT BRISK', [
+      'Rare things live high up. I have seen three and caught none.',
+      'Since the Grunt fell, the rare ones come out more often.',
+      'Bring orbs. Bring many.'
+    ]);
+  }
+
+  function teamLevel() {
+    if (!state.mons.length) return 5;
+    let n = 0;
+    for (const m of state.mons) n += m.lv;
+    return n / state.mons.length;
   }
 
   // ---------------------------------------------------------------- battles
@@ -1059,6 +1479,35 @@
     return null;
   }
 
+  // every win feeds the creature that fought. The bar and the level-up
+  // message read the same numbers that are written to the save.
+  function awardXp(mon, amount) {
+    if (!mon) return { gain: 0, levels: 0, capped: false };
+    const gain = Math.max(0, Math.round(amount || 0));
+    let levels = 0;
+    let capped = false;
+    mon.xp = Math.max(0, (mon.xp | 0) + gain);
+    while (mon.lv < MAXLV && mon.xp >= xpNeed(mon.lv)) {
+      mon.xp -= xpNeed(mon.lv);
+      mon.lv++;
+      const old = mon.maxHp;
+      mon.maxHp = maxHpOf(mon.sp, mon.lv);
+      mon.hp = Math.min(mon.maxHp, mon.hp + (mon.maxHp - old) + 6);
+      levels++;
+      if (mon.waitEvo && mon.lv > mon.waitEvo) mon.waitEvo = 0;
+    }
+    if (mon.lv >= MAXLV) { mon.xp = 0; if (levels) capped = true; }
+    mon.xpNext = mon.lv >= MAXLV ? 0 : xpNeed(mon.lv);
+    if (levels) {
+      gbToast = {
+        text: SPECIES[mon.sp].name + ' REACHED LV ' + mon.lv + (capped ? '  ·  MAX LEVEL' : ''),
+        sub: 'HP ' + mon.hp + ' / ' + mon.maxHp + '  ·  ATK ' + SPECIES[mon.sp].atk + '  ·  DEF ' + SPECIES[mon.sp].def,
+        t: 3.2, uid: mon.uid
+      };
+    }
+    return { gain, levels, capped };
+  }
+
   function finishBattle(kind) {
     const b = battle;
     if (!b) return;
@@ -1067,19 +1516,21 @@
 
     if (kind === 'win') {
       state.wins++;
-      const gain = 10 + foe.lv * 5;
+      const bossFight = !!(b.opts.trainer === 'grunt' || b.opts.trainer === 'gym');
+      const gain = 10 + foe.lv * 5 + (bossFight ? 40 : 0);
       if (mine) {
-        mine.xp += gain;
-        let ups = 0;
-        while (mine.lv < 30 && mine.xp >= mine.lv * 18) {
-          mine.xp -= mine.lv * 18;
-          mine.lv++;
-          const old = mine.maxHp;
-          mine.maxHp = maxHpOf(mine.sp, mine.lv);
-          mine.hp = Math.min(mine.maxHp, mine.hp + (mine.maxHp - old) + 6);
-          ups++;
+        const got = awardXp(mine, gain);
+        b.xpGain = got.gain;
+        b.levelUps = got.levels;
+        b.resultText = got.levels
+          ? (SPECIES[mine.sp].name + ' GREW TO LV ' + mine.lv + '!' +
+            (mine.lv >= MAXLV ? '  MAX LEVEL.' : '  ' + mine.xp + ' / ' + xpNeed(mine.lv) + ' XP.'))
+          : (SPECIES[mine.sp].name + ' GAINED ' + got.gain + ' XP  ·  ' +
+            (mine.lv >= MAXLV ? 'MAX LEVEL' : mine.xp + ' / ' + xpNeed(mine.lv)));
+        if (got.levels) {
+          const ev = evoReady(mine);
+          if (ev) pendingEvo = { uid: mine.uid, to: ev.to };
         }
-        if (ups) b.resultText = SPECIES[mine.sp].name + ' GREW TO LV ' + mine.lv + '!';
       }
       if (b.opts.trainer) {
         const id = b.opts.trainer;
@@ -1087,7 +1538,10 @@
         const rw = b.opts.reward || {};
         if (rw.orbs) state.orbs = Math.min(99, state.orbs + rw.orbs);
         if (rw.potions) state.potions = Math.min(99, state.potions + rw.potions);
-        if (id === 'grunt') state.grunt = true;
+        if (id === 'grunt') {
+          state.grunt = true;
+          markTravel(GAME);
+        }
         if (id === 'gym') state.champion = true;
       }
       b.result = 'WIN';
@@ -1137,10 +1591,17 @@
         'The Grunt is beaten. The cave falls quiet.',
         'A voice from the screen: "Well done, knight."',
         'Your creatures can leave this world with you now.',
-        'In Hollow Vigil, press V to call one.'
+        'In Hollow Vigil, press Q for your summons, or V for the collection.',
+        'The door between the worlds is open. Use the GAME BOY in the pause screen.'
       ]);
       saveState();
-      if (GAME) banner(GAME, 'CREATURES ANSWER YOU', 'PRESS V IN HOLLOW VIGIL TO SUMMON ONE', '#9fe86a');
+      markTravel(GAME);
+      if (GAME) banner(GAME, 'CREATURES ANSWER YOU', 'PRESS V IN HOLLOW VIGIL  ·  THE WORLDS ARE LINKED', '#9fe86a');
+    }
+    if (pendingEvo) {
+      const pe = pendingEvo;
+      pendingEvo = null;
+      openEvo(pe.uid, pe.to);
     }
   }
 
@@ -1184,8 +1645,8 @@
 
     if (b.phase === 'menu') {
       const n = actions().length;
-      if (just.ArrowUp || just.KeyW) { b.sel = (b.sel + n - 1) % n; say('swing'); }
-      if (just.ArrowDown || just.KeyS) { b.sel = (b.sel + 1) % n; say('swing'); }
+      if (navUp()) { b.sel = (b.sel + n - 1) % n; say('swing'); }
+      if (navDown()) { b.sel = (b.sel + 1) % n; say('swing'); }
       if (aPressed()) { resolve(); return; }
       return;
     }
@@ -1222,45 +1683,60 @@
     say('miss');
   }
 
-  function summonUid(uid) {
-    if (!state.grunt) return false;
+  function summonUid(uid, who) {
+    // a caught creature is yours at once. The boss only opens the door between
+    // the worlds; it never keeps a creature in its ball.
+    // a creature that went down in this run waits for the next one
+    if (window.__companion && window.__companion.down && window.__companion.down('gb:' + uid)) return false;
     const mon = monByUid(uid);
     if (!mon) return false;
     const g = GAME;
-    if (!g || !g.player || inGb) return false;
-    state.summon = uid;
+    const w = whoN(who);
+    const p = playerFor(g, w);
+    if (!g || !p || inGb) return false;
+    state[summonKey(w)] = uid;
     saveState();
-    const p = g.player;
-    ally = {
-      uid: mon.uid, sp: mon.sp, lv: mon.lv,
+    setAlly(w, {
+      uid: mon.uid, sp: mon.sp, lv: mon.lv, who: w, owner: mon.owner,
       x: p.x - 26, y: p.y - 4, face: p.face || 1,
-      hpMax: 20 + mon.lv * 5, hp: 20 + mon.lv * 5,
+      hpMax: creatureHp(mon.lv), hp: creatureHp(mon.lv),
       cd: 1.1, t: 0, tank: SPECIES[mon.sp].ability === 'guard',
       beams: [], down: 0, guardT: 2.5, hurt: 0
-    };
-    banner(g, SPECIES[mon.sp].name + ' ANSWERS', 'IT FIGHTS AT YOUR SIDE  ·  V TO CHANGE', '#9fe86a');
+    });
+    banner(g, SPECIES[mon.sp].name + ' ANSWERS', 'IT FIGHTS AT YOUR SIDE', '#9fe86a');
     say('cast');
     spark(g, p.x + p.w / 2, p.y + p.h / 2, 16, SPECIES[mon.sp].light, 120, 0.5);
     return true;
   }
 
-  function dismissAlly() {
+  // a creature that fights in the world needs enough health to stay a while
+  function creatureHp(lv) { return 36 + (lv | 0) * 7; }
+
+  function dismissAlly(who) {
+    const w = whoN(who);
+    const ally = allyOf(w);
     if (!ally) return false;
     const g = GAME;
-    if (g && g.player) spark(g, ally.x, ally.y - 10, 10, '#9fe86a', 90, 0.4);
-    ally = null;
-    state.summon = null;
+    spark(g, ally.x, ally.y - 10, 10, '#9fe86a', 90, 0.4);
+    setAlly(w, null);
+    state[summonKey(w)] = null;
     saveState();
-    if (g) banner(g, 'CREATURE DISMISSED', 'PRESS V TO CALL ANOTHER', '#8c929e');
+    banner(g, 'CREATURE DISMISSED', w === 1 ? 'R CALLS ANOTHER  ·  V TO BROWSE' : ('PLAYER ' + w + ' CAN CALL ANOTHER'), '#8c929e');
     return true;
   }
 
-  function toggleSummon() {
-    if (!state.grunt || !state.mons.length) return false;
+  // the collection panel's ENTER: one system, so it goes through the panel's list
+  function toggleSummon(who) {
+    if (!state.mons.length) return false;
+    const w = whoN(who);
     const mon = state.mons[clamp(csel, 0, state.mons.length - 1)];
     if (!mon) return false;
-    if (ally && ally.uid === mon.uid) return dismissAlly();
-    return summonUid(mon.uid);
+    if (window.__summon && window.__summon.summonCreature) {
+      return !!window.__summon.summonCreature(mon.uid, w);
+    }
+    const ally = allyOf(w);
+    if (ally && ally.uid === mon.uid) return dismissAlly(w);
+    return summonUid(mon.uid, w);
   }
 
   function tickCollection(g) {
@@ -1277,17 +1753,16 @@
       }
     }
     if (just.Enter || just.KeyE || just.Space) {
-      if (state.grunt) toggleSummon();
-      else say('miss');
+      toggleSummon();
       return;
     }
     if (just.Escape || just.KeyV || just.KeyX) closeCollection();
   }
 
   // ---------------------------------------------------------------- ally combat
-  function nearestTarget(g) {
+  function nearestTarget(g, who) {
     let best = null, bd = 340;
-    const p = g.player;
+    const p = playerFor(g, who);
     if (!p) return null;
     if (g.boss && !g.boss.dead) {
       const b = g.boss;
@@ -1302,27 +1777,52 @@
     return best;
   }
 
-  function hurtTarget(g, tgt, dmg, color) {
+  function hurtTarget(g, tgt, dmg, color, who) {
     if (!tgt) return;
+    const obj = tgt.obj;
+    const wasAlive = !!(obj && !obj.dead);
     if (tgt.kind === 'boss') {
-      if (typeof damageBoss === 'function') damageBoss(g, tgt.obj, dmg, tgt.obj.x + tgt.obj.w / 2, false);
+      if (typeof damageBoss === 'function') damageBoss(g, obj, dmg, obj.x + obj.w / 2, false);
     } else if (typeof damageEnemy === 'function') {
-      damageEnemy(g, tgt.obj, dmg, tgt.obj.x + tgt.obj.w / 2, false);
+      damageEnemy(g, obj, dmg, obj.x + obj.w / 2, false);
     }
     spark(g, tgt.x, tgt.y, 10, color || '#ffd06a', 140, 0.4);
+    // the creature that lands the last blow learns from it, in Hollow Vigil too
+    if (wasAlive && obj && obj.dead) {
+      const ally = allyOf(who || 1);
+      const mon = ally ? monByUid(ally.uid) : null;
+      if (mon) {
+        const got = awardXp(mon, tgt.kind === 'boss' ? 70 + mon.lv * 4 : 10 + mon.lv * 2);
+        mon.hp = Math.max(0, Math.min(mon.maxHp, mon.hp));
+        saveState();
+        if (got.levels) {
+          if (ally) { ally.lv = mon.lv; ally.hpMax = creatureHp(mon.lv); }
+          if (g) banner(g, SPECIES[mon.sp].name + ' GREW TO LV ' + mon.lv,
+            'HP ' + mon.hp + '/' + mon.maxHp + '  ·  ' + (mon.lv >= MAXLV ? 'MAX LEVEL' : (mon.xp + ' / ' + xpNeed(mon.lv) + ' XP')),
+            '#9fe86a');
+        } else if (g && typeof floatText === 'function') {
+          floatText(g, obj.x + obj.w / 2, obj.y - 14, '+' + got.gain + ' XP', '#9fe86a', 7);
+        }
+      }
+    }
   }
 
-  function fireAbility(g) {
+  function fireAbility(g, who) {
+    const w = whoN(who);
+    const ally = allyOf(w);
+    if (!ally) return;
     const mon = monByUid(ally.uid);
-    if (!mon) { ally = null; return; }
+    if (!mon) { setAlly(w, null); return; }
     const ab = SPECIES[mon.sp].ability;
     const lv = mon.lv;
-    const p = g.player;
+    const p = playerFor(g, w);
+    if (!p) return;
 
     if (ab === 'heal') {
       if (p.hp < p.maxHp) {
         const h = 4 + Math.round(lv * 0.9);
-        if (typeof healPlayer === 'function') healPlayer(g, h);
+        if (w === 1 && typeof healPlayer === 'function') healPlayer(g, h);
+        else if (p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + h);
         spark(g, p.x + p.w / 2, p.y + p.h / 2, 12, '#9fe8ff', 90, 0.5);
         ally.cd = 3.6;
       } else ally.cd = 1.2;
@@ -1334,40 +1834,43 @@
       spark(g, ally.x, ally.y - 10, 8, '#9ad0ff', 70, 0.5);
       return;
     }
-    const tgt = nearestTarget(g);
+    const tgt = nearestTarget(g, w);
     if (!tgt) { ally.cd = 0.6; return; }
 
     if (ab === 'bolt') {
-      hurtTarget(g, tgt, 4 + Math.round(lv * 1.1), '#fff6a0');
+      hurtTarget(g, tgt, 4 + Math.round(lv * 1.1), '#fff6a0', w);
       let second = null, bd = 150;
       for (const e of g.enemies) {
         if (!e || e.dead || e === tgt.obj) continue;
         const d = Math.hypot(e.x + e.w / 2 - tgt.x, e.y + e.h / 2 - tgt.y);
         if (d < bd) { bd = d; second = { kind: 'enemy', obj: e, x: e.x + e.w / 2, y: e.y + e.h / 2 }; }
       }
-      if (second) hurtTarget(g, second, 2 + Math.round(lv * 0.6), '#fff6a0');
+      if (second) hurtTarget(g, second, 2 + Math.round(lv * 0.6), '#fff6a0', w);
       ally.beams.push({ x1: ally.x, y1: ally.y - 12, x2: tgt.x, y2: tgt.y, t: 0.28, color: '#fff6a0', kind: 'bolt' });
       ally.cd = 2.9;
     } else if (ab === 'flame') {
-      hurtTarget(g, tgt, 4 + Math.round(lv * 1.3), '#ffb35c');
+      hurtTarget(g, tgt, 4 + Math.round(lv * 1.3), '#ffb35c', w);
       ally.beams.push({ x1: ally.x, y1: ally.y - 12, x2: tgt.x, y2: tgt.y, t: 0.25, color: '#ffb35c', kind: 'line' });
       ally.cd = 2.7;
     } else if (ab === 'lash') {
-      hurtTarget(g, tgt, 4 + Math.round(lv * 1.2), '#9fe86a');
+      hurtTarget(g, tgt, 4 + Math.round(lv * 1.2), '#9fe86a', w);
       ally.beams.push({ x1: ally.x, y1: ally.y - 10, x2: tgt.x, y2: tgt.y, t: 0.25, color: '#9fe86a', kind: 'line' });
       ally.cd = 3.0;
     } else if (ab === 'dive') {
-      hurtTarget(g, tgt, 5 + Math.round(lv * 1.5), '#d8f6ff');
+      hurtTarget(g, tgt, 5 + Math.round(lv * 1.5), '#d8f6ff', w);
       ally.beams.push({ x1: ally.x, y1: ally.y - 30, x2: tgt.x, y2: tgt.y, t: 0.22, color: '#d8f6ff', kind: 'line' });
       ally.cd = 3.3;
     } else if (ab === 'drain') {
-      hurtTarget(g, tgt, 3 + Math.round(lv * 1.0), '#c0a8ff');
+      hurtTarget(g, tgt, 3 + Math.round(lv * 1.0), '#c0a8ff', w);
       const h = 2 + Math.round(lv * 0.3);
-      if (p.hp < p.maxHp && typeof healPlayer === 'function') healPlayer(g, h);
+      if (p.hp < p.maxHp && typeof healPlayer === 'function') {
+        if (w === 1) healPlayer(g, h);
+        else p.hp = Math.min(p.maxHp, p.hp + h);
+      }
       ally.beams.push({ x1: ally.x, y1: ally.y - 10, x2: tgt.x, y2: tgt.y, t: 0.25, color: '#c0a8ff', kind: 'line' });
       ally.cd = 3.0;
     } else {
-      hurtTarget(g, tgt, 6 + Math.round(lv * 1.8), '#ffd06a');
+      hurtTarget(g, tgt, 6 + Math.round(lv * 1.8), '#ffd06a', w);
       ally.beams.push({ x1: ally.x, y1: ally.y - 8, x2: tgt.x, y2: tgt.y, t: 0.3, color: '#ffd06a', kind: 'line' });
       ally.cd = 4.0;
       if (g.shake !== undefined) g.shake = Math.min(9, g.shake + 3);
@@ -1375,9 +1878,12 @@
     say('cast');
   }
 
-  function tickAlly(g, dt) {
+  function tickAlly(g, dt, who) {
+    const w = whoN(who);
+    const ally = allyOf(w);
     if (!ally) return;
-    const p = g.player;
+    if (ally.dead) return;                 // a defeated creature fights no more
+    const p = playerFor(g, w);
     if (!p || p.dead || !g.level) return;
     for (let i = ally.beams.length - 1; i >= 0; i--) {
       ally.beams[i].t -= dt;
@@ -1400,7 +1906,355 @@
       if (ally.guardT <= 0) { ally.guardT = 3.2; spark(g, ally.x, ally.y - 10, 6, '#9ad0ff', 60, 0.4); }
     }
     ally.cd -= dt;
-    if (ally.cd <= 0) fireAbility(g);
+    if (ally.cd <= 0) fireAbility(g, w);
+  }
+
+  // ---------------------------------------------------------------- starters
+  function starters() {
+    const list = (DEX && DEX.STARTERS) ? DEX.STARTERS.slice(0, 3) : ['mossling', 'emberling', 'dewdrop'];
+    return list.filter(function (id) { return !!SPECIES[id]; });
+  }
+
+  function openStarter() {
+    starterOpen = true;
+    starterSel = 0;
+    starterAsk = false;
+    say('level');
+  }
+
+  function chooseStarter(id) {
+    if (!SPECIES[id] || state.starter) return false;
+    const m = addMon(id, 5);
+    if (!m) return false;
+    state.starter = id;
+    state.orbs = Math.min(99, state.orbs + 8);
+    state.potions = Math.min(99, state.potions + 2);
+    saveState();
+    starterOpen = false;
+    starterAsk = false;
+    banner(GAME, SPECIES[id].name + ' IS YOURS', 'ORBS 8  ·  POTIONS 2  ·  THE OTHER TWO STAY WILD', '#9fe86a');
+    say('pickup');
+    startDlg('PROFESSOR ALDER', [
+      'A good choice. It chose you back, which is rarer.',
+      'Weaken a wild one before you throw. A fainted creature stays wild.',
+      'The other two will not come to you. That is what a first choice means.'
+    ]);
+    return true;
+  }
+
+  function tickStarter() {
+    const n = starters().length;
+    if (!n) { starterOpen = false; return; }
+    if (navLeft()) { starterSel = (starterSel + n - 1) % n; starterAsk = false; say('swing'); }
+    if (navRight()) { starterSel = (starterSel + 1) % n; starterAsk = false; say('swing'); }
+    if (bPressed()) {
+      if (starterAsk) { starterAsk = false; say('miss'); }
+      return;
+    }
+    if (!aPressed()) return;
+    if (!starterAsk) { starterAsk = true; say('swing'); return; }
+    chooseStarter(starters()[starterSel]);
+  }
+
+  function statBar(x, y, w, v, max, col) {
+    rect(x, y, w, 5, 'rgba(20,32,20,0.16)');
+    rect(x, y, Math.max(2, Math.round(w * Math.min(1, v / max))), 5, col);
+  }
+
+  // one XP bar, drawn the same way in the collection, the party and the battle
+  function drawXpBar(x, y, w, mon, opts) {
+    const o = opts || {};
+    if (!mon) return null;
+    const maxed = mon.lv >= MAXLV;
+    const need = xpNeed(mon.lv);
+    const ratio = maxed ? 1 : clamp((mon.xp | 0) / Math.max(1, need), 0, 1);
+    const h = o.h || 6;
+    rect(x, y, w, h, o.track || 'rgba(20,32,20,0.20)');
+    rect(x, y, Math.max(2, Math.round(w * ratio)), h, maxed ? (o.max || '#8a9a6a') : (o.color || '#5fb85a'));
+    if (o.label !== false) {
+      const label = maxed ? 'MAX LEVEL' : (mon.xp + ' / ' + need + ' XP  ·  ' + Math.round(ratio * 100) + '%');
+      text(label, o.right ? x + w : x + w, y - (o.above || 10), o.size || 6, o.text || '#4a5a3a', 'right');
+    }
+    return { maxed, need, ratio };
+  }
+
+  function drawStarter() {
+    if (!starterOpen) return;
+    rect(0, 0, W, H, '#f4ecc8');
+    for (let y = 0; y < H; y += 8) rect(0, y, W, 3, 'rgba(120,140,90,0.10)');
+    text('CHOOSE YOUR FIRST CREATURE', W / 2, 14, 13, C.ink, 'center');
+    text('THREE WERE LEFT FOR YOU. ONE WILL WALK OUT OF HERE.', W / 2, 33, 7, '#4a5a3a', 'center');
+    const list = starters();
+    for (let i = 0; i < list.length; i++) {
+      const id = list[i], s = SPECIES[id];
+      if (!s) continue;
+      const x = 18 + i * 206, y = 46, w = 190, h = 226;
+      const on = i === starterSel;
+      box(x, y, w, h, on ? '#fffaf0' : C.paper, C.ink);
+      if (on) {
+        rect(x - 3, y - 3, w + 6, 3, '#e0a63a');
+        rect(x - 3, y + h, w + 6, 3, '#e0a63a');
+        rect(x - 3, y - 3, 3, h + 6, '#e0a63a');
+        rect(x + w, y - 3, 3, h + 6, '#e0a63a');
+      }
+      drawCreature(id, x + 55, y + 8, 80, {});
+      text(s.name, x + w / 2, y + 94, 10, s.dark, 'center');
+      rect(x + 26, y + 110, w - 52, 12, s.body);
+      text(String(s.type).toUpperCase(), x + w / 2, y + 112, 7, '#fffaf0', 'center');
+      const note = wrap(s.note || '', 28).slice(0, 3);
+      for (let k = 0; k < note.length; k++) text(note[k], x + 9, y + 130 + k * 9, 6, C.ink);
+      statBar(x + 36, y + 168, 96, s.hp, 20, '#c05a5a'); text('HP', x + 10, y + 167, 6, C.ink);
+      statBar(x + 36, y + 179, 96, s.atk, 20, '#c07a3a'); text('ATK', x + 8, y + 178, 6, C.ink);
+      statBar(x + 36, y + 190, 96, s.def, 20, '#4a7ac8'); text('DEF', x + 8, y + 189, 6, C.ink);
+      statBar(x + 36, y + 201, 96, s.spd, 20, '#4a9a5a'); text('SPD', x + 8, y + 200, 6, C.ink);
+      const ev = s.evo && s.evo[0];
+      text(ev ? 'GROWS AT LV ' + ev.lv : 'LAST FORM', x + w / 2, y + h - 14, 6, '#5a6a4a', 'center');
+    }
+    if (starterAsk) {
+      const s = SPECIES[list[starterSel]] || {};
+      rect(84, 284, 472, 34, '#fffaf0');
+      rect(84, 284, 472, 2, '#e0a63a');
+      rect(84, 316, 472, 2, '#e0a63a');
+      text('TAKE ' + (s.name || 'IT') + '?    A = YES    B = LOOK AGAIN', W / 2, 294, 8, C.ink, 'center');
+    } else {
+      text('\u25C0   LEFT / RIGHT   \u25B6', W / 2, 288, 8, C.ink, 'center');
+      text('A = CHOOSE    ' + (GBIN ? GBIN.label() : 'KEYS'), W / 2, 304, 7, '#4a5a3a', 'center');
+    }
+  }
+
+  // ---------------------------------------------------------------- evolution
+  function evoReady(mon) {
+    const s = mon ? SPECIES[mon.sp] : null;
+    if (!s || !s.evo || !s.evo.length) return null;
+    for (const e of s.evo) {
+      if (!SPECIES[e.to]) continue;
+      if (mon.lv >= e.lv && mon.waitEvo !== e.lv) return e;
+    }
+    return null;
+  }
+
+  function nextEvo(mon) {
+    const s = mon ? SPECIES[mon.sp] : null;
+    if (!s || !s.evo || !s.evo.length) return null;
+    let pick = null;
+    for (const e of s.evo) {
+      if (!SPECIES[e.to]) continue;
+      if (!pick || e.lv < pick.lv) pick = e;
+    }
+    return pick;
+  }
+
+  function openEvo(uid, to) {
+    if (!monByUid(uid) || !SPECIES[to]) return false;
+    evoBox = { uid: uid, to: to, phase: 'ask', t: 0 };
+    say('level');
+    return true;
+  }
+
+  // the chosen one changes shape: same body, same level, new name and numbers
+  function evolveMon(uid, to) {
+    const m = monByUid(uid);
+    if (!m || !SPECIES[to] || to === m.sp) return false;
+    m.sp = to;
+    m.maxHp = maxHpOf(to, m.lv);
+    m.hp = Math.min(m.maxHp, Math.max(1, m.hp + 4));
+    m.waitEvo = 0;
+    state.seen[to] = true;
+    state.caught[to] = true;
+    saveState();
+    return true;
+  }
+
+  function tickEvo() {
+    const e = evoBox;
+    if (!e) return;
+    e.t += 0.016;
+    if (e.phase === 'ask') {
+      if (bPressed()) {
+        const m = monByUid(e.uid);
+        if (m) { m.waitEvo = (nextEvo(m) || {}).lv || 0; saveState(); }
+        evoBox = null;
+        startDlg('PROFESSOR ALDER', ['Later, then. It will ask again when it is ready.']);
+        return;
+      }
+      if (aPressed()) { e.phase = 'anim'; e.t = 0; say('bossdie'); }
+      return;
+    }
+    if (e.phase === 'anim') {
+      if (e.t > 1.15) {
+        evolveMon(e.uid, e.to);
+        e.phase = 'done';
+        e.t = 0;
+        say('pickup');
+      }
+      return;
+    }
+    if (e.phase === 'done' && e.t > 0.8 && (aPressed() || bPressed())) {
+      const m = monByUid(e.uid);
+      evoBox = null;
+      if (m) banner(GAME, SPECIES[m.sp].name + ' HAS EVOLVED', 'NEW FORM  ·  NEW MOVES  ·  SAME FRIEND', '#9fe86a');
+    }
+  }
+
+  function drawEvo() {
+    const e = evoBox;
+    if (!e) return;
+    const m = monByUid(e.uid);
+    if (!m) { evoBox = null; return; }
+    const oldS = SPECIES[m.sp], newS = SPECIES[e.to];
+    rect(0, 0, W, H, '#101a12');
+    for (let i = 0; i < 40; i++) {
+      const x = (i * 97) % W, y = (i * 53 + Math.floor(e.t * 40)) % H;
+      rect(x, y, 2, 2, 'rgba(159,232,106,0.25)');
+    }
+    const cx = W / 2 - 70, cy = 52;
+    if (e.phase === 'ask') {
+      drawCreature(m.sp, cx, cy, 140, {});
+      text('WHAT?', W / 2, 6, 11, '#9fe86a', 'center');
+      text(oldS.name + ' IS READY TO CHANGE.', W / 2, 208, 10, C.cream, 'center');
+      text('IT WILL BECOME ' + newS.name + '.', W / 2, 226, 8, '#cfe8b8', 'center');
+      text('A = EVOLVE    B = LATER', W / 2, 254, 9, '#ffd76a', 'center');
+    } else if (e.phase === 'anim') {
+      const flash = Math.floor(e.t * 14) % 2 === 0;
+      const grow = Math.min(1, e.t / 1.15);
+      const size = Math.round(140 + grow * 12);
+      ctx.globalAlpha = flash ? 0.20 : 0.10;
+      rect(cx - 16, cy - 16, 172, 172, '#ffffff');
+      ctx.globalAlpha = 1;
+      drawCreature(m.sp, cx - (size - 140) / 2, cy, size, { hurt: flash });
+      text(oldS.name + ' IS EVOLVING...', W / 2, 214, 10, C.cream, 'center');
+    } else {
+      drawCreature(m.sp, cx, cy, 140, {});
+      text(newS.name + '!', W / 2, 208, 14, '#cfe86a', 'center');
+      text('TYPE ' + String(newS.type).toUpperCase() + '  ·  ATK ' + newS.atk + '  ·  DEF ' + newS.def, W / 2, 230, 7, '#cfe8b8', 'center');
+      text('A = CONTINUE', W / 2, 254, 8, '#ffd76a', 'center');
+    }
+  }
+
+  // ---------------------------------------------------------------- encyclopedia
+  function dexIds() { return Object.keys(SPECIES); }
+  function dexKnown(id) { return !!(state.seen[id] || state.caught[id]); }
+
+  function dexCounts() {
+    let seen = 0, caught = 0;
+    for (const id in SPECIES) {
+      if (state.seen[id] || state.caught[id]) seen++;
+      if (state.caught[id]) caught++;
+    }
+    return { seen: seen, caught: caught, total: dexIds().length };
+  }
+
+  function tickDex() {
+    const ids = dexIds();
+    if (navUp()) { dexSel = (dexSel + ids.length - 1) % ids.length; say('swing'); }
+    if (navDown()) { dexSel = (dexSel + 1) % ids.length; say('swing'); }
+    const rows = 9;
+    if (dexSel < dexTop) dexTop = dexSel;
+    if (dexSel >= dexTop + rows) dexTop = dexSel - rows + 1;
+    if (bPressed() || menuPressed()) { menuView = 'root'; say('miss'); }
+  }
+
+  function drawDex() {
+    const ids = dexIds();
+    const c = dexCounts();
+    box(14, 14, W - 28, H - 34, C.paper, C.ink);
+    text('ENCYCLOPEDIA', 26, 20, 11, C.ink);
+    text('SEEN ' + c.seen + '   CAUGHT ' + c.caught + '   OF ' + c.total, W - 28, 22, 7, '#4a5a3a', 'right');
+    const rows = 9;
+    for (let i = 0; i < rows; i++) {
+      const idx = dexTop + i;
+      const id = ids[idx];
+      if (!id) break;
+      const s = SPECIES[id];
+      const y = 42 + i * 26;
+      const on = idx === dexSel;
+      if (on) rect(22, y - 3, 300, 24, 'rgba(60,80,50,0.16)');
+      const known = dexKnown(id);
+      drawCreature(id, 26, y - 2, 20, { silhouette: !known });
+      text(known ? s.name : '???', 52, y + 2, 8, known ? C.ink : '#8a9078');
+      text('#' + String(idx + 1).padStart(3, '0'), 288, y + 4, 6, '#8a9078', 'right');
+      text(known ? String(s.type).toUpperCase() : '?', 296, y + 4, 6, known ? s.dark : '#8a9078');
+    }
+    text('UP / DOWN   B = BACK', 26, H - 46, 6, '#6a7a5a');
+    // detail
+    const id = ids[dexSel];
+    const s = SPECIES[id];
+    const dx = 344, dw = W - dx - 22;
+    box(dx, 40, dw, H - 82, '#fffaf0', C.ink);
+    if (!s) return;
+    const known = dexKnown(id);
+    drawCreature(id, dx + dw / 2 - 44, 50, 88, { silhouette: !known });
+    text(known ? s.name : 'UNKNOWN', dx + dw / 2, 146, 11, known ? s.dark : '#8a9078', 'center');
+    if (!known) {
+      text('NOT YET SEEN.', dx + dw / 2, 172, 8, '#8a9078', 'center');
+      text('FIND IT IN THE WILD.', dx + dw / 2, 188, 7, '#8a9078', 'center');
+      return;
+    }
+    const type = String(s.type).toUpperCase();
+    rect(dx + 16, 160, 74, 13, s.body);
+    text(type, dx + 53, 162, 7, '#fffaf0', 'center');
+    text('NO. ' + (dexSel + 1), dx + dw - 16, 162, 7, '#6a7a5a', 'right');
+    text('HABITAT ' + String(s.habitat || 'unknown').toUpperCase(), dx + 16, 180, 6, C.ink);
+    text('CAUGHT ' + (state.caught[id] ? 'YES' : 'NO'), dx + dw - 16, 180, 6, state.caught[id] ? '#3a7a3a' : '#8a6050', 'right');
+    text('HP ' + s.hp + '  ATK ' + s.atk + '  DEF ' + s.def + '  SPD ' + s.spd, dx + 16, 192, 6, C.ink);
+    const note = wrap(s.note || '', 40).slice(0, 3);
+    for (let i = 0; i < note.length; i++) text(note[i], dx + 16, 206 + i * 9, 6, '#3a4a3a');
+    const ev = nextEvo({ sp: id, lv: 99 });
+    if (ev) {
+      const tgt = SPECIES[ev.to];
+      text('EVOLVES TO ' + (tgt ? tgt.name : '?') + ' AT LV ' + ev.lv, dx + 16, 240, 6, '#7a5a1a');
+    } else if (s.evo && s.evo.length) {
+      text('EVOLUTION READY', dx + 16, 240, 6, '#7a5a1a');
+    } else {
+      text('NO EVOLUTION', dx + 16, 240, 6, '#6a7a5a');
+    }
+    const mv = (s.moves || []).map(function (k) { return MOVES[k] ? MOVES[k].name : k; }).join('  ·  ');
+    text('MOVES', dx + 16, 254, 6, '#6a7a5a');
+    text(mv.slice(0, 40), dx + 16, 264, 6, C.ink);
+  }
+
+  // ---------------------------------------------------------------- the orb shop
+  function tickShop() {
+    if (shopMsgT > 0) shopMsgT -= 0.016;
+    if (navUp()) { shopSel = (shopSel + SHOP.length - 1) % SHOP.length; say('swing'); }
+    if (navDown()) { shopSel = (shopSel + 1) % SHOP.length; say('swing'); }
+    if (bPressed()) { shopOpen = false; say('miss'); return; }
+    if (!aPressed()) return;
+    const it = SHOP[shopSel];
+    if (!it) return;
+    if (!spendGold(it.gold)) {
+      shopMsg = 'NOT ENOUGH GOLD. YOU HAVE ' + goldOf() + '.';
+      shopMsgT = 2.2;
+      say('miss');
+      return;
+    }
+    it.give();
+    saveState();
+    shopMsg = 'BOUGHT ' + it.name + '.  GOLD ' + goldOf();
+    shopMsgT = 2.2;
+    say('pickup');
+  }
+
+  function drawShop() {
+    if (!shopOpen) return;
+    rect(0, 0, W, H, 'rgba(10,18,12,0.55)');
+    box(150, 52, W - 300, 232, C.paper, C.ink);
+    text('THE ORB SHOP', 168, 62, 11, C.ink);
+    text('GOLD ' + goldOf(), W - 168, 64, 8, '#7a5a1a', 'right');
+    for (let i = 0; i < SHOP.length; i++) {
+      const it = SHOP[i], y = 92 + i * 34;
+      if (i === shopSel) rect(160, y - 4, W - 320, 28, 'rgba(60,80,50,0.16)');
+      text((i === shopSel ? '\u25B6 ' : '  ') + it.name, 176, y, 9, C.ink);
+      text(it.gold + ' G', W - 176, y, 8, goldOf() >= it.gold ? '#3a7a3a' : '#a04a3a', 'right');
+    }
+    text('ORBS ' + state.orbs + '   POTIONS ' + state.potions, 168, 250, 7, '#4a5a3a');
+    text(shopMsgT > 0 ? shopMsg : 'A = BUY    B = LEAVE', W / 2, 268, 7, shopMsgT > 0 ? '#7a5a1a' : '#6a7a5a', 'center');
+  }
+
+  function drawFade() {
+    if (fade <= 0) return;
+    const a = Math.min(0.85, fade * 2.4);
+    rect(0, 0, W, H, 'rgba(0,0,0,' + a.toFixed(2) + ')');
   }
 
   // ---------------------------------------------------------------- drawing: help
@@ -1426,6 +2280,16 @@
 
   function drawCreature(spId, x, y, size, opt) {
     const s = SPECIES[spId] || SPECIES.emberling;
+    if (s.art === 'dex' && DEX && typeof DEX.draw === 'function') { DEX.draw(s, x, y, size, opt || {}); return; }
+    if (opt && opt.silhouette) {
+      // an entry that has not been seen yet: only a shadow is known
+      const u = size / 16;
+      const px2 = function (a, b, w, h, c) { rect(x + a * u, y + b * u, w * u, h * u, c); };
+      px2(4, 3, 8, 3, '#20242c');
+      px2(3, 5, 10, 8, '#20242c');
+      px2(5, 13, 6, 3, '#20242c');
+      return;
+    }
     const hurt = !!(opt && opt.hurt);
     const flip = !!(opt && opt.flip);
     const u = size / 16;
@@ -1656,6 +2520,38 @@
       rect(sx + 18 - seed, sy + 22, 5, 2, C.cave3);
       if (seed === 0) rect(sx + 13, sy + 15, 3, 2, '#8a90a0');
     }
+    if (ch === 'I') {
+      // an indoor floor: boards, not grass
+      rect(sx, sy, T, T, '#6a4a32');
+      rect(sx, sy, T, 2, '#7d5a3d');
+      for (let k = 0; k < 3; k++) rect(sx, sy + 9 + k * 8, T, 1, '#553a26');
+      rect(sx + 4 + seed * 5, sy + 12, 4, 1, '#7d5a3d');
+    }
+    if (ch === 'W') {
+      // an indoor wall: cut stone blocks
+      rect(sx, sy, T, T, '#4a4550');
+      rect(sx, sy, T, 3, '#5d5866');
+      for (let by = sy + 8; by < sy + T; by += 9) {
+        rect(sx, by, T, 1, '#3a3540');
+        rect(sx + ((by % 18 === 0) ? 10 : 22), by - 8, 1, 8, '#3a3540');
+      }
+    }
+    if (ch === 'T') {
+      // an indoor counter: a lit top and a dark front
+      rect(sx, sy, T, T, '#4a3020');
+      rect(sx, sy + 4, T, 12, '#8a5a34');
+      rect(sx, sy + 4, T, 3, '#a8763f');
+      rect(sx + 2, sy + 18, T - 4, 2, '#3a2418');
+      rect(sx + 6 + seed * 3, sy + 24, 5, 2, '#3a2418');
+    }
+    if (ch === 'd') {
+      // the way out of a room
+      rect(sx, sy, T, T, '#3a3540');
+      rect(sx + 4, sy + 2, 24, T - 2, '#6a4a2a');
+      rect(sx + 4, sy + 2, 24, 3, '#8a6238');
+      rect(sx + 8, sy + 8, 16, 10, '#7d5a34');
+      rect(sx + 24, sy + 16, 2, 2, '#ffd76a');
+    }
     if (ch === 'S') {
       rect(sx, sy, T, T, C.cave);
       rect(sx + 2, sy + 2, T - 4, T - 6, C.cave2);
@@ -1731,10 +2627,12 @@
     rect(0, 0, W, 15, 'rgba(10,18,12,0.72)');
     text(map.name, 8, 3, 7, '#d8f0c0');
     text('ORBS ' + state.orbs, W - 8, 3, 7, '#ffd76a', 'right');
+    text('GOLD ' + goldOf(), W - 8, 3 + 11, 6, '#e8bd63', 'right');
     if (typeof TOUCH_UI !== 'undefined' && TOUCH_UI) {
-      text('ENTER = A   ESC = B', 8, H - 13, 6, 'rgba(216,236,198,0.75)');
+      text('TAP = A   B = BACK', 8, H - 13, 6, 'rgba(216,236,198,0.75)');
     } else {
-      text('ENTER TALK  ·  ESC MENU  ·  WASD MOVE', 8, H - 13, 6, 'rgba(216,236,198,0.75)');
+      const pad = GBIN ? GBIN.label() : 'KEYS';
+      text('ENTER/E = A  ·  ESC/B = B  ·  WASD MOVE  ·  ' + pad, 8, H - 13, 6, 'rgba(216,236,198,0.75)');
     }
   }
 
@@ -1756,8 +2654,9 @@
 
   function drawMenu() {
     if (!menuOpen) return;
-    const items = ['CREATURES  ' + state.mons.length, 'OBJECTIVE', 'POWER OFF', 'CLOSE'];
-    box(18, 22, 180, 92, C.paper, C.ink);
+    const items = ['CREATURES  ' + state.mons.length, 'ENCYCLOPEDIA', 'OBJECTIVE', 'RETURN TO HOLLOW VIGIL', 'CLOSE'];
+    box(18, 22, 180, 112, C.paper, C.ink);
+    text('GOLD ' + goldOf(), 26, 122, 6, '#7a5a1a');
     for (let i = 0; i < items.length; i++) {
       const y = 30 + i * 20;
       if (i === menuSel && menuView === 'root') rect(22, y - 2, 172, 17, 'rgba(60,80,50,0.18)');
@@ -1772,11 +2671,21 @@
         const y = 52 + i * 26;
         drawCreature(m.sp, 216, y - 4, 20, {});
         text(s.name, 242, y, 8, C.ink);
-        text('LV ' + m.lv, 380, y, 7, C.ink);
-        text('HP ' + m.hp + '/' + m.maxHp, 430, y, 7, C.ink);
-        text(s.type.toUpperCase(), 520, y, 7, s.dark);
+        text('LV ' + m.lv, 356, y, 7, C.ink);
+        text(m.lv >= MAXLV ? 'MAX LEVEL' : ('XP ' + m.xp + '/' + xpNeed(m.lv)), 548, y, 6, '#4a5a3a', 'right');
+        rect(356, y + 9, 96, 3, 'rgba(40,60,40,0.18)');
+        rect(356, y + 9, Math.max(1, Math.round(96 * (m.lv >= MAXLV ? 1 : clamp(m.xp / xpNeed(m.lv), 0, 1)))), 3, m.lv >= MAXLV ? '#8a9a6a' : '#5fb85a');
+        text('HP ' + m.hp + '/' + m.maxHp, 472, y, 6, C.ink);
+        text(String(s.type).toUpperCase(), 592, y, 6, s.dark, 'right');
+        const mv = (s.moves || []).map(function (k) { return MOVES[k] ? MOVES[k].name : k; }).join(' ');
+        text(mv.slice(0, 30), 242, y + 10, 5, '#6a7a5a');
+        const ev = nextEvo(m);
+        text(ev ? 'LV ' + ev.lv + ' FORM' : 'FINAL FORM', 548, y + 10, 5, '#7a5a1a', 'right');
       }
       if (state.mons.length > 8) text('+ ' + (state.mons.length - 8) + ' MORE IN THE PANEL (V)', 218, 252, 7, C.ink);
+    }
+    if (menuView === 'dex') {
+      drawDex();
     }
     if (menuView === 'obj') {
       box(206, 22, W - 224, 120, C.paper, C.ink);
@@ -1785,7 +2694,7 @@
         : ['FIND THE CINDER GRUNT.', 'He is at the back of Damp Hollow Cave.', 'Catch creatures. Beat trainers. Go in strong.'];
       for (let i = 0; i < lines.length; i++) text(lines[i], 218, 34 + i * 15, 8, C.ink);
     }
-    text('ESC = BACK   ENTER = PICK', W - 24, H - 22, 7, 'rgba(20,40,24,0.75)', 'right');
+    if (menuView !== 'dex') text('B / ESC = BACK    A / ENTER = PICK', W - 24, H - 22, 7, 'rgba(20,40,24,0.75)', 'right');
   }
 
   function drawTouchPad() {
@@ -1854,13 +2763,14 @@
     }
     // mine panel
     if (mine) {
-      box(376, 148, 244, 52, C.paper, C.ink);
+      box(376, 140, 244, 62, C.paper, C.ink);
       const s = SPECIES[mine.sp];
-      text(s.name, 384, 153, 9, C.ink);
-      text('LV ' + mine.lv, 548, 154, 7, C.ink, 'right');
-      bar(384, 168, 190, 9, mine.hp, mine.maxHp, mine.hp / mine.maxHp > 0.35 ? '#5fb85a' : '#c85a4a', '#d8d0b0');
-      text(mine.hp + ' / ' + mine.maxHp, 576, 182, 7, C.ink, 'right');
-      text(s.type.toUpperCase(), 384, 181, 6, s.dark);
+      text(s.name, 384, 145, 9, C.ink);
+      text('LV ' + mine.lv, 612, 146, 7, C.ink, 'right');
+      bar(384, 158, 214, 9, mine.hp, mine.maxHp, mine.hp / mine.maxHp > 0.35 ? '#5fb85a' : '#c85a4a', '#d8d0b0');
+      text('HP ' + mine.hp + ' / ' + mine.maxHp, 384, 170, 6, C.ink);
+      text(s.type.toUpperCase(), 612, 170, 6, s.dark, 'right');
+      drawXpBar(384, 182, 214, mine, { h: 4, color: '#4f9ac8', track: 'rgba(40,60,60,0.2)', text: '#4a5a3a', above: 10 });
     }
 
     // message window
@@ -1919,8 +2829,11 @@
       drawCreature(m.sp, 56, y - 2, 18, {});
       text(SPECIES[m.sp].name, 80, y, 8, cur ? '#eaffd0' : '#c8d8c0');
       text('LV ' + m.lv, 214, y, 7, '#9fbf9a');
-      text('HP ' + m.hp + '/' + m.maxHp, 260, y, 7, m.hp > 0 ? '#9fbf9a' : '#c86a5a');
-      if (ally && ally.uid === m.uid) text('OUT', 350, y, 6, '#9fe86a', 'right');
+      text(m.lv >= MAXLV ? 'MAX' : (m.xp + '/' + xpNeed(m.lv)), 296, y, 6, '#8fbf8a', 'right');
+      rect(214, y + 9, 82, 2, 'rgba(0,0,0,0.5)');
+      rect(214, y + 9, Math.max(1, Math.round(82 * (m.lv >= MAXLV ? 1 : clamp(m.xp / xpNeed(m.lv), 0, 1)))), 2, m.lv >= MAXLV ? '#a8b88a' : '#7fd06a');
+      text('HP ' + m.hp + '/' + m.maxHp, 306, y, 6, m.hp > 0 ? '#9fbf9a' : '#c86a5a');
+      if (allyOf(1) && allyOf(1).uid === m.uid) text('OUT', 350, y, 6, '#9fe86a', 'right');
       else if (state.summon === m.uid) text('READY', 350, y, 6, '#ffd76a', 'right');
     }
 
@@ -1929,48 +2842,30 @@
     if (sel) {
       drawCreature(sel.sp, 404, 62, 72, {});
       text(SPECIES[sel.sp].name, 404, 142, 10, '#eaffd0');
-      text('LV ' + sel.lv + '   ' + SPECIES[sel.sp].type.toUpperCase(), 404, 156, 7, '#8fbf8a');
+      text('LV ' + sel.lv + '  ·  ' + SPECIES[sel.sp].type.toUpperCase() + (sel.owner > 1 ? '  ·  P' + sel.owner : ''), 404, 156, 7, '#8fbf8a');
+      drawXpBar(404, 169, 190, sel, { color: '#8fe86a', track: 'rgba(0,0,0,0.45)', label: false });
+      text((sel.lv >= MAXLV ? 'MAX LEVEL' : (sel.xp + ' / ' + xpNeed(sel.lv) + ' XP')), 404, 179, 6, '#9fbf9a');
       const note = wrap(SPECIES[sel.sp].note, 30);
-      for (let i = 0; i < Math.min(3, note.length); i++) text(note[i], 404, 172 + i * 11, 7, '#c8d8c0');
-      text('CALLED OUT:', 404, 210, 7, '#8fbf8a');
+      for (let i = 0; i < Math.min(2, note.length); i++) text(note[i], 404, 193 + i * 10, 6, '#c8d8c0');
+      text('CALLED OUT:', 404, 214, 6, '#8fbf8a');
       const lines = wrap(ABILITY_TEXT[SPECIES[sel.sp].ability] || '', 26);
-      for (let i = 0; i < lines.length; i++) text(lines[i], 404, 222 + i * 10, 7, '#ffd76a');
-      text('HP ' + sel.hp + ' / ' + sel.maxHp, 404, 254, 7, '#c8d8c0');
+      for (let i = 0; i < Math.min(2, lines.length); i++) text(lines[i], 404, 225 + i * 9, 6, '#ffd76a');
+      text('HP ' + sel.hp + ' / ' + sel.maxHp, 404, 252, 7, '#c8d8c0');
     }
 
     // footer
-    if (!state.grunt) {
-      text('SUMMONING IS LOCKED  ·  BEAT THE CINDER GRUNT IN THE GAME BOY', W / 2, H - 44, 7, '#c8a45a', 'center');
-    } else {
-      text('ENTER  SUMMON OR DISMISS   ·   V / ESC  CLOSE', W / 2, H - 44, 7, '#9fe86a', 'center');
+    text('ENTER  SUMMON OR DISMISS   ·   V / ESC  CLOSE', W / 2, H - 44, 7, '#9fe86a', 'center');
+    if (!travelOpen(GAME)) {
+      text('TRAVEL LOCKED  ·  BEAT THE CINDER GRUNT TO LINK THE WORLDS',
+        W - 54, 50, 5, '#c8a45a', 'right');
     }
     text('Your creatures are kept when you close the game.', W / 2, H - 31, 6, '#6f8f72', 'center');
     if (g && g.mode !== 'play') text('', 0, 0, 6, '#000');
   }
 
-  function drawSummonHud(g) {
-    if (!g || g.mode !== 'play' || !state.mons.length) return;
-    if (typeof TOUCH_UI !== 'undefined' && TOUCH_UI) {
-      const w = 148;
-      rect(8, H - 26, w, 16, 'rgba(8,14,10,0.62)');
-      text('CREATURES  ' + state.mons.length, 14, H - 22, 7, '#9fe86a');
-      return;
-    }
-    const mon = monByUid(state.summon);
-    if (!state.grunt) {
-      text('V  CREATURES  ·  ' + state.mons.length + ' CAUGHT  ·  SUMMON LOCKED', 14, H - 12, 6, '#8a9a7a');
-      return;
-    }
-    if (!mon) {
-      text('V  CALL A CREATURE  ·  ' + state.mons.length + ' CAUGHT', 14, H - 12, 6, '#9fe86a');
-      return;
-    }
-    const s = SPECIES[mon.sp];
-    text('V  ' + s.name + ' LV ' + mon.lv + (ally ? '  ·  AT YOUR SIDE' : '  ·  READY'), 14, H - 12, 6, '#9fe86a');
-  }
-
-  function drawAlly(g) {
-    if (!ally || ally.down > 0) return;
+  function drawAlly(g, who) {
+    const ally = allyOf(who);
+    if (!ally || ally.down > 0 || ally.dead) return;
     for (const bm of ally.beams) {
       if (bm.kind === 'bolt') {
         const steps = 6;
@@ -1995,11 +2890,29 @@
   }
 
   // ---------------------------------------------------------------- tick
+  // the pause menu's door back into the handheld. It never needs the item
+  // again, and it only exists once the first event boss has fallen.
+  function travelFromMenu(g) {
+    const game = g || GAME;
+    if (!game || !game.run || !game.player || game.player.dead) return false;
+    if (inGb) return false;
+    if (!travelOpen(game)) return false;
+    if (game.mode !== 'play' && game.mode !== 'paused') return false;
+    return enterGb(game);
+  }
+
   function tickGb(g, dt) {
     t += dt;
+    if (gbToast) { gbToast.t -= dt; if (gbToast.t <= 0) gbToast = null; }
+    if (GBIN) GBIN.poll();
+    if (fade > 0) fade = Math.max(0, fade - dt * 2.4);
+    if (shopMsgT > 0) shopMsgT -= dt;
     if (!map) return;
     readTouch();
 
+    if (evoBox) { tickEvo(); return; }
+    if (starterOpen) { tickStarter(); return; }
+    if (shopOpen) { tickShop(); return; }
     if (battle) { tickBattle(g, dt); return; }
 
     if (dlg) {
@@ -2015,21 +2928,24 @@
         return;
       }
       if (menuView === 'root') {
-        if (just.ArrowUp || just.KeyW) { menuSel = (menuSel + 3) % 4; say('swing'); }
-        if (just.ArrowDown || just.KeyS) { menuSel = (menuSel + 1) % 4; say('swing'); }
+        if (navUp()) { menuSel = (menuSel + 4) % 5; say('swing'); }
+        if (navDown()) { menuSel = (menuSel + 1) % 5; say('swing'); }
         if (aPressed()) {
           if (menuSel === 0) { menuView = 'party'; say('swing'); }
-          else if (menuSel === 1) { menuView = 'obj'; say('swing'); }
-          else if (menuSel === 2) { leaveGb(g); return; }
+          else if (menuSel === 1) { menuView = 'dex'; dexSel = 0; dexTop = 0; say('swing'); }
+          else if (menuSel === 2) { menuView = 'obj'; say('swing'); }
+          else if (menuSel === 3) { leaveGb(g); return; }
           else { menuOpen = false; say('miss'); }
         }
-      } else if (aPressed() || just.Enter) {
+      } else if (menuView === 'dex') {
+        tickDex();
+      } else if (aPressed()) {
         menuView = 'root';
       }
       return;
     }
 
-    if (bPressed() || just.KeyM) {
+    if (bPressed() || menuPressed()) {
       menuOpen = true;
       menuView = 'root';
       menuSel = 0;
@@ -2047,28 +2963,46 @@
     if (encT > 0) encT -= dt;
 
     // camera
-    const targetX = clamp(hero.x - W / 2, 0, Math.max(0, map.w * T - W));
-    const targetY = clamp(hero.y - H / 2, 0, Math.max(0, map.h * T - H));
+    const targetX = map.w * T <= W ? (map.w * T - W) / 2 : clamp(hero.x - W / 2, 0, map.w * T - W);
+    const targetY = map.h * T <= H ? (map.h * T - H) / 2 : clamp(hero.y - H / 2, 0, map.h * T - H);
     cam.x = lerp(cam.x, targetX, 1 - Math.pow(0.0005, dt));
     cam.y = lerp(cam.y, targetY, 1 - Math.pow(0.0005, dt));
   }
 
   function tickPlayerAlly(g, dt) {
-    if (!ally) return;
     if (g.mode !== 'play') return;
-    tickAlly(g, dt);
+    for (const w of [1, 2, 3, 4]) if (playerFor(g, w)) tickAlly(g, dt, w);
+  }
+
+  function drawGbToast() {
+    if (!gbToast) return;
+    const a = clamp(gbToast.t / 0.5, 0, 1);
+    const w = 360, x = (W - w) / 2, y = 22;
+    ctx.globalAlpha = a;
+    box(x, y, w, 40, 'rgba(12,22,12,0.96)', '#9fe86a');
+    text('LEVEL UP!', x + w / 2, y + 6, 9, '#cfe86a', 'center');
+    text(gbToast.text, x + w / 2, y + 18, 8, '#eaffd0', 'center');
+    if (gbToast.sub) text(gbToast.sub, x + w / 2, y + 29, 6, '#9fbf9a', 'center');
+    ctx.globalAlpha = 1;
   }
 
   function drawGb() {
     if (battle) {
       drawBattle(GAME);
+      drawFade();
       return;
     }
+    rect(0, 0, W, H, '#0b0f0a');
     drawMap();
     drawHudGb();
+    drawGbToast();
     if (menuOpen) drawMenu();
     if (dlg) drawDlg();
     drawTouchPad();
+    if (shopOpen) drawShop();
+    if (starterOpen) drawStarter();
+    if (evoBox) drawEvo();
+    drawFade();
   }
 
   // ---------------------------------------------------------------- main-game hooks
@@ -2104,7 +3038,7 @@
   const baseOpenChest = openChest;
   openChest = function (g, c) {
     if (c && c.opened) return;          // an empty chest is not a new chance
-    const hit = !!(g && g.run && !inGb && !g.run.gbFound && Math.random() < CHANCE);
+    const hit = !!(g && g.run && !inGb && !g.run.gbFound && Math.random() < ngChance(CHANCE));
     baseOpenChest(g, c);
     if (!hit || !g || !g.player || !g.run || g.mode !== 'play' || inGb || !g.level) return;
     if (disabled) return;
@@ -2125,8 +3059,11 @@
   };
 
   const baseDamagePlayer = damagePlayer;
-  damagePlayer = function (g, dmg, srcX) {
-    const p = g && g.player;
+  damagePlayer = function (g, dmg, srcX, target) {
+    const p = target || (g && g.player);
+    const who = (g && window.__party && window.__party.whoOf) ? window.__party.whoOf(g, p)
+      : ((g && g.p2 && p === g.p2) ? 2 : 1);
+    const ally = allyOf(who);
     if (ally && !inGb && ally.tank && ally.hp > 0 && ally.down <= 0 && p && !p.dead) {
       const d = Math.hypot(ally.x - (p.x + 6), ally.y - (p.y + 10));
       if (d < 150) {
@@ -2135,26 +3072,34 @@
         ally.hurt = 0.2;
         floatText(g, ally.x, ally.y - 26, 'GUARD', '#9ad0ff', 7);
         if (ally.hp <= 0) {
-          ally.down = 12;
-          floatText(g, ally.x, ally.y - 30, 'DOWN', '#c8a45a', 7);
+          if (window.__companion && window.__companion.ko) window.__companion.ko('gb:' + ally.uid);
+          else ally.down = 12;          // an older build keeps the short rest
         }
-        return baseDamagePlayer(g, rest, srcX);
+        return baseDamagePlayer(g, rest, srcX, target);
       }
     }
-    return baseDamagePlayer(g, dmg, srcX);
+    return baseDamagePlayer(g, dmg, srcX, target);
   };
 
   const baseDrawPlayer = drawPlayer;
   drawPlayer = function (g, p) {
     baseDrawPlayer(g, p);
-    if (!inGb) drawAlly(g);
+    if (inGb) return;
+    const who = (g && window.__party && window.__party.whoOf) ? window.__party.whoOf(g, p)
+      : ((g && g.p2 && p === g.p2) ? 2 : 1);
+    if (who) drawAlly(g, who);
   };
 
   const baseLoadLevel = loadLevel;
   loadLevel = function (i, fresh) {
     if (inGb) leaveGb(GAME);
     baseLoadLevel(i, fresh);
-    if (ally) { ally.x = GAME.player ? GAME.player.x - 26 : ally.x; ally.y = GAME.player ? GAME.player.y - 4 : ally.y; }
+    for (const w of [1, 2, 3, 4]) {
+      const a = allyOf(w);
+      if (!a) continue;
+      const p = playerFor(GAME, w);
+      if (p) { a.x = p.x - 26; a.y = p.y - 4; }
+    }
   };
 
   const baseUpdate = update;
@@ -2181,6 +3126,7 @@
         lastSync = now;
         syncRelic(g);
         syncLegacy(g);
+        if (state.grunt && g.run) g.run.gbTravel = true;
       }
     }
 
@@ -2207,7 +3153,6 @@
     }
     baseRender();
     if (collOpen) drawCollection();
-    drawSummonHud(g);
   };
 
   // ---------------------------------------------------------------- test api
@@ -2217,17 +3162,53 @@
     get map() { return map ? map.id : null; },
     get mapName() { return map ? map.name : null; },
     get hero() { return { x: Math.round(hero.x), y: Math.round(hero.y), dir: hero.dir }; },
-    get mons() { return state.mons.map(function (m) { return { uid: m.uid, sp: m.sp, lv: m.lv, hp: m.hp, maxHp: m.maxHp }; }); },
+    get mons() {
+      return state.mons.map(function (m) {
+        return {
+          uid: m.uid, sp: m.sp, lv: m.lv, hp: m.hp, maxHp: m.maxHp,
+          xp: m.xp, xpNeed: xpNeed(m.lv), owner: m.owner || 1, max: m.lv >= MAXLV
+        };
+      });
+    },
     get count() { return state.mons.length; },
     get orbs() { return state.orbs; },
     get potions() { return state.potions; },
     get grunt() { return state.grunt; },
     get champion() { return state.champion; },
-    get unlocked() { return !!state.grunt; },
+    get unlocked() { return travelOpen(GAME); },
+    get travel() { return !!(GAME && GAME.run && GAME.run.gbTravel); },
+    get toast() { return gbToast ? { text: gbToast.text, sub: gbToast.sub, t: gbToast.t } : null; },
+    get maxLevel() { return MAXLV; },
+    xpNeed: function (lv) { return xpNeed(lv); },
     get found() { return !!(GAME.run && GAME.run.gbFound); },
     get summonUid() { return state.summon; },
     get summonName() { const m = monByUid(state.summon); return m ? SPECIES[m.sp].name : null; },
-    get ally() { return ally ? { sp: ally.sp, lv: ally.lv, hp: ally.hp, tank: ally.tank } : null; },
+    get ally() { const a = allyOf(1); return a ? { sp: a.sp, lv: a.lv, hp: a.hp, tank: a.tank } : null; },
+    get ally2() { const a = allyOf(2); return a ? { sp: a.sp, lv: a.lv, hp: a.hp, tank: a.tank } : null; },
+    get outUid() { return state.summon; },
+    get out2() { return state.summon2; },
+    get out3() { return state.summon3; },
+    get out4() { return state.summon4; },
+    ally3: function () { const a = allyOf(3); return a ? { uid: a.uid, sp: a.sp, lv: a.lv, hp: a.hp, tank: a.tank } : null; },
+    ally4: function () { const a = allyOf(4); return a ? { uid: a.uid, sp: a.sp, lv: a.lv, hp: a.hp, tank: a.tank } : null; },
+    allyOf: function (who) {
+      const a = allyOf(who);
+      return a ? { uid: a.uid, sp: a.sp, lv: a.lv, hp: a.hp, tank: a.tank, x: a.x, y: a.y } : null;
+    },
+    // the body itself, for the health books: a copy would lose every change
+    allyRef: function (who) { return allyOf(who); },
+    icon: function (sp, x, y, size) { if (SPECIES[sp]) drawCreature(sp, x, y, size, {}); },
+    monInfo: function (uid) {
+      const m = monByUid(uid);
+      if (!m) return null;
+      const s = SPECIES[m.sp];
+      return {
+        uid: m.uid, sp: m.sp, name: s.name, lv: m.lv, hp: m.hp, maxHp: m.maxHp,
+        xp: m.xp, xpNeed: xpNeed(m.lv), owner: m.owner || 1, max: m.lv >= MAXLV,
+        type: s.type, ability: s.ability, abilityText: ABILITY_TEXT[s.ability] || s.ability,
+        evo: s.evo || null
+      };
+    },
     get battle() {
       if (!battle) return null;
       const foe = battle.foes[battle.fi];
@@ -2246,6 +3227,27 @@
 
     enter: function () { return enterGb(GAME); },
     leave: function () { return leaveGb(GAME); },
+    enterMenu: function () { return travelFromMenu(GAME); },
+    unlockTravel: function () { state.grunt = true; markTravel(GAME); saveState(); return true; },
+    awardXp: function (uid, n) {
+      const m = monByUid(uid);
+      if (!m) return null;
+      const got = awardXp(m, n);
+      saveState();
+      return { xp: m.xp, lv: m.lv, need: xpNeed(m.lv), levels: got.levels };
+    },
+    xp: function (uid) {
+      const m = monByUid(uid);
+      return m ? { lv: m.lv, xp: m.xp, need: xpNeed(m.lv), max: m.lv >= MAXLV, owner: m.owner || 1 } : null;
+    },
+    world: function () {
+      return {
+        map: map ? map.id : null, pos: state.pos ? { map: state.pos.map, tx: state.pos.tx, ty: state.pos.ty } : null,
+        grunt: state.grunt, champion: state.champion, travel: travelOpen(GAME),
+        trainers: Object.keys(state.trainers || {}).filter(function (k) { return state.trainers[k]; }),
+        taken: Object.keys(state.taken || {}).filter(function (k) { return state.taken[k]; }).length
+      };
+    },
     menu: function (on) { menuOpen = on !== false; menuView = 'root'; menuSel = 0; },
     talk: function (id) { return !!faceNpc(id) && interact(); },
     go: function (id, tx, ty) { if (!inGb) enterGb(GAME); setMap(id, tx, ty); return !!map; },
@@ -2312,18 +3314,107 @@
     closePanel: function () { closeCollection(); },
     pick: function (i) { csel = clamp(i | 0, 0, Math.max(0, state.mons.length - 1)); return true; },
     summon: function () { return toggleSummon(); },
-    summonUid: function (uid) { return summonUid(uid); },
-    dismiss: function () { return dismissAlly(); },
+    summonUid: function (uid, who) { return summonUid(uid, who); },
+    dismiss: function (who) { return dismissAlly(who); },
     forceGrunt: function () { state.grunt = true; saveState(); return true; },
     addMon: function (sp, lv) { return addMon(sp, lv); },
     speciesList: function () { return Object.keys(SPECIES); },
+    moves: function () { return Object.keys(MOVES); },
+    speciesDump: function () {
+      return Object.keys(SPECIES).map(function (id) {
+        const s = SPECIES[id];
+        return { id: id, name: s.name, type: s.type, shape: s.shape, mark: s.mark, habitat: s.habitat || null, from: s.from || null, evo: s.evo || null, moves: (s.moves || []).slice(), art: s.art || null };
+      });
+    },
+    get gold() { return goldOf(); },
+    get starterId() { return typeof state.starter === 'string' ? state.starter : null; },
+    get picking() { return starterOpen; },
+    get starterList() { return starters(); },
+    get starters() { return starters(); },
+    get dex() { return dexCounts(); },
+    get speciesCount() { return Object.keys(SPECIES).length; },
+    get baseCount() { return Object.keys(SPECIES).filter(function (k) { return !SPECIES[k].from; }).length; },
+    get shopState() { return { open: shopOpen, sel: shopSel, msg: shopMsg, items: SHOP.map(function (s) { return { name: s.name, gold: s.gold }; }) }; },
+    get evo() { return evoBox ? { uid: evoBox.uid, to: evoBox.to, phase: evoBox.phase } : null; },
+    get doors() { return map && map.doors ? map.doors.map(function (d) { return { tx: d.tx, ty: d.ty, to: d.to || null, home: !!d.home }; }) : []; },
+    openStarter: function () { openStarter(); return true; },
+    wipe: function () {
+      state.mons = []; state.seen = {}; state.caught = {}; state.taken = {}; state.trainers = {};
+      state.orbs = 8; state.potions = 2; state.grunt = false; state.champion = false;
+      state.summon = null; state.summon2 = null; state.summon3 = null; state.summon4 = null;
+      state.wins = 0; state.losses = 0; state.starter = false;
+      state.pos = null; state.returnPos = null; state.legacy = {};
+      setAlly(1, null); setAlly(2, null); setAlly(3, null); setAlly(4, null);
+      dlg = null; menuOpen = false; battle = null; shopOpen = false; starterOpen = false; evoBox = null;
+      saveState();
+      return true;
+    },
+    skipDialogue: function () { dlg = null; starterOpen = false; starterAsk = false; shopOpen = false; evoBox = null; return true; },
+    get dialogueOpen() { return !!dlg; },
+    pickStarter: function (i) { return chooseStarter(starters()[clamp(i | 0, 0, starters().length - 1)]); },
+    pickIndex: function (i) { starterSel = clamp(i | 0, 0, starters().length - 1); starterAsk = true; return true; },
+    confirmPick: function () { return chooseStarter(starters()[starterSel]); },
+    openShop: function () { shopOpen = true; shopSel = 0; return true; },
+    buy: function (i) {
+      shopSel = clamp(i | 0, 0, SHOP.length - 1);
+      const it = SHOP[shopSel];
+      if (!it || !spendGold(it.gold)) return false;
+      it.give();
+      saveState();
+      return true;
+    },
+    atDoor: function () { const d = closestDoor(); return d ? (d.to || 'home') : null; },
+    enterBuilding: function (id) {
+      if (!map) return false;
+      const d = (map.doors || []).filter(function (x) { return x.to === id; })[0];
+      if (!d) return false;
+      state.returnPos = { map: map.id, tx: Math.floor(hero.x / T), ty: Math.floor((hero.y - 2) / T) };
+      if (d.into) setMap(d.to);
+      else setMap(d.to, d.tx, d.ty);
+      return map.id === id;
+    },
+    leaveBuilding: function () { return interact(); },
+    dexSelAt: function (i) { dexSel = clamp(i | 0, 0, dexIds().length - 1); return true; },
+    dexEntry: function (id) {
+      const s = SPECIES[id];
+      if (!s) return null;
+      return { name: s.name, type: s.type, habitat: s.habitat || null, evo: s.evo || null, seen: !!state.seen[id], caught: !!state.caught[id] };
+    },
+    evoCheck: function () {
+      for (const m of state.mons) { const e = evoReady(m); if (e) return { uid: m.uid, to: e.to }; }
+      return null;
+    },
+    openEvoFor: function () {
+      for (const m of state.mons) { const e = evoReady(m); if (e) return openEvo(m.uid, e.to); }
+      return false;
+    },
+    evolveNow: function () {
+      for (const m of state.mons) { const e = evoReady(m); if (e) return evolveMon(m.uid, e.to); }
+      return false;
+    },
+    levelUp: function (n) {
+      const m = state.mons[0];
+      if (!m) return null;
+      m.lv = clamp(m.lv + (n || 1), 1, 30);
+      m.maxHp = maxHpOf(m.sp, m.lv);
+      m.hp = m.maxHp;
+      if (m.waitEvo && m.lv > m.waitEvo) m.waitEvo = 0;
+      saveState();
+      return m.lv;
+    },
+    panelMons: function () {
+      return state.mons.map(function (m) {
+        const s = SPECIES[m.sp];
+        return { uid: m.uid, sp: m.sp, name: s.name, lv: m.lv, xp: m.xp, type: s.type, evo: s.evo || null };
+      });
+    },
     storeKey: STORE,
     pos: function () { return map ? { map: map.id, tx: Math.floor(hero.x / T), ty: Math.floor(hero.y / T) } : null; },
     probe: function () {
       const tgt = (typeof nearestTarget === 'function' && GAME && GAME.player) ? nearestTarget(GAME) : null;
       return {
-        mode: GAME ? GAME.mode : null, cd: ally ? ally.cd : null, down: ally ? ally.down : null,
-        ally: ally ? ally.sp : null, target: tgt ? tgt.kind : null,
+        mode: GAME ? GAME.mode : null, cd: allyOf(1) ? allyOf(1).cd : null, down: allyOf(1) ? allyOf(1).down : null,
+        ally: allyOf(1) ? allyOf(1).sp : null, target: tgt ? tgt.kind : null,
         boss: GAME && GAME.boss ? GAME.boss.hp : null, enemies: GAME ? GAME.enemies.length : 0
       };
     }

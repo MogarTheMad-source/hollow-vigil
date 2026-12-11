@@ -6,7 +6,7 @@
   if (typeof rect !== 'function') return;
 
   // items from a one-time event: they never merge and the shop will not buy them
-  const KEEPSAKE = ['laserblade', 'trident', 'revolver', 'sawedoff', 'shotgun', 'gameboy', 'monster', 'krakenmaw', 'ma5', 'godsbane', 'diplomaticfish', 't45', 'sai', 'bo', 'nunchaku', 'claw'];
+  const KEEPSAKE = ['laserblade', 'trident', 'revolver', 'sawedoff', 'shotgun', 'gameboy', 'monster', 'krakenmaw', 'ma5', 'godsbane', 'diplomaticfish', 't45', 'sai', 'bo', 'nunchaku', 'claw', 'keepsake'];
 
   function keepsake(it) {
     return !!(it && (it.beatrix || it.clover || it.mimic || it.giant || it.turtle || it.rancor || KEEPSAKE.indexOf(it.base) >= 0));
@@ -178,6 +178,17 @@
     }
 
     // relics
+    if (it.base === 'keepsake') {
+      // an old silver locket with a cold blue light inside
+      rect(7, 1, 2, 3, dull); rect(6, 2, 1, 2, dull); rect(9, 2, 1, 2, dull);
+      rect(5, 5, 6, 8, '#b8c6d6'); rect(5, 5, 6, 1, hi);
+      rect(6, 6, 4, 6, '#9aa8b8'); rect(7, 6, 2, 6, '#cfe4ff');
+      rect(7, 8, 1, 3, '#8fd4ff'); rect(8, 9, 1, 2, '#e8f6ff');
+      rect(4, 6, 1, 6, dull); rect(11, 6, 1, 6, dull);
+      rect(6, 13, 4, 1, dull); rect(7, 14, 2, 1, '#8fd4ff');
+      rect(3, 4, 1, 1, '#cfe4ff'); rect(12, 12, 1, 1, '#cfe4ff');
+      return;
+    }
     if (it.base === 'diplomaticfish') {
       rect(4, 6, 8, 5, '#7fd2e8'); rect(5, 5, 6, 1, '#a8ecff'); rect(5, 11, 6, 1, '#4f9fb4');
       rect(11, 4, 3, 3, '#7fd2e8'); rect(11, 9, 3, 3, '#7fd2e8'); rect(13, 6, 2, 5, '#0d1418');

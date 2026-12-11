@@ -163,6 +163,7 @@
         for (const k of drop) s.removeItem(k);
       }
       for (const k in keep) s.setItem(k, String(keep[k]));
+      if (window.__ng && window.__ng.refresh) window.__ng.refresh();
       return true;
     } catch (e) { return false; }
   }
@@ -264,12 +265,15 @@
     // on a pirate ship, or in heaven, the save keeps the level you were taken from
     const guard = (window.__pirates && window.__pirates.active && window.__pirates.back) ? window.__pirates.back : null;
     const heaven = (window.__heaven && window.__heaven.active && window.__heaven.back) ? window.__heaven.back : null;
-    const away = guard || heaven;
-    const home = (heaven && heaven.level) ? heaven.level : g.level;
+    // a save made on the Moon keeps the campaign spot the cheese door stood on
+    const lunar = (window.__lunar && window.__lunar.active && window.__lunar.back) ? window.__lunar.back : null;
+    const away = guard || heaven || lunar;
+    const home = (lunar && lunar.level) ? lunar.level : ((heaven && heaven.level) ? heaven.level : g.level);
     return {
       v: 1,
       savedAt: Date.now(),
       level: away ? away.index : g.levelIndex,
+      ng: (window.__ng && window.__ng.level) ? window.__ng.level() : 0,
       pos: away ? { x: Math.round(away.x), y: Math.round(away.y) } : { x: Math.round(g.player.x), y: Math.round(g.player.y) },
       hp: Math.round(g.player.hp),
       mp: Math.round(g.player.mp),
@@ -285,7 +289,7 @@
       ember: !!(home.ember && home.ember.used),
       chests: (home.chests || []).map(c => !!c.opened),
       gateOpen: !!home.gateOpen,
-      bossDefeated: heaven ? !!heaven.bossDefeated : !!g.bossDefeated
+      bossDefeated: lunar ? !!lunar.bossDefeated : (heaven ? !!heaven.bossDefeated : !!g.bossDefeated)
     };
   }
 
@@ -371,6 +375,7 @@
       v: 1,
       savedAt: Date.now(),
       level: clamp(g.levelIndex | 0, 0, LEVEL_TOTAL - 1),
+      ng: (window.__ng && window.__ng.level) ? window.__ng.level() : 0,
       pos: base ? base.pos : { x: 120, y: 220 },
       hp: base ? base.hp : 100,
       mp: base ? base.mp : 0,
@@ -404,6 +409,11 @@
       g.kills = snap.kills || 0;
       g.player = null;
       g.levelIndex = clamp(snap.level | 0, 0, LEVEL_TOTAL - 1);
+      // the run's own cycle: an older save has none and stays at New Game+ 0
+      if (window.__ng && window.__ng.setLevel && snap.ng !== undefined && snap.ng !== null) {
+        // a save written before New Game+ has no field: keep the profile's cycle
+        g._ngPendingLevel = Math.max(0, parseInt(snap.ng, 10) || 0);
+      }
 
       loadLevel(g.levelIndex, false);
 
@@ -504,6 +514,7 @@
       profile: prof,
       name: slotName(rec, run),
       level: run ? run.level : -1,
+      ng: run ? (Math.max(0, parseInt(run.ng, 10) || 0)) : 0,
       area: run ? levelName(run.level) : '',
       gold: run ? ((run.run && run.run.gold) || 0) : 0,
       runs: runsIn(prof) || rec.runs || 0,
@@ -819,7 +830,7 @@
 
       text('RUNS ' + info.runs + '  ·  ' + timeText(info.playtime), b.x + b.w - 10, b.y + 6, 6, '#9aa3b2', 'right');
       if (info.run) {
-        text(info.name + '  ·  LEVEL ' + (info.level + 1) + '  ·  ' + info.area, b.x + 10, b.y + 20, 7, '#e8edf7');
+        text(info.name + '  ·  LEVEL ' + (info.level + 1) + (info.ng ? '  ·  NG+' + info.ng : '') + '  ·  ' + info.area, b.x + 10, b.y + 20, 7, '#e8edf7');
         text('SAVED ' + dateText(info.savedAt) + '  ·  ' + info.gold + ' GOLD' +
           (info.deaths ? '  ·  ' + info.deaths + ' DEATHS' : ''), b.x + 10, b.y + 32, 6, '#7b8497');
       } else {
@@ -1007,9 +1018,11 @@
   // the events ship in their own files: load them here so the page stays as it is
   try {
     if (typeof document !== 'undefined' && document.body && document.body.appendChild) {
-      for (const src of ['js/pirates.js', 'js/hell.js', 'js/chest.js', 'js/west.js', 'js/ufo.js', 'js/sea.js', 'js/padmap.js', 'js/gameboy.js', 'js/mimic.js', 'js/giant.js', 'js/kraken.js', 'js/pelican.js', 'js/secret.js', 'js/journal.js', 'js/bride.js', 'js/pausemenu.js', 'js/tuning.js', 'js/leprechaun.js', 'js/pizza.js', 'js/rancor.js', 'js/godzilla.js', 'js/keep.js', 'js/fish.js', 'js/wasteland.js', 'js/name.js']) {
+      for (const src of ['js/pirates.js', 'js/hell.js', 'js/chest.js', 'js/west.js', 'js/ufo.js', 'js/sea.js', 'js/padmap.js', 'js/gbinput.js', 'js/gbdex.js', 'js/gbinteriors.js', 'js/gameboy.js', 'js/mimic.js', 'js/giant.js', 'js/kraken.js', 'js/pelican.js', 'js/concert.js', 'js/fnaf.js', 'js/lunar.js', 'js/secret.js', 'js/poker.js', 'js/devroom.js', 'js/aquarium.js', 'js/disco.js', 'js/fortune.js', 'js/mirror.js', 'js/ghost.js', 'js/journal.js', 'js/bride.js', 'js/pausemenu.js', 'js/tuning.js', 'js/campaignboss.js', 'js/leprechaun.js', 'js/pizza.js', 'js/rancor.js', 'js/godzilla.js', 'js/keep.js', 'js/fish.js', 'js/wasteland.js', 'js/name.js', 'js/bard.js', 'js/kidnap.js', 'js/ngplus.js', 'js/bossscale.js']) {
         if (document.querySelector && document.querySelector('script[src="' + src + '"]')) continue;
         const tag = document.createElement('script');
+        // the order matters: the creature data must land before the handheld
+        tag.async = false;
         tag.src = src;
         document.body.appendChild(tag);
       }

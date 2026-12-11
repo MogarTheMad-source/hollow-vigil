@@ -1301,7 +1301,7 @@
       if (p) { p.dead = false; p.hp = Math.max(1, p.hp); }
       return;
     }
-    if (canRoll(game) && Math.random() < CHANCE) {
+    if (canRoll(game) && Math.random() < ngChance(CHANCE)) {
       if (enterHeaven(game)) return;
     }
     basePlayerDie(game);
@@ -1309,12 +1309,12 @@
 
   // ---------------------------------------------------------------- Divine Favor
   const baseDamagePlayer = damagePlayer;
-  damagePlayer = function (g, dmg, srcX) {
-    const p = g && g.player;
-    const run = g && g.run;
+  damagePlayer = function (g, dmg, srcX, target) {
+    const p = target || (g && g.player);
+    const run = (p && window.__party && window.__party.runOf) ? window.__party.runOf(g, p) : (g && g.run);
     const relic = run && run.equipped && run.equipped.relic;
     if (!inHeaven && p && !p.dead && p.iframes <= 0 && relic && relic.divine && !run.divineUsed) {
-      const st = g.stats || { armor: 0 };
+      const st = (p && p.stats) || g.stats || { armor: 0 };
       let mult = 1 - clamp(st.armor / (st.armor + 55), 0, 0.65);
       if (p.ward > 0) mult *= 0.35;
       const final = Math.max(1, Math.round(dmg * mult));
@@ -1344,7 +1344,7 @@
         }
       }
     }
-    return baseDamagePlayer(g, dmg, srcX);
+    return baseDamagePlayer(g, dmg, srcX, target);
   };
 
   // ---------------------------------------------------------------- hooks

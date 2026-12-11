@@ -282,7 +282,7 @@
       basePlayerDie(game);
       return;
     }
-    if (game && game.mode === 'play' && canRoll() && Math.random() < CHANCE) {
+    if (game && game.mode === 'play' && canRoll() && Math.random() < ngChance(CHANCE)) {
       if (startHell(game)) return;
     }
     basePlayerDie(game);
@@ -309,8 +309,12 @@
     say('boss');
   }
 
+  function hellParty(g) {
+    return (window.__party && window.__party.alive) ? window.__party.alive(g) : [g.player, g.p2].filter(Boolean);
+  }
+
   function wardenAI(g, b, dt) {
-    const p = g.player;
+    const p = (typeof nearestPlayer === 'function' ? nearestPlayer(g, b.x) : g.player) || g.player;
     const dx = (p.x + p.w / 2) - (b.x + b.w / 2);
     const adx = Math.abs(dx);
     const fast = b.enraged;
@@ -382,7 +386,10 @@
       }
       case 'charge':
         if (b.t < 0.7) {
-          if (overlap({ x: b.x - 6, y: b.y, w: b.w + 12, h: b.h }, p)) damagePlayer(g, b.dmg, b.x + b.w / 2);
+          const hb = { x: b.x - 6, y: b.y, w: b.w + 12, h: b.h };
+          for (const q of hellParty(g)) {
+            if (q && !q.dead && overlap(hb, q)) damagePlayer(g, b.dmg, b.x + b.w / 2, q);
+          }
         } else {
           setBoss(b, 'rec');
           b.dur = fast ? 0.4 : 0.7;
@@ -453,11 +460,13 @@
       banner('"AH. THERE\'S THE BASTARD IN CHARGE."', 'THE HELL WARDEN  ·  EXECUTIONER OF THE DAMNED', '#ff5c2b');
     }
 
-    // lava burns
+    // lava burns every knight standing in it
     for (const lv of g.level.lava || []) {
-      const feet = { x: p.x + 2, y: p.y + p.h - 6, w: p.w - 4, h: 8 };
-      if (box(feet, { x: lv.x, y: lv.y - 7, w: lv.w, h: 8 })) {
-        damagePlayer(g, 8 + g.levelIndex, lv.x + lv.w / 2);
+      const pool = { x: lv.x, y: lv.y - 7, w: lv.w, h: 8 };
+      for (const q of hellParty(g)) {
+        if (!q || q.dead) continue;
+        const feet = { x: q.x + 2, y: q.y + q.h - 6, w: q.w - 4, h: 8 };
+        if (box(feet, pool)) damagePlayer(g, 8 + g.levelIndex, lv.x + lv.w / 2, q);
       }
     }
 
@@ -490,8 +499,11 @@
       f.t += dt;
       if (f.t > 0.9 && f.t < 1.5) {
         const col = { x: f.x - 15, y: g.level.groundY - 130, w: 30, h: 130 };
-        if (box({ x: p.x + 2, y: p.y + 2, w: p.w - 4, h: p.h - 2 }, col)) {
-          damagePlayer(g, 12 + g.levelIndex, f.x);
+        for (const q of hellParty(g)) {
+          if (!q || q.dead) continue;
+          if (box({ x: q.x + 2, y: q.y + 2, w: q.w - 4, h: q.h - 2 }, col)) {
+            damagePlayer(g, 12 + g.levelIndex, f.x, q);
+          }
         }
       }
       if (f.t > 1.7) fire.splice(k, 1);

@@ -141,7 +141,7 @@ scenario('project inventory', () => {
   check('the sections are in order', out.cats.join(',') === 'main,eventbosses,weapons,enemies,companions,unlocks,sidequests,events,discoveries', out.cats);
   check('7 relics, 14 weapons, 4 armors', out.relics === 7 && out.weapons === 14 && out.armor === 4, out);
   check('6 spells', out.spells >= 6, out.spells);
-  check('6 helmets', out.helmets === 6, out.helmets);
+  check('7 helmets', out.helmets === 7, out.helmets);
   check('20 event systems loaded', out.events === 20, out.events);
 });
 

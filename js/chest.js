@@ -22,16 +22,55 @@
   let summonUsed = false;   // one summon per level
   let friend = readFriend();
 
+  // the dragon is a friend of one save slot, not of the whole browser
+  function friendKey() {
+    try {
+      const sv = window.__save;
+      const n = (sv && sv.active) ? sv.active() : 0;
+      return FRIEND_STORE + '-s' + n;
+    } catch (e) { return FRIEND_STORE + '-s0'; }
+  }
+
+  // true only when this slot's book already holds the dragon page
+  function bookHasDragon() {
+    try {
+      const j = window.__journal;
+      return !!(j && j.has && j.has('dragon'));
+    } catch (e) { return false; }
+  }
+
   function readFriend() {
     try {
-      return typeof localStorage !== 'undefined' && localStorage.getItem(FRIEND_STORE) === '1';
+      if (typeof localStorage === 'undefined') return false;
+      const own = localStorage.getItem(friendKey());
+      if (own === '1') return true;
+      if (own === '0') return false;
+      // an older build kept one flag for the whole browser: it only carries
+      // over into a slot that has already met the dragon
+      if (localStorage.getItem(FRIEND_STORE) === '1' && bookHasDragon()) {
+        localStorage.setItem(friendKey(), '1');
+        return true;
+      }
+      return false;
     } catch (e) { return false; }
+  }
+
+  // a slot change happens without a page reload, so look again when the key moves
+  let seenKey = null;
+  function syncFriend() {
+    const k = friendKey();
+    if (k !== seenKey) { seenKey = k; friend = readFriend(); }
+    return friend;
   }
 
   function setFriend(v) {
     friend = !!v;
+    seenKey = friendKey();
     try {
-      if (typeof localStorage !== 'undefined') localStorage.setItem(FRIEND_STORE, friend ? '1' : '0');
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(friendKey(), friend ? '1' : '0');
+        localStorage.setItem(FRIEND_STORE, friend ? '1' : '0');
+      }
     } catch (e) { /* private mode */ }
   }
 
@@ -225,6 +264,7 @@
 
   // ---------------------------------------------------------------- summon
   function summon(g) {
+    syncFriend();
     if (inHoard || !friend || !g || !g.player || g.mode !== 'play' || g.player.dead) return false;
     summonUsed = true;
     ally = { t: 0, cool: 0.5, atk: 0, x: g.player.x, y: g.player.y - 62, face: 1, wind: 0, hitDone: true, target: null };
@@ -319,7 +359,7 @@
     if (!g || !g.player || g.mode !== 'play' || inHoard || !g.level) return;
     if (window.__dragon && window.__dragon.disabled) return;
     if (eventBusy()) return;
-    if (Math.random() >= CHANCE) return;
+    if (Math.random() >= ngChance(CHANCE)) return;
     enterHoard(g);
   };
 
@@ -593,6 +633,7 @@
     leave: () => leaveHoard(GAME, 'friend'),
     summon: () => summon(GAME),
     setFriend: v => setFriend(!!v),
+    sync: () => syncFriend(),
     dismiss: () => { ally = null; return true; },
     reset: () => { setFriend(false); summonUsed = false; ally = null; }
   };

@@ -289,10 +289,10 @@
 
   // the scale answers a heavy blow with a little of the thing it came from
   const baseDamagePlayer = damagePlayer;
-  damagePlayer = function (g, dmg, srcX) {
-    const p = g && g.player;
+  damagePlayer = function (g, dmg, srcX, target) {
+    const p = target || (g && g.player);
     const before = p ? p.hp : 0;
-    const hit = baseDamagePlayer(g, dmg, srcX);
+    const hit = baseDamagePlayer(g, dmg, srcX, target);
     if (!hit || !p) return hit;
     const ar = g.run && g.run.equipped && g.run.equipped.armor;
     const lost = before - p.hp;
@@ -411,8 +411,16 @@
         }
         d.vy += 520 * dt;
         d.y += d.vy * dt;
-        if (p.x < d.x + 16 && p.x + p.w > d.x - 16 && p.y < d.y + 20 && p.y + p.h > d.y - 20) {
-          if (typeof damagePlayer === 'function') damagePlayer(g, 14 + g.levelIndex, d.x);
+        const list = (window.__party && window.__party.alive) ? window.__party.alive(g) : [g.player, g.p2].filter(Boolean);
+        let struck = false;
+        for (const q of list) {
+          if (!q || q.dead) continue;
+          if (q.x < d.x + 16 && q.x + q.w > d.x - 16 && q.y < d.y + 20 && q.y + q.h > d.y - 20) {
+            if (typeof damagePlayer === 'function') damagePlayer(g, 14 + g.levelIndex, d.x, q);
+            struck = true;
+          }
+        }
+        if (struck) {
           d.dead = true;
           for (let i = 0; i < 6; i++) props.rubble.push({ x: d.x, y: d.y, vy: -120 - Math.random() * 80, vx: (Math.random() - 0.5) * 140, t: 0 });
         }
@@ -432,8 +440,12 @@
       } else if (f.phase === 'warn') {
         if (f.t > 0.6) { f.phase = 'on'; f.t = 0; say('cast'); }
       } else if (f.phase === 'on') {
-        if (Math.abs(p.x + p.w / 2 - f.x) < 26 && p.y + p.h > GROUND - 70 && p.iframes <= 0) {
-          if (typeof damagePlayer === 'function') damagePlayer(g, 16, f.x);
+        const list = (window.__party && window.__party.alive) ? window.__party.alive(g) : [g.player, g.p2].filter(Boolean);
+        for (const q of list) {
+          if (!q || q.dead || q.iframes > 0) continue;
+          if (Math.abs(q.x + q.w / 2 - f.x) < 26 && q.y + q.h > GROUND - 70) {
+            if (typeof damagePlayer === 'function') damagePlayer(g, 16, f.x, q);
+          }
         }
         if (f.t > 1.1) { f.phase = 'off'; f.t = 0; }
       }
@@ -720,7 +732,7 @@
       if (g && g.run !== lastRun) { lastRun = g.run; rolled = false; }
       if (!rolled && g && g.run && g.player && g.mode === 'play' && !g.boss && g.level && g.level.def) {
         rolled = true;
-        if (Math.random() < CHANCE && !(window.__godzilla && window.__godzilla.disabled)) startGz(g);
+        if (Math.random() < ngChance(CHANCE) && !(window.__godzilla && window.__godzilla.disabled)) startGz(g);
       }
     } else if (g && g.player) {
       if (cine) {

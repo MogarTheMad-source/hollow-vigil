@@ -14,6 +14,20 @@
   const LIST_X = 316, ROW_Y = 78, ROW_H = 20, ROW_W = 288;
   const TAB_Y = 52, TAB_H = 22, TAB_W = 92, TAB_GAP = 4;
 
+  // the armaments screen belongs to the knight whose menu is open
+  function uiP(g) {
+    const p = window.__party;
+    return (p && p.menuPlayer) ? p.menuPlayer() : g.player;
+  }
+  function uiRun(g) {
+    const p = window.__party;
+    return (p && p.runOf) ? p.runOf(g, uiP(g)) : g.run;
+  }
+  function uiStats(g) {
+    const p = window.__party;
+    return (p && p.statsOf) ? p.statsOf(g, uiP(g)) : g.stats;
+  }
+
   function tabIndex(kind) {
     for (let i = 0; i < TABS.length; i++) if (TABS[i].kind === kind) return i;
     return 0;
@@ -24,7 +38,8 @@
   }
 
   function listFor(g, kind) {
-    const inv = (g && g.run && g.run.inventory) || [];
+    const run = g ? uiRun(g) : null;
+    const inv = (run && run.inventory) || [];
     return inv.filter(it => it && it.kind === kind);
   }
 
@@ -133,7 +148,7 @@
       const r = rowAt(mouse.x, mouse.y);
       if (r >= 0) {
         const it = visible(g)[r];
-        if (it) equipItem(g, it);
+        if (it) equipItem(g, it, uiP(g));
         return;
       }
     }
@@ -141,14 +156,15 @@
     for (let i = 1; i <= 9; i++) {
       if (just['Digit' + i]) {
         const it = visible(g)[i - 1];
-        if (it) equipItem(g, it);
+        if (it) equipItem(g, it, uiP(g));
       }
     }
   };
 
   // ---- the screen
   drawBuild = function (g) {
-    const run = g.run;
+    const run = uiRun(g);
+    const who = uiP(g);
     const ix = LIST_X;
     rect(0, 0, W, H, 'rgba(4,5,9,0.9)');
     const px = 20, py = 12, pw = W - 40, ph = H - 24;
@@ -165,6 +181,8 @@
       // above the page arrows, so the name never sits on their boxes
       if (nm && nm.text) text(String(nm.text).toUpperCase(), px + pw - 18, py + 3, 9, '#8fd8ff', 'right');
     } catch (e) { /* the name is optional here */ }
+    const whoN = (window.__party && window.__party.whoOf) ? window.__party.whoOf(g, who) : 1;
+    if (whoN >= 2) text('PLAYER ' + whoN, px + 18, py + 34, 7, (window.__party && window.__party.colors) ? window.__party.colors()[whoN] : '#a8ecff');
     rect(px + 16, py + 46, pw - 32, 1, 'rgba(120,132,156,0.22)');
 
     // equipped cards
@@ -194,13 +212,13 @@
     }
 
     // stats
-    const st = g.stats;
+    const st = uiStats(g);
     text('STATS', px + 16, 208, 7, '#7b8497');
     rect(px + 60, 211, 218, 1, 'rgba(120,132,156,0.18)');
     const stats = [
       ['DAMAGE', String(Math.round(st.dmg))],
       ['ARMOR', String(Math.round(st.armor))],
-      ['MAX HP', String(g.player.maxHp)],
+      ['MAX HP', String(uiP(g).maxHp)],
       ['CRIT', Math.round(st.crit * 100) + '%'],
       ['MANA / S', (2.4 + st.manaRegen).toFixed(1)],
       ['STAM / S', String(Math.round(34 + st.stamRegen))]

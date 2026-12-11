@@ -255,16 +255,13 @@
   }
 
   // ---------------------------------------------------------------- hazards
-  function hitPlayer(g, dmg, srcX) {
-    if (!g || !g.player || g.player.dead) return;
-    damagePlayer(g, dmg, srcX);
+  function partyAlive(g) {
+    return (window.__party && window.__party.alive) ? window.__party.alive(g) : [g.player, g.p2].filter(Boolean);
   }
 
-  function playerNear(g, x, w) {
-    const p = g && g.player;
-    if (!p) return false;
-    const cx = p.x + p.w / 2;
-    return Math.abs(cx - x) < (w || 40);
+  function hitPlayer(g, dmg, srcX, p) {
+    if (!p || p.dead) return;
+    damagePlayer(g, dmg, srcX, p);
   }
 
   function onDeck(p) {
@@ -334,7 +331,7 @@
   }
 
   function stepHazards(g, dt) {
-    const p = g.player;
+    const list = partyAlive(g);
     for (const h of hazards) {
       h.t += dt;
       if (h.type === 'strike') {
@@ -342,26 +339,41 @@
           h.hit = true;
           g.shake = Math.max(g.shake, 7);
           spark(g, h.x, g.level.groundY - 6, 16, '#8fd8e8', 160, 0.5);
-          if (onDeck(p) && playerNear(g, h.x, 42)) hitPlayer(g, 16 + (g.levelIndex || 0), h.x);
+          // the strike falls on every knight standing in it, each with its own hurt
+          for (const p of list) {
+            if (!p || p.dead || !onDeck(p)) continue;
+            if (Math.abs((p.x + p.w / 2) - h.x) < 42) hitPlayer(g, 16 + (g.levelIndex || 0), h.x, p);
+          }
           say('hit');
         }
       } else if (h.type === 'sweep') {
         if (h.t >= h.warn) {
           h.x += h.dir * 620 * dt;
-          if (!h.hit && onDeck(p) && Math.abs((p.x + p.w / 2) - h.x) < 26) {
-            h.hit = true;
-            hitPlayer(g, 13 + (g.levelIndex || 0), h.x);
-            p.vx = h.dir * 220;
+          for (const p of list) {
+            if (!p || p.dead || !onDeck(p)) continue;
+            if (h.hitP && h.hitP.indexOf(p) >= 0) continue;
+            if (Math.abs((p.x + p.w / 2) - h.x) < 26) {
+              h.hitP = h.hitP || [];
+              h.hitP.push(p);
+              h.hit = true;
+              hitPlayer(g, 13 + (g.levelIndex || 0), h.x, p);
+              p.vx = h.dir * 220;
+            }
           }
         }
       } else if (h.type === 'wave') {
         if (h.t >= h.warn) {
           h.x += h.dir * h.speed * dt;
-          if (!h.hit && onDeck(p) && Math.abs((p.x + p.w / 2) - h.x) < 22) {
-            h.hit = true;
-            const low = p.y + p.h > g.level.groundY - 22;
-            if (low) {
-              hitPlayer(g, 12 + (g.levelIndex || 0), h.x);
+          for (const p of list) {
+            if (!p || p.dead || !onDeck(p)) continue;
+            if (h.hitP && h.hitP.indexOf(p) >= 0) continue;
+            if (Math.abs((p.x + p.w / 2) - h.x) < 22) {
+              const low = p.y + p.h > g.level.groundY - 22;
+              if (!low) continue;
+              h.hitP = h.hitP || [];
+              h.hitP.push(p);
+              h.hit = true;
+              hitPlayer(g, 12 + (g.levelIndex || 0), h.x, p);
               p.vx = h.dir * 260;
             }
           }
@@ -369,11 +381,14 @@
       } else if (h.type === 'grab') {
         if (!h.hit && h.t >= h.warn) {
           h.hit = true;
-          if (playerNear(g, h.x, 34) && onDeck(p)) {
-            grab = { x: p.x, t: 0, hold: 1.15 };
+          for (const p of list) {
+            if (!p || p.dead || !onDeck(p)) continue;
+            if (Math.abs((p.x + p.w / 2) - h.x) >= 34) continue;
+            grab = { x: p.x, t: 0, hold: 1.15, p: p };
             p.grabbed = 1;
-            hitPlayer(g, 9, h.x);
+            hitPlayer(g, 9, h.x, p);
             say('hurt');
+            break;
           }
         }
       }
@@ -389,17 +404,20 @@
     if (grab) {
       grab.t += dt;
       grab.hold -= dt;
-      const held = g.player;
-      held.x = grab.x;
-      held.vx = 0;
-      if (typeof K !== 'undefined' && (K.jump() || K.light() || K.heavy() || K.roll())) grab.hold = 0;
-      if (grab.hold <= 0) {
-        if (held) {
+      const held = grab.p && !grab.p.dead ? grab.p : null;
+      if (!held) {
+        grab = null;
+      } else {
+        held.x = grab.x;
+        held.vx = 0;
+        const keys = (typeof inputOf === 'function') ? inputOf(held) : (typeof K !== 'undefined' ? K : null);
+        if (keys && (keys.jump() || keys.light() || keys.heavy() || keys.roll())) grab.hold = 0;
+        if (grab.hold <= 0) {
           held.grabbed = 0;
           held.iframes = Math.max(held.iframes, 1.0);
           held.vy = -180;
+          grab = null;
         }
-        grab = null;
       }
     }
   }
@@ -417,8 +435,6 @@
     b.rise = EMERGE_TIME;
     b.attack = 'crush';
     b.state = 'intro';
-    b.hp = def.hp;
-    b.maxHp = def.hp;
     b.phase = 1;
     g.boss = b;
     g.bossIntro = 0;
@@ -498,7 +514,9 @@
         b.did = true;
         g.shake = 10;
         spark(g, x, g.level.groundY - 8, 18, '#7fd8e8', 170, 0.5);
-        if (p && onDeck(p) && Math.abs((p.x + p.w / 2) - x) < 48) hitPlayer(g, b.dmg, x);
+        for (const q of partyAlive(g)) {
+          if (q && onDeck(q) && Math.abs((q.x + q.w / 2) - x) < 48) hitPlayer(g, b.dmg, x, q);
+        }
         say('hit');
         if (fast) spawnWave(x > g.level.width / 2 ? -1 : 1, true);
       }
@@ -701,7 +719,7 @@
     const g = GAME;
     if (!g || !g.run || !g.level || !mainLevel(i)) return;
     if (g.run.kraken === undefined) {
-      const hit = Math.random() < CHANCE;
+      const hit = Math.random() < ngChance(CHANCE);
       g.run.kraken = hit ? 'dormant' : 'none';
       if (hit) {
         const total = typeof LEVEL_TOTAL === 'number' ? LEVEL_TOTAL : 13;

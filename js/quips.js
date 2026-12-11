@@ -67,6 +67,12 @@
       'A god. Sure. I have had a long day.',
       'He is glowing. That is cheating.',
       'I am going to hit a god with a hammer. Normal Tuesday.'
+    ],
+    fish: [
+      'I have a fish now.',
+      'This is becoming a recurring problem.',
+      'I hope you know how to fight.',
+      'You better not be another bloody diplomat.'
     ]
   };
 
@@ -162,11 +168,15 @@
       if (bubble.t >= bubble.dur) bubble = null;
     }
     if (!g || g.mode !== 'play') return;
+    // a hidden room has its own voice: no idle line on top of its speakers
+    if (window.__secret && window.__secret.active) { idleAt = 0; return; }
     if (!idleAt) idleAt = now() + IDLE_MIN + Math.random() * (IDLE_MAX - IDLE_MIN);
     if (now() >= idleAt) {
       idleAt = now() + IDLE_MIN + Math.random() * (IDLE_MAX - IDLE_MIN);
       const inHall = !!(window.__valhalla && window.__valhalla.stage);
-      pickFrom(inHall ? 'valhalla' : 'idle');
+      // the fish has opinions, so the knight has a few about the fish
+      const withFish = !!(window.__aquarium && window.__aquarium.present) && Math.random() < 0.35;
+      pickFrom(inHall ? 'valhalla' : (withFish ? 'fish' : 'idle'));
     }
   };
 
@@ -176,6 +186,7 @@
     const g = GAME;
     if (!g || !g.level || !g.player) return;
     if (g.mode !== 'play' && g.mode !== 'paused') return;
+    if (window.__secret && window.__secret.active) return;
     if (!bubble) return;
     ctx.save();
     ctx.translate(-Math.round(g.cam.x), 0);
@@ -213,9 +224,9 @@
   };
 
   const baseDamagePlayer = damagePlayer;
-  damagePlayer = function (g, dmg, srcX) {
-    const p = g && g.player;
-    const out = baseDamagePlayer(g, dmg, srcX);
+  damagePlayer = function (g, dmg, srcX, target) {
+    const p = target || (g && g.player);
+    const out = baseDamagePlayer(g, dmg, srcX, target);
     if (out && p && !p.dead && p.hp > 0 && p.hp <= p.maxHp * 0.3 && !lowHpSaid) {
       lowHpSaid = true;
       pickFrom('hurt', true);

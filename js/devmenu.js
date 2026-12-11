@@ -160,6 +160,58 @@
       reward: () => api('__secret').open()
     },
     {
+      id: 'poker', name: 'The Skeleton Poker Game', kind: 'EVENT', api: '__poker',
+      desc: 'A hidden room with four dead gamblers. One free hand of five-card draw.',
+      enter: () => api('__poker').start(), exit: () => api('__poker').stop(),
+      status: () => (api('__poker') && api('__poker').active) ? 'AT THE TABLE' : 'idle',
+      chance: '1% ROOM'
+    },
+    {
+      id: 'devroom', name: "The Developer's Room", kind: 'EVENT', api: '__devroom',
+      desc: 'The back stage of the world. Floating objects, unfinished creatures and a fish.',
+      enter: () => api('__devroom').start(), exit: () => api('__devroom').stop(),
+      status: () => (api('__devroom') && api('__devroom').active) ? 'IN THE BACK STAGE' : 'idle',
+      chance: '0.1% ROOM'
+    },
+    {
+      id: 'fortune', name: 'The Fortune Teller', kind: 'EVENT', api: '__fortune',
+      desc: 'A round chamber, a crystal ball and a hooded figure. Past, present, future.',
+      enter: () => api('__fortune').start(), exit: () => api('__fortune').stop(),
+      status: () => (api('__fortune') && api('__fortune').active) ? 'AT THE TABLE' : 'idle',
+      chance: '1% ROOM'
+    },
+    {
+      id: 'otherknight', name: 'The Other Knight', kind: 'EVENT', api: '__mirror',
+      desc: 'A stone room and a standing mirror. The reflection is you, until it is not.',
+      enter: () => api('__mirror').start(), exit: () => api('__mirror').stop(),
+      status: () => (api('__mirror') && api('__mirror').active) ? 'AT THE MIRROR' : 'idle',
+      chance: '0.5% ROOM',
+      reward: () => api('__mirror').give()
+    },
+    {
+      id: 'lonelyghost', name: 'The Lonely Ghost', kind: 'EVENT', api: '__ghost',
+      desc: 'A forgotten room, a dying fire, and someone who has waited a long time.',
+      enter: () => api('__ghost').start(), exit: () => api('__ghost').stop(),
+      status: () => (api('__ghost') && api('__ghost').active) ? 'WITH THE GHOST' : 'idle',
+      chance: '1% ROOM',
+      reward: () => api('__ghost').give()
+    },
+    {
+      id: 'disco', name: 'The Undead Disco', kind: 'EVENT', api: '__disco',
+      desc: 'A cellar nightclub full of dancing skeletons. Dance, talk, take the crown.',
+      enter: () => api('__disco').start(), exit: () => api('__disco').stop(),
+      status: () => (api('__disco') && api('__disco').active) ? 'IN THE DISCO' : 'idle',
+      chance: '0.5% ROOM'
+    },
+    {
+      id: 'aquarium', name: 'The Underground Aquarium', kind: 'EVENT', api: '__aquarium',
+      desc: 'A hidden hall of tanks and strange fish. One of them can come along.',
+      enter: () => api('__aquarium').start(), exit: () => api('__aquarium').stop(),
+      status: () => (api('__aquarium') && api('__aquarium').active) ? 'IN THE TANKS' : 'idle',
+      chance: '1% ROOM',
+      reward: () => api('__aquarium').unlock()
+    },
+    {
       id: 'bride', name: 'The Bride Quest', kind: 'QUEST', api: '__bride',
       desc: 'Meet the Bride, then fight her five vipers. The katana is the prize.',
       enter: () => api('__bride').meet(), exit: () => api('__bride').leave(),

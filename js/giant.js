@@ -123,8 +123,6 @@
     g.boss.giant = true;
     g.boss.wake = WAKE_TIME;
     g.boss.phase = 1;
-    g.boss.hp = d.hp;
-    g.boss.maxHp = d.hp;
     g.boss.state = 'intro';
     g.bossIntro = 0;
     g.fogActive = false;
@@ -141,8 +139,12 @@
     return true;
   }
 
+  function giantParty(g) {
+    return (window.__party && window.__party.alive) ? window.__party.alive(g) : [g.player, g.p2].filter(Boolean);
+  }
+
   function giantAI(g, b, dt) {
-    const p = g.player;
+    const p = (typeof nearestPlayer === 'function' ? nearestPlayer(g, b.x) : g.player) || g.player;
     const lv = g.level;
     if (b.wake > 0) {
       b.wake -= dt;
@@ -233,7 +235,9 @@
     g.shake = 11;
     spark(g, x, lv.groundY - 6, 26, '#b8a888', 190, 0.6);
     const hit = { x: x - 34, y: lv.groundY - 78, w: 68, h: 78 };
-    if (overlap(hit, g.player)) damagePlayer(g, b.dmg * 1.15, x);
+    for (const q of giantParty(g)) {
+      if (q && !q.dead && overlap(hit, q)) damagePlayer(g, b.dmg * 1.15, x, q);
+    }
     const n = fast ? 4 : 3;
     shocks += n;
     for (let k = 0; k < n; k++) {
@@ -248,11 +252,13 @@
 
   function stompImpact(g, b, fast) {
     const lv = g.level;
-    const p = g.player;
     g.shake = 13;
     spark(g, b.x + b.w / 2, lv.groundY - 4, 34, '#b8a888', 210, 0.8);
-    const near = Math.abs((p.x + p.w / 2) - (b.x + b.w / 2)) < 260;
-    if (near && p.onGround) damagePlayer(g, b.dmg * 1.0, b.x + b.w / 2);
+    for (const p of giantParty(g)) {
+      if (!p || p.dead || !p.onGround) continue;
+      const near = Math.abs((p.x + p.w / 2) - (b.x + b.w / 2)) < 260;
+      if (near) damagePlayer(g, b.dmg * 1.0, b.x + b.w / 2, p);
+    }
     const n = fast ? 6 : 4;
     shocks += n;
     for (let k = 0; k < n; k++) {
@@ -267,14 +273,13 @@
   }
 
   function sweepHit(g, b) {
-    const p = g.player;
     if (!sweep || sweep.hit) return;
-    const lv = g.level;
-    if (overlap(sweep, p)) {
-      sweep.hit = true;
-      damagePlayer(g, b.dmg * 0.9, b.x);
+    for (const p of giantParty(g)) {
+      if (!p || p.dead || !overlap(sweep, p)) continue;
+      damagePlayer(g, b.dmg * 0.9, b.x, p);
       spark(g, p.x + 6, p.y + 10, 10, '#b8a888', 140, 0.4);
     }
+    sweep.hit = true;
   }
 
   function runAttack(g, b, fast) {
@@ -399,7 +404,7 @@
     if (!g || !g.run || !g.level) return;
     if (!mainLevel(i)) return;
     if (g.run.giant === undefined) {
-      const hit = Math.random() < CHANCE;
+      const hit = Math.random() < ngChance(CHANCE);
       g.run.giant = hit ? 'dormant' : 'none';
       if (hit) {
         const total = typeof LEVEL_TOTAL === 'number' ? LEVEL_TOTAL : 13;

@@ -380,7 +380,7 @@
     if (i < 1) return;                       // never on the first level
     if (!mainLevel(g)) return;
     if (!canRoll()) return;
-    if (!g.run.wastePlan) g.run.wastePlan = { hit: Math.random() < CHANCE };
+    if (!g.run.wastePlan) g.run.wastePlan = { hit: Math.random() < ngChance(CHANCE) };
     if (!g.run.wastePlan.hit) return;
     if (g.run.wasteDone) return;             // one visit a run
     g.run.wasteDone = true;
@@ -407,8 +407,12 @@
   };
 
   // ---------------------------------------------------------------- the king
+  function wasteParty(g) {
+    return (window.__party && window.__party.alive) ? window.__party.alive(g) : [g.player, g.p2].filter(Boolean);
+  }
+
   function kingAI(g, b, dt) {
-    const p = g.player;
+    const p = (typeof nearestPlayer === 'function' ? nearestPlayer(g, b.x) : g.player) || g.player;
     const dx = (p.x + p.w / 2) - (b.x + b.w / 2);
     const adx = Math.abs(dx);
     const fast = b.enraged;
@@ -452,7 +456,9 @@
         if (!b.did && b.t > 0.14) {
           b.did = true;
           const hb = { x: b.face > 0 ? b.x + b.w - 6 : b.x - 46, y: b.y + 18, w: 52, h: b.h - 26 };
-          if (overlap(hb, p)) damagePlayer(g, b.dmg * 1.15, b.x + b.w / 2);
+          for (const q of wasteParty(g)) {
+            if (q && !q.dead && overlap(hb, q)) damagePlayer(g, b.dmg * 1.15, b.x + b.w / 2, q);
+          }
           g.shake = Math.max(g.shake, 7);
           spark(g, b.face > 0 ? b.x + b.w + 12 : b.x - 12, b.y + b.h * 0.55, 14, '#c8e06a', 150, 0.35);
           say('hit');
@@ -465,7 +471,10 @@
       }
       case 'charge':
         if (b.t < 0.62) {
-          if (overlap({ x: b.x - 4, y: b.y, w: b.w + 8, h: b.h }, p)) damagePlayer(g, b.dmg, b.x + b.w / 2);
+          const hb = { x: b.x - 4, y: b.y, w: b.w + 8, h: b.h };
+          for (const q of wasteParty(g)) {
+            if (q && !q.dead && overlap(hb, q)) damagePlayer(g, b.dmg, b.x + b.w / 2, q);
+          }
         } else {
           setBoss(b, 'rec');
           b.dur = fast ? 0.36 : 0.66;
@@ -486,7 +495,9 @@
             });
           }
           const hb = { x: b.x - 40, y: b.y + b.h - 26, w: b.w + 80, h: 34 };
-          if (overlap(hb, p)) damagePlayer(g, b.dmg * 0.9, b.x + b.w / 2);
+          for (const q of wasteParty(g)) {
+            if (q && !q.dead && overlap(hb, q)) damagePlayer(g, b.dmg * 0.9, b.x + b.w / 2, q);
+          }
           setBoss(b, 'rec');
           b.dur = fast ? 0.4 : 0.72;
         }

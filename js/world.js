@@ -229,7 +229,8 @@ function buildLevel(i) {
     boss: {
       name: boss.name, ai: boss.ai, color: boss.color,
       hp: boss.hp, dmg: boss.dmg, w: size.w, h: size.h,
-      x: arenaStart + 300, y: groundY - size.h
+      x: arenaStart + 300, y: groundY - size.h,
+      campaign: true                 // the thirteen main bosses, and nothing else
     }
   };
 }

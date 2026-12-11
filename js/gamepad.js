@@ -85,7 +85,7 @@
   let connectedB = false;
   let lastGpB = null;
   let buildSel = -1;          // armaments row picked with the pad; -1 = not used
-  let pauseSel = 0;           // pause screen: 0 = resume, 1 = main menu
+  let pauseSel = 0;           // pause screen: 0 = resume, 1 = main menu, 2 = Game Boy
   let lastGp = null;          // the pad read this frame, for the mapping screen
   let bothHeld = false;       // Y+X together: call the summon
 
@@ -226,12 +226,13 @@
     pad.prevTab = edge(4);
     pad.nextTab = edge(5);
 
-    // in play: D-pad down swaps the spell, D-pad up swaps the summon,
-    // and Y+X together calls the summon (the cast is dropped that frame)
+    // in play: D-pad down swaps the spell, D-pad up opens the summon panel,
+    // RB calls the chosen summon, and Y+X together still calls it
     const inPlay = !!(g0 && g0.mode === 'play');
     const both = btn(MAP.cast) && btn(MAP.light);
     if (inPlay && tap.down && typeof mouse !== 'undefined') mouse.wheel = 1;
-    if (inPlay && tap.up && window.__summon) window.__summon.cycle(1);
+    if (inPlay && tap.up && window.__summon) window.__summon.padUp(1);
+    if (inPlay && pad.nextTab && window.__summon) window.__summon.padSummon(1);
     if (inPlay && both && !bothHeld && window.__summon) {
       pad.cast = false;
       window.__summon.call();
@@ -245,7 +246,16 @@
     const mode = g ? g.mode : '';
     const playing = mode === 'play';
     const padmap = mode === 'padmap';
-    if (!playing && !padmap) {
+    // the summon panel is a menu of its own: D-pad steps, A picks, RB calls, B closes
+    let handedOver = false;
+    if (mode === 'summon' && window.__summon) {
+      if (tap.up) window.__summon.padUp(1);
+      if (tap.down) window.__summon.padDown(1);
+      if (pad.jump) { window.__summon.confirm(1); handedOver = true; }
+      if (pad.roll) { window.__summon.closePanel(); handedOver = true; }
+      if (pad.nextTab) window.__summon.padSummon(1);
+    }
+    if (!playing && !padmap && !handedOver) {
       // the armaments screen picks rows in buildPad, so it gets no up/down here
       if (mode !== 'build') {
         if (tap.up) just.ArrowUp = true;
@@ -256,13 +266,14 @@
       if (pad.prevTab) just.ArrowLeft = true;
       if (pad.nextTab) just.ArrowRight = true;
     }
-    if (!playing && !padmap && mode !== 'paused') {
+    if (!playing && !padmap && !handedOver && mode !== 'paused') {
       // A picks, B backs out of the open menu
       if (pad.jump) just.Enter = true;
       if (pad.roll) just.Escape = true;
     }
     if (mode === 'paused' && g && g.level) {
-      if (tap.up || tap.down) pauseSel = pauseSel === 1 ? 0 : 1;
+      const gb = window.__pausemenu && window.__pausemenu.canGameBoy;
+      if (tap.up || tap.down) pauseSel = (pauseSel + 1) % (gb ? 3 : 2);
     }
     if (mode === 'padmap') {
       if (pad.pause) just.Escape = true;
@@ -275,6 +286,8 @@
       if (buildSel !== -1) buildSel = -1;
       return;
     }
+    // another knight's armaments screen belongs to that knight's pad
+    if (g.menuWho && g.menuWho !== 1) { if (buildSel !== -1) buildSel = -1; return; }
     if (!connected) return;
     if (tap.up || tap.down) {
       const dir = tap.down ? 1 : -1;
@@ -330,7 +343,22 @@
     padB.interact = edge(MAP.interact);
     padB.build = edge(MAP.build);
     padB.pause = edge(MAP.pause);
+    // Player 2's own summon controls: D-pad up opens and steps, RB calls
+    const upEdge = btn(12) && !prevB[12];
+    const downEdge = btn(13) && !prevB[13];
+    const rbEdge = btn(5) && !prevB[5];
+    const aEdge = btn(MAP.jump) && !prevB[MAP.jump];
+    const bEdge = btn(MAP.roll) && !prevB[MAP.roll];
     for (let i = 0; i < 16; i++) prevB[i] = btn(i);
+    if (window.__summon && GAME && (GAME.mode === 'play' || GAME.mode === 'summon')) {
+      if (upEdge) window.__summon.padUp(2);
+      if (downEdge) window.__summon.padDown(2);
+      if (rbEdge) window.__summon.padSummon(2);
+      if (GAME.mode === 'summon') {
+        if (aEdge) window.__summon.confirm(2);
+        if (bEdge) window.__summon.closePanel();
+      }
+    }
   }
 
   // add the pad to whatever the keyboard already does
@@ -381,6 +409,7 @@
 
   let resumeNow = false;
   let leaveNow = false;
+  let gbNow = false;
 
   const baseUpdate = update;
   update = function (dt) {
@@ -389,12 +418,19 @@
     polled = true;
     const g = GAME;
     if (g && g.mode === 'paused' && g.level) {
-      if (pad.jump) { if (pauseSel === 1) leaveNow = true; else resumeNow = true; }
+      if (pad.jump) {
+        if (pauseSel === 1) leaveNow = true;
+        else if (pauseSel === 2) gbNow = true;
+        else resumeNow = true;
+      }
       if (pad.roll) resumeNow = true;
     }
     buildPad(g);
     baseUpdate(dt);
-    if (leaveNow) {
+    if (gbNow) {
+      gbNow = false;
+      if (window.__pausemenu && window.__pausemenu.gameboy) window.__pausemenu.gameboy();
+    } else if (leaveNow) {
       leaveNow = false;
       if (window.__pausemenu) window.__pausemenu.leave();
       else if (GAME) GAME.mode = 'title';
@@ -421,8 +457,11 @@
       text('A EQUIP · LB / RB TAB', 596, 306, 7, '#e8bd63', 'right');
     }
     if (g.mode === 'paused' && g.level) {
-      const box = window.__pausemenu ? window.__pausemenu.box : null;
-      const hi = pauseSel === 1 && box ? box : { x: 236, y: 287, w: 168, h: 18 };
+      const pm = window.__pausemenu;
+      const hi = pauseSel === 1 ? (pm && pm.box) || { x: 82, y: 288, w: 150, h: 20 }
+        : pauseSel === 2 ? (pm && pm.gbBox)
+          : { x: 236, y: 287, w: 168, h: 18 };
+      if (!hi) return;
       rect(hi.x, hi.y, hi.w, hi.h, 'rgba(232,189,99,0.14)');
       rect(hi.x, hi.y, hi.w, 1, 'rgba(232,189,99,0.5)');
       text('PAD  A PICK  ·  B BACK', W - 66, 306, 6, '#7bd88f', 'right');

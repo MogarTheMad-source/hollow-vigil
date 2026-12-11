@@ -185,7 +185,7 @@
     if (!run.riftPlan) {
       // a new run: pick if it happens and on which level (never the first)
       run.riftPlan = {
-        hit: Math.random() < CHANCE,
+        hit: Math.random() < ngChance(CHANCE),
         at: 1 + Math.floor(Math.random() * 12),
         fired: false
       };

@@ -88,7 +88,7 @@ scenario('the old index pages live in the book', () => {
       cats: __journal.cats.map(c => c.id)
     };
   })()`);
-  check('six helmets and the record', out.unlocks.length === 7, out.unlocks);
+  check('seven helmets, the token, the shard, the keepsake and the record', out.unlocks.length === 11, out.unlocks);
   check('four enemies', out.enemies.join(',') === 'husk,cultist,bat,brute', out.enemies);
   check('fourteen melee types', out.melee === 14, out.melee);
   check('four vigil helpers', out.friends.length === 4, out.friends);
@@ -105,7 +105,7 @@ scenario('the main menu no longer lists the indexes', () => {
   check('six rows', out.rows.length === 6, out.rows);
   check('no index rows are left', ['unlocks', 'weapons', 'enemies', 'bosses', 'friends'].every(id => out.rows.indexOf(id) < 0), out.rows);
   check('play, keep, continue, journal, knight, controls', out.rows.join(',') === 'play,keep,continue,journal,knight,controls', out.rows);
-  check('the unlocks are readable in the book', out.unlocks === 7, out.unlocks);
+  check('the unlocks are readable in the book', out.unlocks === 11, out.unlocks);
 });
 
 scenario('the main list is the thirteen campaign bosses', () => {

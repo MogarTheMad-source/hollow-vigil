@@ -269,10 +269,10 @@
 
   // ---------------------------------------------------------------- hooks
   const baseDamagePlayer = damagePlayer;
-  damagePlayer = function (g, dmg, srcX) {
-    const p = g && g.player;
+  damagePlayer = function (g, dmg, srcX, target) {
+    const p = target || (g && g.player);
     const before = p ? p.hp : 0;
-    const out = baseDamagePlayer(g, dmg, srcX);
+    const out = baseDamagePlayer(g, dmg, srcX, target);
     if (out && p && p.hp < before) {
       const b = g.boss;
       if (pendingBoss && !pendingBoss.dead) killer = { obj: pendingBoss, boss: true };
@@ -320,7 +320,7 @@
     }
     if (g.mode !== 'play') { basePlayerDie(g); return; }
     const atBoss = !!(killer && killer.boss && killer.obj && !killer.obj.dead);
-    if (Math.random() < (atBoss ? RATE_BOSS : RATE_DEATH)) {
+    if (Math.random() < ngChance(atBoss ? RATE_BOSS : RATE_DEATH)) {
       if (enter(g)) return;
     }
     killer = null;

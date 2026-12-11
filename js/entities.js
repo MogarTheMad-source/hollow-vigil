@@ -66,8 +66,20 @@ function playerStats(g, p) {
 
 function alivePlayers(g) {
   const out = [];
-  if (g.player && !g.player.dead) out.push(g.player);
-  if (g.p2 && !g.p2.dead) { if (g.player !== g.p2) out.push(g.p2); }
+  for (const p of [g.player, g.p2, g.p3, g.p4]) {
+    if (!p || p.dead) continue;
+    if (out.indexOf(p) < 0) out.push(p);
+  }
+  return out;
+}
+
+// every player inside a box: a slam hurts each knight it reaches, once each
+function playersInHit(g, box) {
+  const out = [];
+  for (const p of [g.player, g.p2, g.p3, g.p4]) {
+    if (!p || p.dead) continue;
+    if (overlap(box, p) && out.indexOf(p) < 0) out.push(p);
+  }
   return out;
 }
 
@@ -82,8 +94,7 @@ function nearestPlayer(g, x) {
 
 // the knight the other player controls, used for reviving and for the camera
 function otherPlayer(g, p) {
-  if (g.p2 && p !== g.p2) return g.p2;
-  if (g.player && p !== g.player) return g.player;
+  for (const q of [g.player, g.p2, g.p3, g.p4]) if (q && q !== p) return q;
   return null;
 }
 
@@ -140,7 +151,8 @@ function startRoll(g, p) {
 
 function startCast(g, p) {
   const sp = SPELLS[p.spell];
-  if (!sp || p.spell >= g.run.spells) return;
+  const run = (window.__party && window.__party.runOf) ? window.__party.runOf(g, p) : g.run;
+  if (!sp || p.spell >= run.spells) return;
   if (p.mp < sp.cost) {
     floatText(g, p.x + p.w / 2, p.y - 10, 'NO MANA', '#6fa8ff', 7);
     sfx('miss');
@@ -192,7 +204,8 @@ function castEffect(g, p) {
 }
 
 function drinkFlask(g, p) {
-  if (g.run.flasks <= 0) {
+  const run = (window.__party && window.__party.runOf) ? window.__party.runOf(g, p) : g.run;
+  if (run.flasks <= 0) {
     floatText(g, p.x + p.w / 2, p.y - 10, 'NO FLASKS', '#c9a227', 7);
     sfx('miss');
     return;
@@ -201,7 +214,7 @@ function drinkFlask(g, p) {
     floatText(g, p.x + p.w / 2, p.y - 10, 'FULL', '#7fd2a0', 7);
     return;
   }
-  g.run.flasks--;
+  run.flasks--;
   const heal = 48;
   p.hp = Math.min(p.maxHp, p.hp + heal);
   spark(g, p.x + p.w / 2, p.y + 8, 14, '#ffb35c', 90, 0.55);
@@ -239,7 +252,8 @@ function damagePlayer(g, dmg, srcX, target) {
 function updatePlayer(g, dt, who) {
   const p = who || g.player;
   if (!p || p.dead) return;
-  const lv = g.level, run = g.run, st = playerStats(g, p);
+  const lv = g.level, st = playerStats(g, p);
+  const run = (window.__party && window.__party.runOf) ? window.__party.runOf(g, p) : g.run;
   const IN = inputOf(p);
   const press = n => !!(IN[n] && IN[n]());
   const held = n => !!(IN[n] && IN[n]());
@@ -249,6 +263,12 @@ function updatePlayer(g, dt, who) {
   p.ward = Math.max(0, p.ward - dt);
   p.t += dt;
   p.anim += dt;
+
+  // extra jumps come only from the equipped relic; every landing refills them
+  // and taking the relic off caps them at once, so the air can never be farmed
+  const airAllow = st.airJumps || 0;
+  if (p.onGround) p.airJumps = airAllow;
+  else if ((p.airJumps || 0) > airAllow) p.airJumps = airAllow;
 
   if (press('s1')) p.spell = 0;
   if (press('s2') && run.spells > 1) p.spell = 1;
@@ -272,12 +292,21 @@ function updatePlayer(g, dt, who) {
     p.vx = approach(p.vx, ax * spd, (p.onGround ? 1500 : 900) * dt);
     p.state = ax !== 0 ? 'move' : 'idle';
 
-    if ((p.onGround || p.coyote > 0) && press('jump')) {
+    const groundJump = (p.onGround || p.coyote > 0) && press('jump');
+    if (groundJump) {
       p.vy = -352;
       p.onGround = false;
       p.coyote = 0;
+      p.airJumps = airAllow;
       sfx('jump');
       spark(g, p.x + p.w / 2, p.y + p.h, 5, '#cfd6e6', 60, 0.25);
+    } else if (!p.onGround && (p.airJumps || 0) > 0 && press('jump')) {
+      // the cheese wheel: two more pushes, spent one at a time
+      p.airJumps--;
+      p.vy = -320;
+      p.coyote = 0;
+      sfx('jump');
+      spark(g, p.x + p.w / 2, p.y + p.h, 7, '#ffd76a', 80, 0.3);
     }
     if (!held('jumpHeld') && p.vy < -120) p.vy += 1500 * dt;
 
@@ -317,7 +346,8 @@ function updatePlayer(g, dt, who) {
     if (p.t > 0.28) { p.state = 'idle'; p.t = 0; }
   }
 
-  p.vy += GRAV * dt;
+  // a level can pull less: the Moon does
+  p.vy += (lv.gravity || GRAV) * dt;
   if (p.vy > 640) p.vy = 640;
   moveEntity(p, dt, lv.plats);
   if (p.onGround) { p.coyote = 0.09; p.safeX = p.x; p.safeY = p.y; }
@@ -358,9 +388,12 @@ function damageEnemy(g, e, dmg, srcX, crit, src) {
   e.hurt = 0.14;
   e.iframes = 0.05;
   e.vx += sign(e.x + e.w / 2 - srcX) * 90;
-  floatText(g, e.x + e.w / 2, e.y - 6, String(dmg), crit ? '#ffd76a' : '#ffffff', crit ? 10 : 8);
-  spark(g, e.x + e.w / 2, e.y + e.h / 2, crit ? 12 : 7, '#ffd9a0', 120, 0.3);
-  g.shake = Math.min(7, g.shake + (crit ? 5 : 3));
+  const srcRun = (src && window.__party && window.__party.runOf) ? window.__party.runOf(g, src) : g.run;
+  const wep = (srcRun && srcRun.equipped) ? srcRun.equipped.weapon : null;
+  const myth = !!(wep && (wep.mythic || wep.rarity >= 5));
+  floatText(g, e.x + e.w / 2, e.y - 6, String(dmg), myth ? '#ffb14a' : (crit ? '#ffd76a' : '#ffffff'), crit || myth ? 10 : 8);
+  spark(g, e.x + e.w / 2, e.y + e.h / 2, (crit ? 12 : 7) + (myth ? 6 : 0), myth ? '#ff9a3d' : '#ffd9a0', myth ? 150 : 120, myth ? 0.4 : 0.3);
+  g.shake = Math.min(9, g.shake + (crit ? 5 : 3) + (myth ? 2 : 0));
   sfx('hit');
   if (st.lifesteal > 0) healPlayer(g, Math.max(1, Math.round(dmg * st.lifesteal)), src);
   if (e.hp <= 0) killEnemy(g, e, src);
@@ -400,7 +433,7 @@ function updateEnemy(g, e, dt) {
     e.x = clamp(e.x, 60, g.level.width - 70);
     e.y = clamp(e.y, 40, g.level.groundY - e.h);
   } else {
-    e.vy += GRAV * dt;
+    e.vy += (g.level.gravity || GRAV) * dt;
     moveEntity(e, dt, g.level.plats);
   }
   if (e.y > H + 240) e.dead = true;
@@ -555,9 +588,8 @@ function updateProjectile(g, pr, dt) {
   const box = { x: pr.x - pr.r, y: pr.y - pr.r, w: pr.r * 2, h: pr.r * 2 };
   if (pr.team === 'enemy') {
     // one bolt can find either knight, never the same one twice
-    for (const p of [g.player, g.p2]) {
-      if (!p || p === g.player && g.p2 === g.player) continue;
-      if (p.dead || !overlap(box, p)) continue;
+    for (const p of [g.player, g.p2, g.p3, g.p4]) {
+      if (!p || p.dead || !overlap(box, p)) continue;
       damagePlayer(g, pr.dmg, pr.x, p);
       pr.dead = true;
       spark(g, pr.x, pr.y, 6, pr.color, 100, 0.25);
@@ -597,9 +629,11 @@ function damageBoss(g, b, dmg, srcX, crit, src) {
   if (!b || b.dead) return;
   b.hp -= dmg;
   b.hurt = 0.12;
-  floatText(g, b.x + b.w / 2, b.y - 8, String(dmg), crit ? '#ffd76a' : '#ffffff', crit ? 10 : 8);
-  spark(g, b.x + b.w / 2, b.y + b.h / 2, crit ? 10 : 6, '#ffe6b0', 130, 0.28);
-  g.shake = Math.min(8, g.shake + (crit ? 4 : 2));
+  const wepb = (g.run && g.run.equipped) ? g.run.equipped.weapon : null;
+  const mythb = !!(wepb && (wepb.mythic || wepb.rarity >= 5));
+  floatText(g, b.x + b.w / 2, b.y - 8, String(dmg), mythb ? '#ffb14a' : (crit ? '#ffd76a' : '#ffffff'), crit || mythb ? 10 : 8);
+  spark(g, b.x + b.w / 2, b.y + b.h / 2, (crit ? 10 : 6) + (mythb ? 6 : 0), mythb ? '#ff9a3d' : '#ffe6b0', 150, 0.32);
+  g.shake = Math.min(9, g.shake + (crit ? 4 : 2) + (mythb ? 2 : 0));
   sfx('hit');
   const st2 = src ? playerStats(g, src) : g.stats;
   if (st2.lifesteal > 0) healPlayer(g, Math.max(1, Math.round(dmg * st2.lifesteal)), src);
@@ -657,12 +691,14 @@ function updateBoss(g, b, dt) {
   if (b.state === 'intro') {
     if (b.t > 1.2) { setBoss(b, 'idle'); b.cool = 1.2; }
   } else {
-    const ai = BOSS_AI[b.ai] || bossBrute;
+    // a campaign boss may bring its own attack choices; every other boss keeps
+    // the shipped pattern
+    const ai = (typeof b.aiFn === 'function') ? b.aiFn : (BOSS_AI[b.ai] || bossBrute);
     ai(g, b, dt);
   }
 
   if (!b.flying) {
-    b.vy += 1300 * dt;
+    b.vy += (g.level.gravity || 1300) * dt;
     moveEntity(b, dt, g.level.plats);
   } else {
     b.x += b.vx * dt;
@@ -720,7 +756,7 @@ function bossBrute(g, b, dt) {
           });
         }
         const hb = { x: b.x - 34, y: b.y + b.h - 24, w: b.w + 68, h: 34 };
-        if (overlap(hb, p)) damagePlayer(g, b.dmg, b.x + b.w / 2);
+        for (const q of playersInHit(g, hb)) damagePlayer(g, b.dmg, b.x + b.w / 2, q);
         setBoss(b, 'rec');
         b.dur = 0.7;
       }
@@ -729,7 +765,7 @@ function bossBrute(g, b, dt) {
       if (b.t < 0.55) b.vx = b.face * 390;
       else { b.vx = approach(b.vx, 0, 900 * dt); if (b.t > 0.95) { setBoss(b, 'rec'); b.dur = 0.55; } }
       const hb = { x: b.x - 6, y: b.y + 6, w: b.w + 12, h: b.h - 8 };
-      if (overlap(hb, p)) damagePlayer(g, b.dmg * 0.85, b.x + b.w / 2);
+      for (const q of playersInHit(g, hb)) damagePlayer(g, b.dmg * 0.85, b.x + b.w / 2, q);
       break;
     }
     case 'rec':
@@ -825,7 +861,7 @@ function bossFlyer(g, b, dt) {
       }
       break;
     case 'dive':
-      if (overlap(b, p)) damagePlayer(g, b.dmg, b.x + b.w / 2);
+      for (const q of playersInHit(g, b)) damagePlayer(g, b.dmg, b.x + b.w / 2, q);
       if (b.t > 0.7) { setBoss(b, 'rec'); b.dur = 0.8; b.vx *= 0.2; b.vy *= 0.2; }
       break;
     case 'burst': {
@@ -876,7 +912,8 @@ function bossDuelist(g, b, dt) {
       break;
     case 'dash':
       if (b.t < 0.35) {
-        if (overlap({ x: b.x - 6, y: b.y, w: b.w + 12, h: b.h }, p)) damagePlayer(g, b.dmg * 0.8, b.x + b.w / 2);
+        const dashBox = { x: b.x - 6, y: b.y, w: b.w + 12, h: b.h };
+        for (const q of playersInHit(g, dashBox)) damagePlayer(g, b.dmg * 0.8, b.x + b.w / 2, q);
       } else setBoss(b, 'slash');
       break;
     case 'slash': {
@@ -884,7 +921,7 @@ function bossDuelist(g, b, dt) {
       if (!b.did) {
         b.did = true;
         const hb = { x: b.face > 0 ? b.x + b.w : b.x - 46, y: b.y + 6, w: 46, h: b.h - 12 };
-        if (overlap(hb, p)) damagePlayer(g, b.dmg, b.x + b.w / 2);
+        for (const q of playersInHit(g, hb)) damagePlayer(g, b.dmg, b.x + b.w / 2, q);
         spark(g, b.x + b.w / 2 + b.face * 30, b.y + b.h / 2, 8, '#ffffff', 150, 0.3);
         sfx('swing');
       }
@@ -1022,16 +1059,20 @@ function drawPlayer(g, p) {
   if (p.state === 'attack') {
     const prog = clamp(p.t / p.dur, 0, 1);
     const swing = lerp(-1.15, 1.5, prog);
+    // a mythic blade leaves a trail of its own: longer, orange, always burning
+    const wep = (g && g.run && g.run.equipped) ? g.run.equipped.weapon : null;
+    const myth = !!(wep && (wep.mythic || wep.rarity >= 5));
     ctx.save();
     ctx.translate(9, 13);
     ctx.rotate(swing);
-    rect(0, -1, 20 * playerStats(g, p).reach, 2, p.attackType === 'heavy' ? '#ffe6b0' : blade);
+    rect(0, -1, (myth ? 24 : 20) * playerStats(g, p).reach, myth ? 3 : 2,
+      myth ? '#ffb14a' : (p.attackType === 'heavy' ? '#ffe6b0' : blade));
     rect(0, 1, 4, 2, '#8b6b3f');
     ctx.restore();
-    ctx.globalAlpha = 0.18;
-    ctx.fillStyle = accent;
+    ctx.globalAlpha = myth ? 0.30 : 0.18;
+    ctx.fillStyle = myth ? '#ff8a2b' : accent;
     ctx.beginPath();
-    ctx.arc(9, 13, 22 * playerStats(g, p).reach, -1.2, swing);
+    ctx.arc(9, 13, (myth ? 26 : 22) * playerStats(g, p).reach, -1.2, swing);
     ctx.lineTo(9, 13);
     ctx.fill();
     ctx.globalAlpha = 1;

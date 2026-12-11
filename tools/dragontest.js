@@ -77,7 +77,7 @@ function scenario(name, fn) {
   try { fn(); } catch (e) { failures++; console.log('  FAIL threw :: ' + e.message + '\n' + (e.stack || '').split('\n')[1]); }
 }
 
-const STORE = makeStore({ 'hv-dragon-v1': '0' });
+const STORE = makeStore({ 'hv-dragon-v1': '0', 'hv-dragon-v1-s1': '0' });
 
 // ---------------------------------------------------------------- the trap
 scenario('a chest can drop the knight into the hoard', () => {
@@ -130,13 +130,14 @@ scenario('a killing blow only takes him to half, and he throws you out', () => {
   check('the game is playable again', A.run('GAME.mode') === 'play', A.run('GAME.mode'));
   check('the dragon is a friend now', A.run('__dragon.friend') === true);
   check('the friend is remembered', A.run('localStorage.getItem("hv-dragon-v1")') === '1', A.run('localStorage.getItem("hv-dragon-v1")'));
+  check('the friend belongs to this slot', A.run('localStorage.getItem("hv-dragon-v1-s" + __save.active())') === '1', A.run('__save.active()'));
   check('the banner says so', /SUMMON/i.test(A.run('(GAME.banner && GAME.banner.sub) || ""')), A.run('GAME.banner'));
   check('the hoard boss is not left behind', A.run('GAME.boss ? GAME.boss.name : null') !== 'Hoard Dragon', A.run('GAME.boss && GAME.boss.name'));
 });
 
 // ---------------------------------------------------------------- the summon
 scenario('R calls the dragon, R sends him home, and he fights the boss too', () => {
-  const A = page(makeStore({ 'hv-dragon-v1': '1' }));
+  const A = page(makeStore({ 'hv-dragon-v1': '1', 'hv-dragon-v1-s1': '1' }));
   A.run('startNewGame(); GAME.mode = "play";');
   check('a friend is read from the save', A.run('__dragon.friend') === true);
   check('nothing is called yet', A.run('__dragon.ally') === null, A.run('__dragon.ally'));
@@ -170,7 +171,7 @@ scenario('R calls the dragon, R sends him home, and he fights the boss too', () 
 
 // ---------------------------------------------------------------- the next visit
 scenario('the next chest is peaceful', () => {
-  const A = page(makeStore({ 'hv-dragon-v1': '1' }));
+  const A = page(makeStore({ 'hv-dragon-v1': '1', 'hv-dragon-v1-s1': '1' }));
   A.run('startNewGame(); GAME.mode = "play"; __dragon.enter();');
   check('no boss waits this time', A.run('GAME.boss') === null, A.run('GAME.boss && GAME.boss.name'));
   check('the dragon greets you', A.run('GAME.banner && GAME.banner.text') === 'THE HOARD REMEMBERS YOU', A.run('GAME.banner && GAME.banner.text'));
@@ -195,6 +196,24 @@ scenario('dying in the hoard is a real death', () => {
   check('the death is counted', A.run('GAME.deaths') >= 1, A.run('GAME.deaths'));
   check('the body stands at the chest', A.run('GAME.level.def.name') === home, A.run('GAME.level.def.name'));
   check('no friend was won', A.run('__dragon.friend') === false, A.run('__dragon.friend'));
+});
+
+// ---------------------------------------------------------------- the gate
+scenario('the dragon cannot be called without the fight', () => {
+  // an old browser-wide flag with no dragon page in the book is not a friend
+  const A = page(makeStore({ 'hv-dragon-v1': '1' }));
+  A.run('startNewGame(); GAME.mode = "play";');
+  check('the stale flag is refused', A.run('__dragon.friend') === false, A.run('__dragon.friend'));
+  A.run('just.KeyR = true; __tick(1/60); just.KeyR = false;');
+  check('R brings no dragon', A.run('__dragon.ally') === null, A.run('__dragon.ally'));
+  check('the run names no friend', A.run('GAME.run.pal') !== 'dragon', A.run('GAME.run.pal'));
+
+  // the same flag in the slot that did the fight is honoured
+  const B = page(makeStore({ 'hv-dragon-v1': '1', 'hv-dragon-v1-s1': '1' }));
+  B.run('startNewGame(); GAME.mode = "play";');
+  check('the earned dragon still answers', B.run('__dragon.friend') === true);
+  B.run('just.KeyR = true; __tick(1/60); just.KeyR = false;');
+  check('R calls him where he was won', !!B.run('__dragon.ally'), B.run('__dragon.ally'));
 });
 
 console.log('\n' + (failures ? failures + ' FAILED' : 'ALL DRAGON CHECKS PASSED'));

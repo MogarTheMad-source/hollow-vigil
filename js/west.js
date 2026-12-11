@@ -570,7 +570,7 @@
     baseLoadLevel(i, fresh);
     const g = GAME;
     if (!g.run || !g.player || i !== 0) return;
-    if (!g.run.westPlan) g.run.westPlan = { hit: Math.random() < CHANCE };
+    if (!g.run.westPlan) g.run.westPlan = { hit: Math.random() < ngChance(CHANCE) };
     if (!g.run.westPlan.hit) return;
     if (window.__west && window.__west.disabled) return;
     enterWest(g);

@@ -20,8 +20,15 @@
   if (typeof rect !== 'function' || typeof text !== 'function') return;
 
   const GODSBANE_KEY = 'hv-godsbane-v1';
-  const GODSBANE_PRICE = 260;
+  const GODSBANE_PRICE = 1000000;
+  const GODSBANE_DMG = 1500;
+  // the top tier added in js/items.js: above Relic, so nobody can roll it
+  const MYTHIC = (typeof RARITY !== 'undefined' && RARITY.length) ? RARITY.length - 1 : 5;
   const POST_HP = 320;
+
+  function fmtGold(n) {
+    return String(Math.max(0, Math.round(n | 0))).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
 
   const STATIONS = [
     { id: 'gate', label: 'THE VIGIL GATE', sub: 'THE ROAD BEYOND' },
@@ -112,19 +119,38 @@
   }
 
   // ---------------------------------------------------------------- godsbane
+  // The forge remembers the blade per save slot, so two knights keep their own
+  // deed. The old browser-wide key still counts, so a current player keeps it.
+  function activeSlot() {
+    const sv = window.__save;
+    try { return (sv && sv.active) ? (sv.active() | 0) : 0; } catch (e) { return 0; }
+  }
+
+  function bladeKey() {
+    const n = activeSlot();
+    return n ? GODSBANE_KEY + '-s' + n : GODSBANE_KEY;
+  }
+
   function ownsGodsbane() {
-    try { return localStorage.getItem(GODSBANE_KEY) === '1'; } catch (e) { return false; }
+    try {
+      if (localStorage.getItem(bladeKey()) === '1') return true;
+      // an older save unlocked it for the whole browser: honour that once
+      return activeSlot() > 0 && localStorage.getItem(GODSBANE_KEY) === '1';
+    } catch (e) { return false; }
   }
 
   function setGodsbane() {
-    try { localStorage.setItem(GODSBANE_KEY, '1'); } catch (e) { /* private mode */ }
+    try {
+      localStorage.setItem(bladeKey(), '1');
+    } catch (e) { /* private mode */ }
   }
 
   function godsbaneItem() {
     return {
       uid: (typeof ITEM_UID === 'number' ? ITEM_UID++ : 9000),
-      kind: 'weapon', rarity: 4, base: 'godsbane',
-      name: 'Godsbane', dmg: 30, spd: 0.95, reach: 1.12, keepsake: true
+      kind: 'weapon', rarity: MYTHIC, base: 'godsbane',
+      name: 'Godsbane', dmg: GODSBANE_DMG, spd: 0.95, reach: 1.12, keepsake: true,
+      mythic: true
     };
   }
 
@@ -177,6 +203,7 @@
     quests = false;
     friendSel = 0;
     smithMsg = '';
+    saleStep = -1;
     shopMsg = '';
     postHp = POST_HP;
     postHits = 0;
@@ -250,10 +277,19 @@
 
   // ---------------------------------------------------------------- smith
   const SMITH_LINES = [
-    'I forged a sword once that could kill a god. It worked. That is the trouble with gods: one sword, one god, and then the sword is still hungry.',
-    'They came for the sword. I put the fire out and hid the blade in the coals. It has been warm ever since.',
-    'Godsbane. I will not ask what you need it for. I never asked the last knight either, and the sky has been quieter since.'
+    "You've come a long way to buy something that'll probably get you killed.",
+    "That blade? No. You're not ready.",
+    "I've forged weapons for kings, monsters, and fools. You're looking like the third.",
+    'Some things cannot be killed with ordinary steel.'
   ];
+
+  // the forge talks after the sale, one line at a time
+  const SALE_LINES = [
+    { who: 'BLACKSMITH', text: "Been a long time since I've had to forge a blade like this. Last time, it was to kill a god." },
+    { who: 'KNIGHT', text: 'Did it work?' },
+    { who: 'BLACKSMITH', text: 'The god is dead. The sword is still hungry.' }
+  ];
+  let saleStep = -1;        // -1: no talk · 0..2: the line on show
 
   function buyGodsbane() {
     const run = GAME.run;
@@ -268,14 +304,16 @@
       smithMsgT = 2.8;
       say('pickup');
       noteBlade();
+      saveHere();
       return true;
     }
     if ((run.gold || 0) < GODSBANE_PRICE) {
-      smithMsg = 'NOT ENOUGH GOLD  ·  ' + GODSBANE_PRICE + ' NEEDED';
-      smithMsgT = 2.4;
+      smithMsg = 'NOT ENOUGH GOLD  \u00b7  ' + fmtGold(GODSBANE_PRICE) + ' NEEDED';
+      smithMsgT = 2.6;
       say('miss');
       return false;
     }
+    // one purchase, one blade: the flag is written before the gold moves
     run.gold -= GODSBANE_PRICE;
     setGodsbane();
     const it = godsbaneItem();
@@ -284,10 +322,19 @@
     try { refreshStats(); } catch (e) { /* ignore */ }
     smithMsg = 'GODSBANE IS FORGED. IT IS YOURS FOR GOOD.';
     smithMsgT = 3;
+    saleStep = 0;
     say('level');
     noteBlade();
     saveHere();
     return true;
+  }
+
+  function nextSaleLine() {
+    if (saleStep < 0) return false;
+    saleStep++;
+    if (saleStep >= SALE_LINES.length) saleStep = -1;
+    say('swing');
+    return saleStep >= 0;
   }
 
   // ---------------------------------------------------------------- merchant
@@ -335,8 +382,9 @@
   };
 
   function friends() {
+    // the hall is for companions; caught creatures are called from the panel
     const list = (window.__summon && window.__summon.list) ? window.__summon.list.slice() : [];
-    return list;
+    return list.filter(id => id.indexOf('gb:') !== 0);
   }
 
   function pickFriend() {
@@ -440,6 +488,11 @@
     }
 
     if (id === 'smith') {
+      // right after a sale the smith has three more things to say
+      if (saleStep >= 0) {
+        if (just.Enter || just.Space || just.KeyR || (K.interact && K.interact())) { nextSaleLine(); }
+        return;
+      }
       if (just.Enter || just.Space) { buyGodsbane(); return; }
       if (just.ArrowRight || just.ArrowLeft || just.KeyR) {
         smithLine = (smithLine + 1) % SMITH_LINES.length;
@@ -494,7 +547,7 @@
   function openPanel(id) {
     if (id === 'journal') { openJournal(); return true; }
     if (id === 'merchant') openShop();
-    if (id === 'smith') { smithMsg = ''; }
+    if (id === 'smith') { smithMsg = ''; saleStep = -1; }
     if (id === 'friends') friendSel = 0;
     if (id === 'training') { postFlash = 0; }
     panel = id;
@@ -686,11 +739,142 @@
     rect(cx + 7, y + 30, 6, 2, '#8a6a3a');
   }
 
+  // a small diorama inside every recess: the arch is a door onto its place
+  function archScene(id, b, on) {
+    const x = b.x + 5, y = b.y + 8, w = b.w - 10, h = b.h - 14;
+    const dim = on ? 1 : 0.55;
+    const a = (v) => Math.round(255 * v * dim);
+    if (id === 'gate') {
+      // the courtyard beyond: night sky, towers, a raised portcullis
+      rect(x, y, w, h, 'rgba(10,14,26,' + (0.85 * dim) + ')');
+      rect(x + w - 22, y + 10, 10, 10, 'rgba(232,221,180,' + (0.25 * dim) + ')');
+      rect(x + 6, y + 26, 14, h - 26, 'rgba(24,28,40,' + (0.9 * dim) + ')');
+      rect(x + w - 18, y + 30, 12, h - 30, 'rgba(20,24,36,' + (0.9 * dim) + ')');
+      for (let i = 0; i < 6; i++) rect(x + 6 + i * 10, y + h - 26, 2, 26, 'rgba(120,126,146,' + (0.35 * dim) + ')');
+      rect(x + 4, y + h - 26, w - 8, 2, 'rgba(140,146,166,' + (0.4 * dim) + ')');
+      rect(x + 8, y + h - 8, w - 16, 8, 'rgba(48,50,60,' + (0.7 * dim) + ')');
+    } else if (id === 'smith') {
+      rect(x, y, w, h, 'rgba(20,12,8,' + (0.9 * dim) + ')');
+      const fl = Math.sin(t * 7 + 1) * 1.4;
+      rect(x + w / 2 - 10, y + h - 46, 20, 30, 'rgba(255,106,43,' + (0.35 * dim) + ')');
+      rect(x + w / 2 - 6, y + h - 52 + fl, 12, 26, 'rgba(255,138,61,' + (0.5 * dim) + ')');
+      rect(x + w / 2 - 3, y + h - 58 + fl, 6, 22, 'rgba(255,215,106,' + (0.7 * dim) + ')');
+      rect(x + 6, y + h - 20, 20, 5, 'rgba(58,62,78,' + (0.9 * dim) + ')');
+      rect(x + 12, y + 14, 2, 18, 'rgba(138,138,152,' + (0.5 * dim) + ')');
+    } else if (id === 'journal') {
+      rect(x, y, w, h, 'rgba(14,12,10,' + (0.9 * dim) + ')');
+      for (let r = 0; r < 4; r++) {
+        const sy = y + 14 + r * 26;
+        rect(x + 4, sy + 18, w - 8, 2, 'rgba(90,70,44,' + (0.8 * dim) + ')');
+        for (let k = 0; k < 7; k++) {
+          const bh = 10 + ((r * 7 + k * 3) % 7);
+          rect(x + 7 + k * 8, sy + 18 - bh, 5, bh, 'rgba(' + a(0.55) + ',' + a(0.45) + ',' + a(0.3) + ',0.9)');
+        }
+      }
+    } else if (id === 'trophy') {
+      rect(x, y, w, h, 'rgba(16,13,10,' + (0.9 * dim) + ')');
+      const dead = felled();
+      for (let i = 0; i < 3; i++) {
+        const bx2 = x + 8 + i * 20;
+        const lit = dead.length > i;
+        rect(bx2, y + 6, 2, 6, 'rgba(120,110,90,' + (0.6 * dim) + ')');
+        rect(bx2 - 2, y + 12, 15, 34, lit ? 'rgba(232,189,99,' + (0.45 * dim) + ')' : 'rgba(70,66,60,' + (0.5 * dim) + ')');
+        rect(bx2 + 3, y + 20, 5, 5, lit ? 'rgba(255,235,180,' + (0.7 * dim) + ')' : 'rgba(40,38,34,0.6)');
+      }
+      rect(x + 8, y + h - 16, w - 16, 4, 'rgba(90,70,44,' + (0.8 * dim) + ')');
+    } else if (id === 'friends') {
+      rect(x, y, w, h, 'rgba(14,16,14,' + (0.9 * dim) + ')');
+      const fl = Math.sin(t * 5) * 1.2;
+      rect(x + w / 2 - 14, y + h - 34, 28, 22, 'rgba(255,150,80,' + (0.22 * dim) + ')');
+      rect(x + w / 2 - 6, y + h - 44 + fl, 12, 16, 'rgba(255,176,90,' + (0.4 * dim) + ')');
+      for (let i = 0; i < 2; i++) {
+        const fx = x + 10 + i * 26;
+        rect(fx, y + h - 30, 12, 18, 'rgba(42,46,60,' + (0.9 * dim) + ')');
+        rect(fx + 2, y + h - 36, 8, 8, 'rgba(120,132,156,' + (0.7 * dim) + ')');
+      }
+    } else if (id === 'merchant') {
+      rect(x, y, w, h, 'rgba(16,14,10,' + (0.9 * dim) + ')');
+      for (let i = 0; i < 2; i++) {
+        const lx = x + 12 + i * 28;
+        rect(lx, y + 8, 1, 10, 'rgba(120,110,90,' + (0.6 * dim) + ')');
+        rect(lx - 4, y + 18, 9, 8, 'rgba(255,196,110,' + (0.55 * dim) + ')');
+      }
+      rect(x + 8, y + h - 26, 24, 20, 'rgba(90,70,44,' + (0.7 * dim) + ')');
+      rect(x + 34, y + h - 20, 18, 14, 'rgba(70,56,36,' + (0.7 * dim) + ')');
+    } else if (id === 'training') {
+      rect(x, y, w, h, 'rgba(14,16,18,' + (0.9 * dim) + ')');
+      rect(x + 8, y + h - 34, w - 16, 2, 'rgba(120,110,90,' + (0.45 * dim) + ')');
+      rect(x + 8, y + h - 20, w - 16, 2, 'rgba(120,110,90,' + (0.3 * dim) + ')');
+      rect(x + w / 2 - 2, y + h - 46, 4, 30, 'rgba(90,58,34,' + (0.85 * dim) + ')');
+      rect(x + w / 2 - 7, y + h - 43, 14, 10, 'rgba(200,188,164,' + (0.7 * dim) + ')');
+    }
+  }
+
+  // the deeds of the vigil, hung along the top wall
+  function pennants() {
+    const dead = felled();
+    const step = (W - 40) / 13;
+    for (let i = 0; i < 13; i++) {
+      const x = 20 + i * step;
+      const on = dead.indexOf(i) >= 0;
+      rect(x, 27, step - 3, 10, on ? 'rgba(232,189,99,0.5)' : 'rgba(255,255,255,0.035)');
+      rect(x, 27, step - 3, 1, on ? 'rgba(255,230,168,0.7)' : 'rgba(255,255,255,0.07)');
+      rect(x + (step - 3) / 2 - 1, 30, 2, 4, on ? '#3a2a10' : 'rgba(0,0,0,0.35)');
+    }
+  }
+
+  // slow dust in the torchlight, so the hall is never still
+  function motes() {
+    for (let i = 0; i < 26; i++) {
+      const x = (i * 97 + t * (3 + (i % 5))) % W;
+      const y = FLOOR_Y - 30 - ((t * (7 + (i % 4)) + i * 37) % 170);
+      const al = 0.05 + 0.06 * Math.sin(t * 1.3 + i);
+      rect(x, y, 1, 1, 'rgba(255,214,150,' + al.toFixed(3) + ')');
+    }
+  }
+
+  // the friends stand in the hall once they have joined the vigil
+  function hallFolk() {
+    const list = friends();
+    if (!list.length) return;
+    const baseX = archX(4);
+    const TINT = { dragon: '#ff9a6a', beatrix: '#c8a0ff', doc: '#8fd8ff', chief: '#7fd2a0' };
+    for (let i = 0; i < Math.min(3, list.length); i++) {
+      const x = baseX - 34 + i * 34;
+      const bob = Math.sin(t * 1.8 + i) * 1.2;
+      const y = FLOOR_Y + 40 + bob;
+      const c = TINT[list[i]] || '#8b93a6';
+      try { hvShadowBlob(x, FLOOR_Y + 46, 10, 2.6, 0.35); } catch (e) { /* ignore */ }
+      rect(x - 6, y, 12, 20, 'rgba(30,34,46,0.95)');
+      rect(x - 6, y, 12, 2, c + '66');
+      rect(x - 5, y - 9, 10, 9, 'rgba(16,18,26,0.95)');
+      rect(x - 3, y - 6, 2, 2, c);
+      rect(x + 2, y - 6, 2, 2, c);
+      rect(x - 5, y + 20, 4, 7, 'rgba(18,20,28,0.9)');
+      rect(x + 1, y + 20, 4, 7, 'rgba(18,20,28,0.9)');
+    }
+  }
+
+  // the finished blade on show beside its maker
+  function bladeCase() {
+    if (!ownsGodsbane()) return;
+    const x = W - 44, y = FLOOR_Y + 6;
+    const mc = mythicColor();
+    rect(x, y, 20, 34, 'rgba(24,16,10,0.9)');
+    rect(x, y, 20, 1, mc + '99');
+    rect(x + 8, y + 4, 2, 24, '#ffd9a0');
+    rect(x + 6, y + 3, 6, 3, mc);
+    rect(x + 5, y + 28, 9, 2, '#8a6a3a');
+    try { hvGlow(x + 9, y + 16, 30, mc, 0.16); } catch (e) { /* ignore */ }
+  }
+
   function drawKeep() {
     stoneWall();
+    pennants();
     for (let i = 0; i < STATIONS.length; i++) {
       const on = i === sel;
       drawArch(i, on);
+      archScene(STATIONS[i].id, archBox(i), on);
       icon(STATIONS[i].id, archX(i), ARCH.y + 74, 2.1, on);
     }
     for (let i = 0; i < 6; i++) torch(ARCH.x0 + ARCH.pitch * (i + 1) - 6, 120);
@@ -716,7 +900,10 @@
 
     // bonfire beside the gate, and the knight in front of it
     bonfire(archX(0) + 34);
+    hallFolk();
+    bladeCase();
     knightFigure(walk, STAND_Y);
+    motes();
 
     // labels
     for (let i = 0; i < STATIONS.length; i++) {
@@ -731,12 +918,12 @@
     // header
     rect(0, 0, W, 26, 'rgba(4,5,9,0.78)');
     rect(0, 26, W, 1, 'rgba(232,189,99,0.28)');
-    text('THE HOLLOW KEEP', 18, KEEP_TITLE_Y, 16, '#f0cd7c');
+    text('THE HOLLOW KEEP', 18, KEEP_TITLE_Y - 2, 13, '#f0cd7c');
     const sv = window.__save;
     const n = (sv && sv.active) ? sv.active() : 0;
     text((n ? 'SLOT ' + n + '  ·  ' : '') + (GAME.run ? (GAME.run.gold | 0) : 0) + ' GOLD',
       W - 18, KEEP_TITLE_Y + 2, 8, '#e8bd63', 'right');
-    text(knightName().toUpperCase() + '\'S HOME  ·  EVERY ARCH IS A DOOR', W - 18, KEEP_TITLE_Y + 16, 6, '#6f7a90', 'right');
+    text(knightName().toUpperCase() + '\'S HOME  ·  ' + felled().length + ' OF 13 KINGS FELLED', W - 18, KEEP_TITLE_Y + 16, 6, '#6f7a90', 'right');
 
     // footer
     rect(18, H - 22, W - 36, 1, 'rgba(120,132,156,0.2)');
@@ -782,49 +969,100 @@
 
   function inRect(x, y, r) { return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h; }
 
+  function mythicColor() {
+    return (typeof RARITY !== 'undefined' && RARITY[MYTHIC]) ? RARITY[MYTHIC].color : '#ff8a2b';
+  }
+
   function drawSmith() {
     panelHead('THE BLACKSMITH', 'HE HAS BEEN AT THIS FORGE LONGER THAN THE CASTLE HAS STOOD');
-    // portrait
-    const bx = P.x + 20, by = P.y + 56;
-    rect(bx, by, 92, 116, 'rgba(0,0,0,0.4)');
-    rect(bx, by, 92, 1, 'rgba(232,189,99,0.35)');
-    // hood and face
-    rect(bx + 22, by + 16, 48, 20, '#3a2f28');
-    rect(bx + 26, by + 36, 40, 34, '#4a3a30');
-    rect(bx + 32, by + 22, 28, 20, '#0b0d13');
-    rect(bx + 38, by + 30, 5, 4, '#ffb35c');
-    rect(bx + 49, by + 30, 5, 4, '#ffb35c');
-    rect(bx + 40, by + 40, 12, 2, '#2a1e18');
-    rect(bx + 18, by + 70, 56, 26, '#2a2e3c');
-    rect(bx + 18, by + 70, 56, 1, '#3a3e4e');
-    // hammer
-    rect(bx + 70, by + 50, 4, 34, '#6b4a2f');
-    rect(bx + 62, by + 44, 20, 8, '#8a8a98');
-    try { hvGlow(bx + 46, by + 96, 60, '#ff8a4d', 0.16); } catch (e) { /* ignore */ }
+    const bx = P.x + 18, by = P.y + 52;
 
-    // dialogue
-    const lines = wrap(SMITH_LINES[smithLine], P.w - 140, 7);
-    let y = P.y + 58;
-    for (const l of lines) { text(l, bx + 110, y, 7, '#c8d0e0'); y += 11; }
-    text('R  ·  ANOTHER WORD', bx + 110, P.y + 152, 6, '#5f6879');
+    // ---- the forge: coals, chimney, anvil, tools on the wall
+    rect(bx, by, 96, 152, 'rgba(0,0,0,0.45)');
+    rect(bx, by, 96, 1, 'rgba(232,189,99,0.35)');
+    rect(bx + 60, by + 2, 28, 112, '#17131a');
+    rect(bx + 62, by + 2, 24, 1, '#2c2430');
+    const fl = Math.sin(t * 8) * 1.6;
+    rect(bx + 62, by + 96, 24, 26, '#241610');
+    rect(bx + 64, by + 104 + fl, 20, 16, '#ff6a2b');
+    rect(bx + 68, by + 98 + fl, 12, 20, '#ff8a3d');
+    rect(bx + 71, by + 92 + fl, 6, 18, '#ffd76a');
+    rect(bx + 73, by + 100, 3, 8, '#fff2c0');
+    try { hvGlow(bx + 74, by + 106, 52, '#ff8a4d', 0.24); } catch (e) { /* ignore */ }
+    // tools
+    rect(bx + 6, by + 12, 2, 18, '#5a4632'); rect(bx + 2, by + 8, 10, 4, '#7b8497');
+    rect(bx + 16, by + 20, 14, 2, '#6b4a2f'); rect(bx + 28, by + 16, 4, 8, '#8a8a98');
+    // the smith
+    rect(bx + 22, by + 28, 34, 22, '#3a2f28');
+    rect(bx + 26, by + 46, 26, 46, '#4a3a30');
+    rect(bx + 28, by + 32, 22, 16, '#0b0d13');
+    rect(bx + 32, by + 37, 5, 3, '#ffb35c');
+    rect(bx + 42, by + 37, 5, 3, '#ffb35c');
+    rect(bx + 33, by + 45, 13, 2, '#2a1e18');
+    rect(bx + 22, by + 70, 34, 34, '#2a2e3c');
+    rect(bx + 22, by + 70, 34, 1, '#3a3e4e');
+    rect(bx + 22, by + 84, 34, 3, '#6b4a2f');
+    // hammer arm
+    rect(bx + 56, by + 52, 4, 28, '#6b4a2f');
+    rect(bx + 48, by + 46, 18, 7, '#8a8a98');
+    rect(bx + 54, by + 46, 4, 7, '#5f6879');
+    // anvil and cooling blade
+    rect(bx + 6, by + 118, 26, 7, '#3a3e4e');
+    rect(bx + 12, by + 125, 14, 12, '#2a2e38');
+    rect(bx + 10, by + 112, 18, 2, '#ffb14a');
+    try { hvGlow(bx + 19, by + 113, 20, mythicColor(), 0.2); } catch (e) { /* ignore */ }
 
-    // the offer
-    const ox = P.x + 18, oy = P.y + 186;
-    rect(ox, oy, P.w - 36, 62, 'rgba(232,189,99,0.07)');
-    rect(ox, oy, P.w - 36, 1, 'rgba(232,189,99,0.4)');
-    const owned = ownsGodsbane();
-    text('GODSBANE', ox + 10, oy + 8, 12, '#ffe9a8');
-    text('LEGENDARY SWORD  ·  THE HIGHEST TIER', ox + 10, oy + 26, 6, '#b08a3a');
-    text('DMG 30  ·  SPD 0.95  ·  REACH 1.12', ox + 10, oy + 40, 6, '#c8a03a');
-    if (owned) {
-      text(carried() ? 'IN YOUR PACK' : 'FORGED  ·  FREE TO TAKE', ox + P.w - 46, oy + 10, 7, '#7fd2a0', 'right');
-      text('ENTER  ·  TAKE IT', ox + P.w - 46, oy + 34, 7, '#e8bd63', 'right');
+    // ---- what he says
+    const dx = bx + 112;
+    const dw = P.w - 148;
+    if (saleStep >= 0) {
+      const s = SALE_LINES[saleStep];
+      rect(dx - 6, P.y + 50, dw + 12, 96, 'rgba(232,189,99,0.06)');
+      rect(dx - 6, P.y + 50, 1, 96, 'rgba(232,189,99,0.5)');
+      text(s.who, dx, P.y + 54, 7, s.who === 'KNIGHT' ? '#8fd8ff' : '#ffb35c');
+      const lines = wrap(s.text, dw, 7);
+      let y = P.y + 70;
+      for (const l of lines) { text(l, dx, y, 7, '#e8e0d0'); y += 11; }
+      text('ENTER  ·  GO ON', dx, P.y + 132, 6, '#5f6879');
     } else {
-      text(GODSBANE_PRICE + ' GOLD', ox + P.w - 46, oy + 10, 8, (GAME.run.gold | 0) >= GODSBANE_PRICE ? '#7fd2a0' : '#ff9a6a', 'right');
-      text('ENTER  ·  FORGE IT', ox + P.w - 46, oy + 34, 7, '#e8bd63', 'right');
+      const lines = wrap(SMITH_LINES[smithLine], dw, 7);
+      let y = P.y + 54;
+      for (const l of lines) { text(l, dx, y, 7, '#c8d0e0'); y += 11; }
+      text('R  \u00b7  ANOTHER WORD', dx, P.y + 132, 6, '#5f6879');
     }
-    if (smithMsgT > 0 && smithMsg) text(smithMsg, P.x + P.w / 2, P.y + 258, 7, '#ffd76a', 'center');
-    else text('GOLD: ' + (GAME.run.gold | 0), P.x + 18, P.y + 258, 6, '#7b8497');
+
+    // ---- the blade on the bench
+    const ox = P.x + 18, oy = P.y + 176, ow = P.w - 36;
+    const owned = ownsGodsbane();
+    const mc = mythicColor();
+    rect(ox, oy, ow, 74, 'rgba(30,16,6,0.75)');
+    rect(ox, oy, ow, 2, mc);
+    rect(ox, oy, 2, 74, mc);
+    rect(ox + ow - 2, oy, 2, 74, mc);
+    rect(ox, oy + 72, ow, 2, 'rgba(255,138,43,0.5)');
+    try { hvGlow(ox + 26, oy + 40, 70, mc, 0.14); } catch (e) { /* ignore */ }
+    // the sword itself
+    rect(ox + 16, oy + 16, 3, 44, '#ffd9a0');
+    rect(ox + 14, oy + 12, 7, 5, mc);
+    rect(ox + 12, oy + 58, 11, 3, '#8a6a3a');
+    text('GODSBANE', ox + 34, oy + 6, 12, mc);
+    text('DMG ' + fmtGold(GODSBANE_DMG) + '   \u00b7   SPD 0.95   \u00b7   REACH 1.12', ox + 34, oy + 24, 7, '#e8d6b8');
+    text('THE SWORD THAT KILLED A GOD', ox + 34, oy + 36, 6, '#b08a3a');
+    // the rarity badge
+    rect(ox + ow - 82, oy + 6, 72, 15, mc);
+    text('MYTHIC', ox + ow - 46, oy + 9, 8, '#1a0f04', 'center');
+    if (owned) {
+      text(carried() ? 'IN YOUR PACK' : 'FORGED  \u00b7  FREE TO TAKE', ox + ow - 10, oy + 30, 7, '#7fd2a0', 'right');
+      text('ENTER  \u00b7  TAKE IT', ox + ow - 10, oy + 46, 7, '#e8bd63', 'right');
+    } else {
+      const can = (GAME.run.gold | 0) >= GODSBANE_PRICE;
+      text(fmtGold(GODSBANE_PRICE) + ' GOLD', ox + ow - 10, oy + 30, 9, can ? '#ffd76a' : '#ff9a6a', 'right');
+      text('ENTER  \u00b7  FORGE IT', ox + ow - 10, oy + 46, 7, '#e8bd63', 'right');
+      if (!can) text('YOU CANNOT AFFORD IT', ox + 34, oy + 50, 6, '#c06060');
+    }
+
+    if (smithMsgT > 0 && smithMsg) text(smithMsg, P.x + P.w / 2, P.y + 264, 7, '#ffd76a', 'center');
+    else text('GOLD  ' + fmtGold(GAME.run.gold | 0), P.x + 18, P.y + 264, 6, '#7b8497');
   }
 
   function drawGate() {
@@ -914,13 +1152,64 @@
       rect(dx, ry + 10, 160 * (c.total ? c.got / c.total : 0), 2, '#7fd2a0');
       ry += 20;
     }
-    const weapons = foundWeapons();
-    text('TAKEN RELICS', dx, ry + 2, 7, '#f0cd7c');
-    if (!weapons.length) text('NONE YET', dx, ry + 16, 6, '#4a5266');
-    for (let i = 0; i < Math.min(3, weapons.length); i++) {
-      text('\u2022 ' + weapons[weapons.length - 1 - i].title, dx, ry + 16 + i * 10, 5, '#c8a03a');
+    // the pack's best arms stand on the wall, so the hall shows what was won
+    text('ON DISPLAY', dx, ry + 2, 7, '#f0cd7c');
+    const arms = (GAME.run.inventory || []).filter(it => it && (it.kind === 'weapon' || it.kind === 'armor'))
+      .slice().sort((a, b) => itemScore(b) - itemScore(a)).slice(0, 2);
+    if (!arms.length) text('NONE YET', dx, ry + 16, 6, '#4a5266');
+    for (let i = 0; i < arms.length; i++) {
+      const it = arms[i];
+      const ax = dx + 2 + i * 58, ay = ry + 16;
+      rect(ax, ay - 4, 54, 46, 'rgba(255,255,255,0.03)');
+      rect(ax, ay + 40, 54, 1, itemColor(it));
+      try { itemIcon(it, ax + 27, ay, 28); } catch (e) { /* no art */ }
+      text(String(it.name).toUpperCase().slice(0, 8), ax + 27, ay + 44, 5, itemColor(it), 'center');
     }
+    const relics = foundWeapons();
+    if (relics.length) text(relics.length + ' FINDINGS IN THE BOOK', dx, ry + 68, 6, '#8b93a6');
     text('THIS HALL FILLS ITSELF AS YOU PLAY.', P.x + 18, P.y + 252, 6, '#5f6879');
+  }
+
+  // each friend has its own small portrait, so the hall shows who joined
+  function friendSprite(id, x, y) {
+    if (id === 'dragon') {
+      rect(x + 2, y + 6, 14, 12, '#5a3a26');
+      rect(x + 4, y + 2, 10, 6, '#6b4a30');
+      rect(x + 5, y + 4, 2, 2, '#ffd76a');
+      rect(x + 11, y + 4, 2, 2, '#ffd76a');
+      rect(x - 2, y + 8, 4, 9, '#3a2a20');
+      rect(x + 16, y + 8, 4, 9, '#3a2a20');
+      rect(x + 6, y + 18, 2, 4, '#3a2a20');
+      rect(x + 11, y + 18, 2, 4, '#3a2a20');
+      rect(x + 6, y + 8, 6, 2, '#ff8a3d');
+    } else if (id === 'beatrix') {
+      rect(x + 2, y + 8, 14, 12, '#3a2a44');
+      rect(x + 3, y + 2, 12, 8, '#4a3a5a');
+      rect(x + 5, y + 5, 3, 2, '#c8a0ff');
+      rect(x + 10, y + 5, 3, 2, '#c8a0ff');
+      rect(x + 15, y + 2, 2, 16, '#8a8a98');
+      rect(x + 13, y + 1, 6, 2, '#c8d0e0');
+    } else if (id === 'doc') {
+      rect(x + 3, y + 4, 14, 5, '#6b4a2f');
+      rect(x + 5, y + 9, 10, 3, '#8a6a3a');
+      rect(x + 4, y + 12, 12, 8, '#2a2e3c');
+      rect(x + 6, y + 14, 2, 2, '#8fd8ff');
+      rect(x + 11, y + 14, 2, 2, '#8fd8ff');
+      rect(x + 15, y + 6, 3, 10, '#4a4a56');
+      rect(x + 14, y + 14, 5, 2, '#6b4a2f');
+    } else if (id === 'chief') {
+      rect(x + 2, y + 4, 15, 16, '#2a4436');
+      rect(x + 3, y + 3, 13, 5, '#3a6a4a');
+      rect(x + 4, y + 8, 11, 3, '#8fd8a0');
+      rect(x + 5, y + 12, 3, 2, '#ffd76a');
+      rect(x + 11, y + 12, 3, 2, '#ffd76a');
+      rect(x + 18, y + 8, 2, 10, '#8b93a6');
+    } else {
+      rect(x + 3, y + 3, 12, 17, '#2a2e3c');
+      rect(x + 5, y + 5, 8, 7, '#10141c');
+      rect(x + 6, y + 7, 2, 2, '#ffd76a');
+      rect(x + 10, y + 7, 2, 2, '#ffd76a');
+    }
   }
 
   function drawFriends() {
@@ -941,11 +1230,8 @@
       const on = i === friendSel;
       rect(P.x + 18, ry - 6, P.w - 36, 30, on ? 'rgba(232,189,99,0.12)' : 'rgba(255,255,255,0.03)');
       if (on) rect(P.x + 18, ry - 6, 2, 30, '#e8bd63');
-      // little hood
-      rect(P.x + 28, ry - 2, 16, 18, '#2a2e3c');
-      rect(P.x + 31, ry + 1, 10, 7, '#10141c');
-      rect(P.x + 33, ry + 3, 2, 2, '#ffd76a');
-      rect(P.x + 38, ry + 3, 2, 2, '#ffd76a');
+      // the friend itself, not a generic hood
+      friendSprite(id, P.x + 30, ry - 4);
       text(FRIEND_NAME[id] || id.toUpperCase(), P.x + 52, ry, 9, on ? '#ffe6a8' : '#c8d0e0');
       text(FRIEND_NOTE[id] || '', P.x + 52, ry + 13, 6, '#7b8497');
       if (i === called) text('YOUR CALL', P.x + P.w - 30, ry + 4, 6, '#7fd2a0', 'right');
@@ -1043,8 +1329,8 @@
       endFrameInput();
       return;
     }
-    // a finished vigil sends the knight home, not to a blank title
-    if (g && g.mode === 'win' && (just.Enter || just.Space)) {
+    // a finished vigil can still go home, but Enter now starts New Game+
+    if (g && g.mode === 'win' && just.KeyK) {
       openKeep();
       endFrameInput();
       return;
@@ -1060,7 +1346,7 @@
     if (g && g.mode === 'name' && open) { drawKeep(); return; }
     baseRender();
     if (g && g.mode === 'win') {
-      text('ENTER  ·  RETURN TO THE HOLLOW KEEP', W / 2, 258, 7, '#8b93a6', 'center');
+      text('K  ·  RETURN TO THE HOLLOW KEEP', W / 2, 318, 6, '#8b93a6', 'center');
     }
   };
 
@@ -1094,6 +1380,16 @@
     buy: buyGodsbane,
     owns: ownsGodsbane,
     godsbanePrice: GODSBANE_PRICE,
+    godsbaneDmg: GODSBANE_DMG,
+    godsbaneRarity: MYTHIC,
+    priceText: () => fmtGold(GODSBANE_PRICE),
+    goldText: () => fmtGold(GAME.run ? (GAME.run.gold | 0) : 0),
+    mythicColor,
+    get sale() { return saleStep; },
+    nextSale: () => nextSaleLine(),
+    get smithLine() { return smithLine; },
+    set smithLine(v) { smithLine = Math.max(0, (v | 0) % SMITH_LINES.length); },
+    get smithMsg() { return smithMsg; },
     carried: () => !!carried(),
     friends,
     pickFriend: () => pickFriend(),

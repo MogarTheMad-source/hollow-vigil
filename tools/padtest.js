@@ -329,10 +329,14 @@ scenario('D-pad swaps the spell and the summon, Y+X calls it', () => {
   check('the summons are listed', list.length >= 1 && list.indexOf('dragon') >= 0, list);
 
   const n0 = run('__summon.pick');
-  tapButton(12, 2);                       // D-pad up
+  tapButton(12, 2);                       // D-pad up opens the panel
+  check('D-pad up opens the summon panel', run('__summon.open') === true, run('__game.mode'));
+  tapButton(12, 2);                       // a second press scrolls the list
   const n1 = run('__summon.pick');
-  if (list.length > 1) check('D-pad up changes the summon', n1 !== n0, { n0, n1, list });
+  if (list.length > 1) check('D-pad up scrolls the summons', n1 !== n0, { n0, n1, list });
   else check('D-pad up keeps the only summon', n1 === 0, n1);
+  run('__summon.closePanel();');
+  check('the panel closes clean', run('__game.mode') === 'play', run('__game.mode'));
 
   run('__summon.pick = __summon.list.indexOf("dragon");');
   run('__game.projectiles.length = 0;');

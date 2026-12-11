@@ -5,9 +5,11 @@
   const STORE = 'hv-keys-v1';
   const STORE2 = 'hv-keys-p2-v1';
 
+  // Q opens the summon panel and R calls it, so casting and the flask moved
+  // to the two free keys beside them.
   const DEFAULTS = {
     left: 'KeyA', right: 'KeyD', jump: 'Space', light: 'KeyJ', heavy: 'KeyK',
-    roll: 'ShiftLeft', cast: 'KeyF', flask: 'KeyQ', interact: 'KeyE',
+    roll: 'ShiftLeft', cast: 'KeyC', flask: 'KeyX', interact: 'KeyE',
     build: 'Tab', pause: 'Escape'
   };
 
@@ -75,6 +77,15 @@
   }
   loadMap(BINDS, DEFAULTS, STORE);
   loadMap(BINDS2, DEFAULTS2, STORE2);
+
+  // A save that still holds the old default keys moves them once. A key the
+  // player chose for himself is left where he put it.
+  (function migrate() {
+    let moved = false;
+    if (BINDS.flask === 'KeyQ') { BINDS.flask = 'KeyX'; moved = true; }
+    if (BINDS.cast === 'KeyF') { BINDS.cast = 'KeyC'; moved = true; }
+    if (moved) save(BINDS, STORE);
+  })();
 
   function save(map, key) {
     const s = store();

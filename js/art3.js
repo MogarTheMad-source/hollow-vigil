@@ -344,10 +344,27 @@ function drawDeath(g) {
 }
 
 // ---------------------------------------------------------------- victory
+function hvPlayClock(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h ? (h + 'H ' + String(m).padStart(2, '0') + 'M') : (m + 'M');
+}
+
 function drawWin(g) {
   const t = g.time;
+  const ng = (window.__ng && window.__ng.state) ? window.__ng.state() : { level: 0, clears: 0, unlocked: 0, bosses: 0 };
+  const next = ng.level + 1;
+  const nextMult = Math.pow(1.03, next);
+  const nextBonus = Math.min(0.03, next * 0.005);
+  const ev = (window.__ng && window.__ng.eventStats) ? window.__ng.eventStats() : { seen: 0, rare: 0, legendary: 0 };
+  let play = 0;
+  try { play = (window.__save && window.__save.playtime) ? window.__save.playtime() : 0; } catch (e) { play = 0; }
+  let written = 0;
+  try { written = (window.__journal && window.__journal.found) || 0; } catch (e) { written = 0; }
+
   rect(0, 0, W, H, 'rgba(10,8,2,0.9)');
-  hvGlow(W / 2, 110, 260, '#ffd76a', 0.12);
+  hvGlow(W / 2, 90, 260, '#ffd76a', 0.12);
   for (let i = 0; i < 40; i++) {
     const r1 = hvRand(i, 61), r2 = hvRand(i, 71);
     const x = r1 * W + Math.sin(t * 0.7 + i) * 10;
@@ -357,24 +374,57 @@ function drawWin(g) {
   }
   ctx.globalAlpha = 1;
 
-  text('THE VIGIL ENDS', W / 2, 74, 28, '#f0cd7c', 'center');
-  const tw = textWidth('THE VIGIL ENDS', 28);
-  rect(W / 2 - tw / 2, 108, tw, 1, 'rgba(232,189,99,0.5)');
-  text('THE HOLLOW KING FALLS. THE THRONE IS COLD.', W / 2, 122, 7, '#d8c39a', 'center');
+  text('THE VIGIL ENDS', W / 2, 34, 26, '#f0cd7c', 'center');
+  const tw = textWidth('THE VIGIL ENDS', 26);
+  rect(W / 2 - tw / 2, 66, tw, 1, 'rgba(232,189,99,0.5)');
+  text('THE HOLLOW KING FALLS. THE THRONE IS COLD.', W / 2, 76, 7, '#d8c39a', 'center');
 
-  const rows = [
+  // left column: the run that just ended. right column: the next cycle.
+  const px = 44, py = 94, pw = 552, ph = 126;
+  rect(px, py, pw, ph, 'rgba(6,8,13,0.82)');
+  rect(px, py, pw, 1, 'rgba(232,189,99,0.45)');
+  const left = [
     ['DEATHS', String(g.deaths)],
     ['LEVELS CLEARED', String(LEVEL_TOTAL)],
     ['GOLD', String(g.run.gold)],
-    ['GEAR STILL LOST', String(g.corpses.length)]
+    ['GEAR STILL LOST', String(g.corpses.length)],
+    ['BOSSES FELLED', String(ng.bosses)],
+    ['PLAYTIME', hvPlayClock(play)]
   ];
-  const py = 152, ph = rows.length * 16 + 16;
-  rect(W / 2 - 110, py - 8, 220, ph, 'rgba(6,8,13,0.8)');
-  rect(W / 2 - 110, py - 8, 220, 1, 'rgba(232,189,99,0.4)');
-  for (let i = 0; i < rows.length; i++) {
-    text(rows[i][0], W / 2 - 96, py + i * 16, 7, '#98a2b8');
-    text(rows[i][1], W / 2 + 96, py + i * 16, 7, '#f0cd7c', 'right');
+  const right = [
+    ['CAMPAIGNS CLEARED', String(ng.clears)],
+    ['CURRENT NEW GAME+', String(ng.level)],
+    ['NEXT CYCLE', 'NEW GAME+ ' + next],
+    ['BOSS DIFFICULTY', '\u00d7' + nextMult.toFixed(4)],
+    ['EVENT CHANCE', '+' + (nextBonus * 100).toFixed(1) + ' POINTS'],
+    ['EVENTS DISCOVERED', String(ev.seen)]
+  ];
+  for (let i = 0; i < left.length; i++) {
+    const y = py + 8 + i * 16;
+    text(left[i][0], px + 12, y, 6, '#98a2b8');
+    text(left[i][1], px + 258, y, 7, '#f0cd7c', 'right');
   }
+  for (let i = 0; i < right.length; i++) {
+    const y = py + 8 + i * 16;
+    text(right[i][0], px + 286, y, 6, '#98a2b8');
+    text(right[i][1], px + pw - 12, y, 7, '#f0cd7c', 'right');
+  }
+  text('RARE EVENTS ' + ev.rare + '   ·   LEGENDARY EVENTS ' + ev.legendary +
+    '   ·   JOURNAL ' + written + ' ENTRIES', W / 2, py + ph + 6, 6, '#8b93a6', 'center');
 
-  if (Math.floor(t * 2) % 2 === 0) text(TOUCH_UI ? 'TAP TO CONTINUE' : 'PRESS ENTER', W / 2, 260, 14, '#e8bd63', 'center');
+  // the player chooses: another cycle, or the menu. Nothing starts by itself.
+  const canPlus = !!(window.__ng && window.__ng.canStart && window.__ng.canStart());
+  const plus = { x: 150, y: 234, w: 340, h: 20 };
+  const menu = { x: 220, y: 260, w: 200, h: 18 };
+  if (canPlus) {
+    rect(plus.x, plus.y, plus.w, plus.h, 'rgba(232,189,99,0.16)');
+    rect(plus.x, plus.y, plus.w, 1, '#ffd76a');
+    text((TOUCH_UI ? 'TAP  ·  ' : 'ENTER  ·  ') + 'BEGIN NEW GAME+ ' + next, W / 2, plus.y + 5, 10, '#ffe6a8', 'center');
+  } else {
+    text('PRESS ENTER FOR THE MAIN MENU', W / 2, 238, 10, '#e8bd63', 'center');
+  }
+  rect(menu.x, menu.y, menu.w, menu.h, 'rgba(255,255,255,0.04)');
+  rect(menu.x, menu.y, menu.w, 1, 'rgba(255,255,255,0.18)');
+  text((TOUCH_UI ? 'TAP  ·  ' : 'ESC  ·  ') + 'MAIN MENU', W / 2, menu.y + 5, 7, '#c3cad8', 'center');
+  text('PERMANENT UNLOCKS, GEAR AND THE JOURNAL TRAVEL WITH YOU.', W / 2, 302, 6, '#6f7a90', 'center');
 }

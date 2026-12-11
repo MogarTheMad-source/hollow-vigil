@@ -546,7 +546,7 @@ scenario('knight quips', () => {
 
 scenario('helmets and the knight screen', () => {
   run('__helmets.reset(); __game.mode = "title"; __game.level = null;');
-  check('six helmets', run('__helmets.list.length') === 6, run('__helmets.list.length'));
+  check('seven helmets', run('__helmets.list.length') === 7, run('__helmets.list.length'));
   check('the vigil helm is owned', run('__helmets.list[0].owned') === true && run('__helmets.equipped') === 'vigil');
   check('event helmets start locked', run('__helmets.list[1].owned') === false);
   run('__helmets.unlock("rift", true);');

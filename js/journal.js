@@ -151,9 +151,14 @@
       const i = (s && s.info) ? s.info() : null;
       if (i) save = 'LEVEL ' + (i.level + 1) + ' · ' + i.gold + ' GOLD';
     } catch (e) { save = 'NONE'; }
+    const ng = seam('__ng');
+    const st = (ng && ng.state) ? ng.state() : { level: 0, clears: 0 };
+    const bonus = Math.min(0.03, st.level * 0.005) * 100;
     return [
       'HELMETS ' + owned + '/' + total + '  ·  BOSSES ' + bosses + '/' + TOTAL_BOSSES + '  ·  RUNS ' + runs,
-      'SAVED GAME ' + save
+      'SAVED GAME ' + save,
+      'NEW GAME+ ' + st.level + '  ·  CAMPAIGNS ' + st.clears +
+        '  ·  BOSSES ' + (Math.pow(1.03, st.level) * 100).toFixed(1) + '%  ·  EVENTS +' + bonus.toFixed(1)
     ];
   }
 
@@ -556,6 +561,17 @@
       p(8, 4, 16, 24, '#4a3018'); p(10, 6, 12, 20, '#2a1a0c');
       p(18, 14, 3, 3, '#e8bd63'); p(6, 26, 20, 3, '#6a4a2a');
     },
+    stage(p) {
+      // a low stage, two spots, and a singer leaning into the mic
+      p(1, 26, 30, 6, '#241726'); p(3, 20, 26, 5, '#3a2432');
+      p(9, 9, 14, 11, '#160b16'); p(9, 10, 2, 8, '#ff3d6a');
+      p(20, 10, 2, 8, '#ff3d6a');
+      p(13, 13, 6, 7, '#2c1030'); p(14, 10, 4, 4, '#c89878');
+      p(14, 7, 2, 4, '#ff3d6a'); p(18, 14, 6, 2, '#c8c8d4');
+      p(24, 14, 2, 8, '#2a2028');
+      p(6, 3, 1, 9, '#e8bd63'); p(25, 4, 1, 8, '#e8bd63');
+      p(2, 24, 4, 2, '#0d0b12'); p(26, 24, 4, 2, '#0d0b12');
+    },
     rainbow(p) {
       p(4, 10, 24, 3, '#ff5c4d'); p(6, 14, 20, 3, '#ffd34d');
       p(8, 18, 16, 3, '#6fbf5a'); p(10, 22, 12, 3, '#5aa8ff');
@@ -773,6 +789,11 @@
       text: 'The king had a small one. It follows me now, digs up coins and looks at me with those little gold eyes. It has not bitten me. Yet.',
       check: g => { const m = seam('__mimic'); return !!(m && m.pal); }
     },
+    {
+      id: 'finnegan', cat: 'companions', art: 'fish', tint: '#7fe8ff', title: 'FINNEGAN',
+      text: 'He followed me out of the aquarium in a bubble of his own water. He does not fight. He mends me a little when I am hurt. He says the water remembers. I have decided not to ask what it remembers.',
+      check: g => { const a = seam('__aquarium'); return !!(a && a.owned); }
+    },
 
     // ---- friends and companions: the vigil's helpers (was the menu's FRIENDS page)
     {
@@ -810,15 +831,15 @@
       check: () => true
     })),
     {
-      id: 'rarities', cat: 'weapons', art: 'coin', ref: true, title: 'THE FIVE RARITIES',
-      text: 'A drop is one type at one rarity. Rarity multiplies damage. You start with the Chipped Blade: damage 6. Gear is never lost on death.',
-      status: () => ['WORN ×1.00  ·  FINE ×1.22  ·  RARE ×1.50', 'CURSED ×1.86  ·  RELIC ×2.25'],
+      id: 'rarities', cat: 'weapons', art: 'coin', ref: true, title: 'THE SIX RARITIES',
+      text: 'A drop is one type at one rarity. Rarity multiplies damage. You start with the Chipped Blade: damage 6. Gear is never lost on death. Mythic is not a drop: only a named blade carries it.',
+      status: () => ['WORN ×1.00  ·  FINE ×1.22  ·  RARE ×1.50', 'CURSED ×1.86  ·  RELIC ×2.25  ·  MYTHIC ×3.20'],
       check: () => true
     },
     {
-      id: 'godsbane', cat: 'weapons', art: 'sword', tint: '#ffe9a8', title: 'GODSBANE',
-      text: 'The smith of the Hollow Keep forged it to kill a god, and it worked. He will not say which god. It hangs warm by the forge, and it is the best blade in the Keep.',
-      stats: () => 'DMG 30  ·  SPD 0.95  ·  REACH 1.12  ·  LEGENDARY',
+      id: 'godsbane', cat: 'weapons', art: 'sword', tint: '#ff8a2b', title: 'GODSBANE',
+      text: 'The smith of the Hollow Keep forged it to kill a god, and it worked. He will not say which god. It hangs warm by the forge, and it is the only Mythic blade in the world.',
+      stats: () => 'DMG 1,500  ·  SPD 0.95  ·  REACH 1.12  ·  MYTHIC  ·  1,000,000 GOLD',
       check: g => hasBase(g, 'godsbane')
     },
 
@@ -1109,9 +1130,57 @@
       check: g => { const s = seam('__secret'); return !!(s && s.active); }
     },
     {
+      id: 'lastshow', cat: 'discoveries', art: 'stage', title: 'THE LAST SHOW ON EARTH',
+      text: "Found a hidden door behind a suspicious-looking wall. Expected treasure. Found a punk rock concert instead. Loud guitars, questionable beer, and a room full of people throwing themselves at each other. Didn't fight a single monster. Best bloody discovery yet.",
+      check: g => { const c = seam('__concert'); return !!(c && c.seen); }
+    },
+    {
+      id: 'poker', cat: 'discoveries', art: 'skull', tint: '#ffd76a', title: 'THE SKELETON POKER GAME',
+      text: 'Found a hidden room containing four skeletons playing poker. They invited me to join. Won a ridiculous amount of gold. They accused me of cheating despite being dead and having no idea how cards work. Good evening overall.',
+      check: g => { const p = seam('__poker'); return !!(p && p.seen); }
+    },
+    {
+      id: 'devroom', cat: 'discoveries', art: 'fish', tint: '#8fe8ff', title: "THE DEVELOPER'S ROOM",
+      text: "Found a hidden door leading somewhere that shouldn't exist. Floating objects, unfinished creatures, strange messages and a fish I've apparently met before. I'm starting to think someone is building this world around me. I have questions. The fish has no answers.",
+      check: g => { const d = seam('__devroom'); return !!(d && d.seen); }
+    },
+    {
+      id: 'aquarium', cat: 'discoveries', art: 'wave', tint: '#7fe8ff', title: 'THE UNDERGROUND AQUARIUM',
+      text: "Found an underground aquarium filled with strange fish. One of them started following me around. It talks. I don't know why I'm surprised anymore. Took the little bastard with me. His name is Finnegan.",
+      check: g => {
+        const a = seam('__aquarium');
+        return !!(a && (a.seen || (g && g.run && g.run.aquaSeen)));
+      }
+    },
+    {
       id: 'firstdeath', cat: 'discoveries', art: 'skull', title: 'THE FIRST DEATH',
       text: 'Died for the first time today. It was less dramatic than the stories say. The walk back was longer than the dying.',
       check: g => !!(g && g.deaths > 0)
+    },
+    {
+      id: 'disco', cat: 'discoveries', art: 'crown', title: 'THE UNDEAD DISCO',
+      text: 'Found a hidden room full of skeletons dancing under magical lights. Apparently, the dead have better nightlife than the living. Joined them for a while. Acquired a ridiculous crown. I should probably stop asking questions.',
+      check: g => { const d = seam('__disco'); return !!(d && (d.seen || (g && g.run && g.run.discoSeen))); }
+    },
+    {
+      id: 'seer', cat: 'discoveries', art: 'skull', tint: '#c9a0ff', title: 'THE FORTUNE TELLER',
+      text: 'Found a fortune teller in a hidden chamber. Claimed to know my future. Spoke in riddles about gods, monsters, doors and things yet to come. Not particularly helpful. Unfortunately, some of it sounded convincing.',
+      check: g => { const f = seam('__fortune'); return !!(f && (f.seen || (g && g.run && g.run.seerSeen))); }
+    },
+    {
+      id: 'otherknight', cat: 'discoveries', art: 'knight', tint: '#bfe8ff', title: 'THE OTHER KNIGHT',
+      text: "Found a mirror in a hidden room. It showed my reflection. At first, everything seemed normal. Then it started moving without me. It knew things I hadn't said. I left before it got any worse. I'm not particularly interested in meeting myself.",
+      check: g => { const m = seam('__mirror'); return !!(m && (m.seen || (g && g.run && g.run.mirrorSeen))); }
+    },
+    {
+      id: 'lonelyghost', cat: 'discoveries', art: 'skull', tint: '#cfe4ff', title: 'THE LONELY GHOST',
+      text: "Found a ghost sitting alone in an abandoned room. Apparently, it has been waiting for someone for several centuries. We talked for a while. It gave me a small keepsake and thanked me for listening. Strange. I've fought monsters, gods, and things that shouldn't exist. Somehow, this was one of the harder encounters to walk away from.",
+      check: g => { const gh = seam('__ghost'); return !!(gh && gh.met); }
+    },
+    {
+      id: 'skeletonbard', cat: 'discoveries', art: 'skull', tint: '#e8bd63', title: 'THE SKELETON BARD',
+      text: "A skeleton bard appeared during a boss fight and decided to provide musical accompaniment. Apparently, my performance was worthy of an epic soundtrack until I got hit. Then he started playing sad violin music. I'm beginning to think he was making fun of me.",
+      check: g => { const b = seam('__bard'); return !!(b && (b.seen || (g && g.run && g.run.bardSeen))); }
     },
     {
       id: 'keeper', cat: 'discoveries', art: 'coin', title: 'THE KEEPER',
@@ -1149,6 +1218,34 @@
       text: 'From the hall of the slain. The heroes there had no use for it. They were already dead, and loud about it.',
       status: () => helmetStatus('winged', 'REACH VALHALLA'),
       check: () => helmetOwned('winged')
+    },
+    {
+      id: 'seer-token', cat: 'unlocks', art: 'coin', tint: '#c9a0ff', ref: true, title: "THE SEER'S TOKEN",
+      text: 'A small pendant shaped like a closed eye. The fortune teller said it does nothing. She was right, and I wear it anyway.',
+      status: () => { const f = seam('__fortune'); return (f && f.token) ? 'OWNED · WORN ALWAYS' : 'LOCKED · TAKE IT FROM THE FORTUNE TELLER'; },
+      check: () => { const f = seam('__fortune'); return !!(f && f.token); }
+    },
+    {
+      id: 'shattered-reflection', cat: 'unlocks', art: 'rift', tint: '#bfe8ff', ref: true, title: 'SHATTERED REFLECTION',
+      text: 'A piece of the mirror, worn at the collar. It shows a knight that is always a half-step late. It changes nothing. That is not the same as doing nothing.',
+      status: () => { const m = seam('__mirror'); return (m && m.shard) ? 'OWNED · WORN ALWAYS' : 'LOCKED · TAKE IT FROM THE MIRROR'; },
+      check: () => { const m = seam('__mirror'); return !!(m && m.shard); }
+    },
+    {
+      id: 'forgotten-keepsake', cat: 'unlocks', art: 'coin', tint: '#cfe4ff', title: 'THE FORGOTTEN KEEPSAKE',
+      text: "A small token belonging to someone who waited a very long time. It carries no great power, only the memory of someone who didn't want to be forgotten.",
+      status: () => {
+        const gh = seam('__ghost');
+        if (gh && gh.keepsake) return gh.carried ? 'CARRIED · +15% FLASK HEALING' : 'OWNED · IN THE KEEP';
+        return 'LOCKED · LISTEN TO THE GHOST';
+      },
+      check: () => { const gh = seam('__ghost'); return !!(gh && gh.keepsake); }
+    },
+    {
+      id: 'helm-disco', cat: 'unlocks', art: 'crown', ref: true, title: 'DISCO CROWN',
+      text: 'A small ball of mirrors, worn as a crown. The king of the disco gave it to me because I danced. It does nothing at all, which is the whole point.',
+      status: () => helmetStatus('disco', 'TAKE IT FROM THE DISCO KING'),
+      check: () => helmetOwned('disco')
     },
     {
       id: 'helm-thorns', cat: 'unlocks', art: 'crown', ref: true, title: 'CROWN OF THORNS',

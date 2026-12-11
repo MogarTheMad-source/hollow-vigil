@@ -14,6 +14,7 @@
   const BITE_REACH = 96;
 
   let past = null;
+  let back = null;             // the exact campaign spot the car took the knight from
   // past = { phase, t, level, trex, portal, clever, carT, flash, killed }
 
   function say(s) {
@@ -26,6 +27,15 @@
 
   // ---------------------------------------------------------------- cast
   function startPast(g) {
+    if (past || !g || !g.level || !g.player) return false;
+    const p = g.player;
+    // everything the car interrupts, kept by reference so chests, corpses,
+    // defeated enemies and the boss come back exactly as they were
+    back = {
+      level: g.level, index: g.levelIndex,
+      enemies: g.enemies, boss: g.boss, bossDefeated: g.bossDefeated,
+      corpses: g.corpses, x: p.x, y: p.y, cam: g.cam.x
+    };
     past = {
       phase: 'car', t: 0, carT: 0, flash: 0,
       level: g.levelIndex, trex: null, portal: null,
@@ -33,6 +43,7 @@
     };
     banner('SOMETHING IS COMING', 'THE AIR TURNS COLD', '#a8ecff');
     say('cast');
+    return true;
   }
 
   function beginWorld(g) {
@@ -97,23 +108,40 @@
   }
 
   function endPast(g) {
-    if (!past) return;
-    const index = past.level;
+    if (!past) return false;
+    const s = back;
     const p = g.player;
-    const keep = {
-      hp: p.hp, mp: p.mp, stam: p.stam,
-      flasks: g.run.flasks
-    };
     past = null;
-    loadLevel(index, false);
+    back = null;
+    if (s) {
+      // put the same level object back: its chests, ember, gate state and
+      // corpses were never rebuilt, and its defeated enemies stay defeated
+      g.level = s.level;
+      g.levelIndex = s.index;
+      g.enemies = s.enemies.filter(e => e && !e.dead);
+      g.boss = s.boss;
+      g.bossDefeated = s.bossDefeated;
+      g.corpses = s.corpses;
+      g.projectiles = [];
+      g.particles = [];
+      g.fogActive = false;
+      g.bossIntro = 0;
+      p.x = s.x;
+      p.y = s.y;
+      p.vx = 0;
+      p.vy = 0;
+      p.state = 'idle';
+      p.t = 0;
+      p.safeX = p.x;
+      p.safeY = p.y;
+      g.cam.x = clamp(s.cam, 0, Math.max(0, g.level.width - W));
+    }
+    p.iframes = Math.max(p.iframes, 1.4);
+    g.shake = 0;
     g.mode = 'play';
-    const q = g.player;
-    q.hp = Math.max(1, Math.min(keep.hp, q.maxHp));
-    q.mp = Math.min(keep.mp, q.maxMp);
-    q.stam = Math.min(keep.stam, q.maxStam);
-    g.run.flasks = Math.min(keep.flasks, g.run.maxFlasks);
     banner('THE PORTAL CLOSES', 'BACK TO THE MAIN STORY', '#8fe0a8');
     say('level');
+    return true;
   }
 
   // ---------------------------------------------------------------- the car
@@ -288,7 +316,7 @@
     if (e.hurt > 0) e.hurt -= dt;
     e.t += dt;
     e.anim += dt;
-    const p = g.player;
+    const p = (typeof nearestPlayer === 'function' ? nearestPlayer(g, e.x) : g.player) || g.player;
     const dx = (p.x + p.w / 2) - (e.x + e.w / 2);
     if (Math.abs(dx) > 4) e.face = dx >= 0 ? 1 : -1;
 
@@ -317,7 +345,7 @@
           ? { x: e.x + e.w - 4, y: e.y + 4, w: 40, h: 40 }
           : { x: e.x - 36, y: e.y + 4, w: 40, h: 40 };
         if (overlap(box, p)) {
-          damagePlayer(g, e.dmg, e.x + e.w / 2);
+          damagePlayer(g, e.dmg, e.x + e.w / 2, p);
           spark(g, p.x + p.w / 2, p.y + p.h / 2, 14, '#ff8a5c', 170, 0.4);
         }
         g.shake = Math.max(g.shake, 6);
@@ -356,24 +384,36 @@
 
   // one roll per run, and the car hits on one level
   const baseLoadLevel = loadLevel;
-  loadLevel = function (i, fresh) {
+     loadLevel = function (i, fresh) {
     past = null;
+    back = null;
     baseLoadLevel(i, fresh);
     const g = GAME;
     if (!g.run || !g.player) return;
     const run = g.run;
     if (!run.pastPlan) {
       run.pastPlan = {
-        hit: Math.random() < CHANCE,
+        hit: Math.random() < ngChance(CHANCE),
         at: 1 + Math.floor(Math.random() * 12),
         fired: false
       };
     }
     const plan = run.pastPlan;
-    if (!plan.hit || plan.fired || i !== plan.at) return;
+    if (plan.armed && !(window.__kidnap && window.__kidnap.pending && window.__kidnap.pending.id === 'past')) plan.armed = false;
+    if (!plan.hit || plan.fired || plan.armed || i !== plan.at) return;
     if (g.mode !== 'play') return;
-    // one tear per level: if the far future is already open, take the next level
+    // one tear at a time: if another world is open, take the next level
     if (window.__rift && window.__rift.active) { plan.at = i + 1; return; }
+    if (window.__ufo && window.__ufo.active) { plan.at = i + 1; return; }
+    if (window.__pirates && window.__pirates.active) { plan.at = i + 1; return; }
+    if (window.__hunter && window.__hunter.active) { plan.at = i + 1; return; }
+    if (window.__valhalla && window.__valhalla.stage) { plan.at = i + 1; return; }
+    // the roll already happened; the car waits for an ordinary walk
+    if (window.__kidnap && window.__kidnap.arm) {
+      plan.armed = true;
+      if (!window.__kidnap.arm('past', g)) { plan.armed = false; plan.at = i + 1; }
+      return;
+    }
     plan.fired = true;
     startPast(g);
   };
@@ -381,7 +421,7 @@
   const baseUpdate = update;
   update = function (dt) {
     const g = GAME;
-    if (past && (g.mode === 'dead' || g.mode === 'win')) past = null;
+    if (past && (g.mode === 'dead' || g.mode === 'win')) { past = null; back = null; }
 
     if (past && g.mode === 'play') {
       past.t += dt;
@@ -505,7 +545,8 @@
     get state() { return past; },
     get plan() { return GAME.run && GAME.run.pastPlan; },
     start: () => startPast(GAME),
-    leave: () => { const lv = past && past.level; past = null; if (typeof lv === 'number') loadLevel(lv, true); },
+    leave: () => endPast(GAME),
+    get back() { return back ? { index: back.index, x: back.x, y: back.y } : null; },
     chance: CHANCE
   };
 })();

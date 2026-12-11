@@ -9,8 +9,13 @@ const RARITY = [
   { name: 'Fine', color: '#7fd2a0', mult: 1.20, weight: 27, hp: 4 },
   { name: 'Rare', color: '#6fa8ff', mult: 1.44, weight: 16, hp: 8 },
   { name: 'Cursed', color: '#c07cff', mult: 1.70, weight: 8, hp: 12 },
-  { name: 'Relic', color: '#ffc94d', mult: 2.00, weight: 3, hp: 18 }
+  { name: 'Relic', color: '#ffc94d', mult: 2.00, weight: 3, hp: 18 },
+  // Mythic sits above Relic and is never rolled: a named weapon carries it.
+  // The weight of zero keeps every drop pool exactly as it was.
+  { name: 'Mythic', color: '#ff8a2b', mult: 3.20, weight: 0, hp: 24 }
 ];
+
+const MYTHIC_TIER = RARITY.length - 1;
 
 // Every weapon type carries the same damage budget: about ten damage a second
 // before the rarity multiplier, and about one point of reach costs a little
@@ -155,7 +160,8 @@ function starterKit() {
 function computeStats(run) {
   const s = {
     dmg: 3, armor: 0, mana: 0, maxHp: 0, moveSpd: 1, atkSpd: 1, reach: 1,
-    lifesteal: 0, manaRegen: 0, stamRegen: 0, thorns: 0, crit: 0, healOnKill: 0
+    lifesteal: 0, manaRegen: 0, stamRegen: 0, thorns: 0, crit: 0, healOnKill: 0,
+    airJumps: 0
   };
   const w = run.equipped.weapon, a = run.equipped.armor, r = run.equipped.relic;
   if (w) {
@@ -177,6 +183,10 @@ function computeStats(run) {
     const map = { lifesteal: 'lifesteal', mana: 'manaRegen', armor: 'armor', stamina: 'stamRegen', thorns: 'thorns', crit: 'crit', heal: 'healOnKill' };
     const k = map[r.effect];
     if (k) s[k] += r.v;
+    // the Lunar Cheese Wheel is the only thing in the game that adds jumps.
+    // It is read from the equipped relic every time the stats are rebuilt, so
+    // taking it off removes the jumps on the next frame.
+    if (r.effect === 'jump3') s.airJumps = Math.max(s.airJumps, r.v || 2);
   }
   return s;
 }
@@ -200,7 +210,7 @@ function itemDesc(it) {
       (it.dmgMul ? '   DMG +' + Math.round((it.dmgMul - 1) * 100) + '%' : '') +
       (it.armorMul ? '   ARM +' + Math.round((it.armorMul - 1) * 100) + '%' : '');
   }
-  return it.desc;
+  return it.special ? 'SPECIAL  ·  ' + it.desc : it.desc;
 }
 
 // value used to auto-highlight upgrades in the build menu

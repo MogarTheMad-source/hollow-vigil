@@ -497,7 +497,7 @@
     if (window.__dragon && window.__dragon.active) return;
     if (window.__ufo && window.__ufo.active) return;
     if (window.__valhalla && window.__valhalla.stage) return;
-    if (Math.random() >= CHANCE) return;
+    if (Math.random() >= ngChance(CHANCE)) return;
     enterSea(g);
   };
 

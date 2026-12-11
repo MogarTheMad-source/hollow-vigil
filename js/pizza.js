@@ -919,7 +919,7 @@
     if (g.run.pizza === undefined) {
       const out = readOut();
       if (out === 'failed' || out === 'won') { g.run.pizza = 'none'; return; }
-      const hit = Math.random() < CHANCE;
+      const hit = Math.random() < ngChance(CHANCE);
       g.run.pizza = hit ? 'pending' : 'none';
       if (hit) {
         const levels = Math.max(2, (typeof LEVEL_TOTAL === 'number' ? LEVEL_TOTAL : 13) - 2);

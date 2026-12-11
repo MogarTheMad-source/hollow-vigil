@@ -114,6 +114,119 @@
       room.stock = makeItem(['weapon', 'armor', 'relic'][Math.floor(Math.random() * 3)], g.levelIndex, 0.8);
       room.price = 40 + g.levelIndex * 12;
     }
+    // One room in a hundred is not a room at all: it is the stair down to a
+    // punk show. The roll happens once, when the room is made, so the concert
+    // can never re-roll while the knight stands in it. Ordinary rooms and their
+    // 45% door chance are untouched.
+    if (typeof window !== 'undefined' && window.__concert && window.__concert.roll()) {
+      room.concert = true;
+      room.seed = (Math.random() * 1e9) | 0;
+      room.npc = null;
+      room.chest = null;
+      room.stock = null;
+      room.price = 0;
+      return room;
+    }
+    // One room in a hundred of the rest is the cellar where four skeletons
+    // play poker. The roll happens once, when the room is made, so the room
+    // can never change its mind while the knight stands in it.
+    if (typeof window !== 'undefined' && window.__poker && window.__poker.roll()) {
+      room.poker = true;
+      room.npc = null;
+      room.chest = null;
+      room.stock = null;
+      room.price = 0;
+      return room;
+    }
+    // One room in a thousand of the rest is the back stage of the world. The
+    // roll happens once, when the room is made, like the two above it, so the
+    // room can never change its mind while the knight stands in it.
+    if (typeof window !== 'undefined' && window.__devroom && window.__devroom.roll()) {
+      room.dev = true;
+      room.npc = null;
+      room.chest = null;
+      room.stock = null;
+      room.price = 0;
+      return room;
+    }
+    // One room in a hundred of the rest is the stair down to the aquarium.
+    // The roll happens once, when the room is made, so the room can never
+    // change its mind while the knight stands in it.
+    if (typeof window !== 'undefined' && window.__aquarium && window.__aquarium.roll()) {
+      room.aqua = true;
+      room.npc = null;
+      room.chest = null;
+      room.stock = null;
+      room.price = 0;
+      return room;
+    }
+    // One room in two hundred of the rest is the stair down to the disco the
+    // dead have kept open. Same rule: the roll happens once, when the room is
+    // made, and it never re-rolls while the knight is in it.
+    if (typeof window !== 'undefined' && window.__disco && window.__disco.roll()) {
+      room.disco = true;
+      room.npc = null;
+      room.chest = null;
+      room.stock = null;
+      room.price = 0;
+      return room;
+    }
+    // One room in a hundred of the rest is the small round chamber where the
+    // fortune teller sits. Same rule: the roll happens once, when the room is
+    // made, and it never re-rolls while the knight is in it.
+    if (typeof window !== 'undefined' && window.__fortune && window.__fortune.roll()) {
+      room.seer = true;
+      room.npc = null;
+      room.chest = null;
+      room.stock = null;
+      room.price = 0;
+      return room;
+    }
+    // One room in two hundred of the rest is the chamber where the mirror
+    // stands. Same rule: the roll happens once, when the room is made, and it
+    // never re-rolls while the knight is in it.
+    if (typeof window !== 'undefined' && window.__mirror && window.__mirror.roll()) {
+      room.mirror = true;
+      room.npc = null;
+      room.chest = null;
+      room.stock = null;
+      room.price = 0;
+      return room;
+    }
+    // One room in a hundred of the rest is the old chamber where the ghost
+    // sits. Same rule: the roll happens once, when the room is made, and it
+    // never re-rolls while the knight is in it.
+    if (typeof window !== 'undefined' && window.__ghost && window.__ghost.roll()) {
+      room.ghost = true;
+      room.npc = null;
+      room.chest = null;
+      room.stock = null;
+      room.price = 0;
+      return room;
+    }
+    // Last, so every room above keeps its exact odds: one ordinary room in a
+    // hundred is the front of an abandoned pizzeria. The roll happens once,
+    // when the room is made, and it never re-rolls while the knight is inside.
+    if (typeof window !== 'undefined' && window.__fnaf && window.__fnaf.roll()) {
+      room.fnaf = true;
+      room.animatronic = null;
+      room.npc = null;
+      room.chest = null;
+      room.stock = null;
+      room.price = 0;
+      return room;
+    }
+    // Last of all, one room in one hundred thousand is not on this world.
+    // The roll is exactly 0.00001, with no pity timer and no forced trigger,
+    // so the odds above it do not move by even one room.
+    if (typeof window !== 'undefined' && window.__lunar && window.__lunar.roll()) {
+      room.lunar = true;
+      room.npc = null;
+      room.chest = null;
+      room.stock = null;
+      room.price = 0;
+      return room;
+    }
     return room;
   }
 
@@ -170,7 +283,18 @@
       enemies: g.enemies, corpses: g.corpses, x: p.x, y: p.y, cam: g.cam.x,
       safeX: p.safeX, safeY: p.safeY, hp: p.hp, mp: p.mp, stam: p.stam, door
     };
-    const lv = roomLevel(g);
+    // the room is made first: a concert room brings its own hall with it
+    if (!door.room || !door.room.made) door.room = makeRoom(g);
+    roomRef = door.room;
+    let lv = roomLevel(g);
+    if (roomRef.concert && window.__concert) lv = window.__concert.level(g);
+    else if (roomRef.aqua && window.__aquarium) lv = window.__aquarium.level(g);
+    else if (roomRef.disco && window.__disco) lv = window.__disco.level(g);
+    else if (roomRef.seer && window.__fortune) lv = window.__fortune.level(g);
+    else if (roomRef.mirror && window.__mirror) lv = window.__mirror.level(g);
+    else if (roomRef.ghost && window.__ghost) lv = window.__ghost.level(g);
+    else if (roomRef.fnaf && window.__fnaf) lv = window.__fnaf.level(g);
+    else if (roomRef.lunar && window.__lunar) lv = window.__lunar.level(g);
     g.level = lv;
     g.enemies = [];
     g.projectiles = [];
@@ -193,15 +317,70 @@
     g.shake = 0;
     g.mode = 'play';
 
-    if (!door.room || !door.room.made) door.room = makeRoom(g);
-    roomRef = door.room;
-    npc = roomRef.npc;
-    chest = roomRef.chest;
-    stock = roomRef.stock;
-    price = roomRef.price;
-    advice = roomRef.advice;
+    npc = roomRef.npc || null;
+    chest = roomRef.chest || null;
+    stock = roomRef.stock || null;
+    price = roomRef.price || 0;
+    advice = roomRef.advice || '';
     hint = 0;
     inRoom = true;
+    if (roomRef.lunar && window.__lunar) {
+      window.__lunar.setBack(back);
+      window.__lunar.begin(g, roomRef);
+      return true;
+    }
+    if (roomRef.fnaf && window.__fnaf) {
+      window.__fnaf.begin(g, roomRef);
+      return true;
+    }
+    if (roomRef.concert && window.__concert) {
+      window.__concert.begin(g, roomRef);
+      banner('THE LAST SHOW ON EARTH', 'NO MONSTERS HERE  ·  THE DOOR IS BEHIND YOU', '#ff3d6a');
+      say('level');
+      return true;
+    }
+    if (roomRef.poker && window.__poker) {
+      window.__poker.begin(g, roomRef);
+      banner('THE SKELETON POKER GAME', 'FOUR DEAD GAMBLERS  ·  SIT AT THE TABLE  ·  THE DOOR IS BEHIND YOU', '#e8bd63');
+      say('level');
+      return true;
+    }
+    if (roomRef.dev && window.__devroom) {
+      window.__devroom.begin(g, roomRef);
+      banner("THE DEVELOPER'S ROOM", 'NOTHING IN HERE IS FINISHED  ·  THE DOOR IS BEHIND YOU', '#8fe8ff');
+      say('level');
+      return true;
+    }
+    if (roomRef.aqua && window.__aquarium) {
+      window.__aquarium.begin(g, roomRef);
+      banner('THE UNDERGROUND AQUARIUM', 'NOTHING HERE HUNTS YOU  ·  THE DOOR IS BEHIND YOU', '#7fe8ff');
+      say('level');
+      return true;
+    }
+    if (roomRef.disco && window.__disco) {
+      window.__disco.begin(g, roomRef);
+      banner('THE UNDEAD DISCO', 'NOBODY HERE WANTS TO KILL YOU  ·  THE DOOR IS BEHIND YOU', '#ff6ad5');
+      say('level');
+      return true;
+    }
+    if (roomRef.seer && window.__fortune) {
+      window.__fortune.begin(g, roomRef);
+      banner('THE FORTUNE TELLER', 'SHE HAS BEEN WAITING  ·  THE DOOR IS BEHIND YOU', '#c9a0ff');
+      say('level');
+      return true;
+    }
+    if (roomRef.mirror && window.__mirror) {
+      window.__mirror.begin(g, roomRef);
+      banner('THE OTHER KNIGHT', 'IT IS ONLY A MIRROR  ·  THE DOOR IS BEHIND YOU', '#bfe8ff');
+      say('level');
+      return true;
+    }
+    if (roomRef.ghost && window.__ghost) {
+      window.__ghost.begin(g, roomRef);
+      banner('THE LONELY GHOST', 'NOTHING HERE WANTS TO HURT YOU  ·  THE DOOR IS BEHIND YOU', '#cfe4ff');
+      say('level');
+      return true;
+    }
     banner('A HIDDEN ROOM', npc.name.toUpperCase() + ' IS HERE  ·  THE OUT DOOR IS BEHIND YOU', '#e8bd63');
     say('level');
     return true;
@@ -209,6 +388,16 @@
 
   function leaveSecret(g) {
     if (!inRoom) return false;
+    if (window.__lunar) { window.__lunar.stop(); window.__lunar.setBack(null); }
+    if (window.__fnaf) window.__fnaf.stop();
+    if (window.__concert) window.__concert.stop();
+    if (window.__poker) window.__poker.stop();
+    if (window.__devroom) window.__devroom.stop();
+    if (window.__aquarium) window.__aquarium.stop();
+    if (window.__disco) window.__disco.stop();
+    if (window.__fortune) window.__fortune.stop();
+    if (window.__mirror) window.__mirror.stop();
+    if (window.__ghost) window.__ghost.stop();
     const s = back;
     inRoom = false;
     back = null;
@@ -469,6 +658,47 @@
   const baseDrawBackground = drawBackground;
   drawBackground = function (g) {
     if (inRoom) {
+      if (roomRef && roomRef.lunar && window.__lunar) {
+        window.__lunar.drawBackground(g);
+        return;
+      }
+      if (roomRef && roomRef.fnaf && window.__fnaf) {
+        window.__fnaf.drawBackground(g);
+        return;
+      }
+      if (roomRef && roomRef.concert && window.__concert) {
+        window.__concert.drawBg(g);
+        return;
+      }
+      if (roomRef && roomRef.poker && window.__poker) {
+        drawRoomBg(g);
+        window.__poker.drawRoom(g);
+        return;
+      }
+      if (roomRef && roomRef.dev && window.__devroom) {
+        window.__devroom.drawBg(g);
+        return;
+      }
+      if (roomRef && roomRef.aqua && window.__aquarium) {
+        window.__aquarium.drawBg(g);
+        return;
+      }
+      if (roomRef && roomRef.disco && window.__disco) {
+        window.__disco.drawBg(g);
+        return;
+      }
+      if (roomRef && roomRef.seer && window.__fortune) {
+        window.__fortune.drawBg(g);
+        return;
+      }
+      if (roomRef && roomRef.mirror && window.__mirror) {
+        window.__mirror.drawBg(g);
+        return;
+      }
+      if (roomRef && roomRef.ghost && window.__ghost) {
+        window.__ghost.drawBg(g);
+        return;
+      }
       drawRoomBg(g);
       drawNpc(g);
       drawRoomChest(g);
@@ -483,6 +713,23 @@
   drawWorld = function (g) {
     baseDrawWorld(g);
     if (!inRoom || !g || !g.level) return;
+    // the Moon draws its own foreground inside its drawWorld wrapper
+    if (roomRef && roomRef.lunar) return;
+    if (roomRef && roomRef.fnaf && window.__fnaf) {
+      window.__fnaf.drawFront(g);
+      return;
+    }
+    if (roomRef && roomRef.concert && window.__concert) {
+      window.__concert.drawFront(g);
+      return;
+    }
+    if (roomRef && roomRef.poker && window.__poker) window.__poker.drawFront(g);
+    if (roomRef && roomRef.dev && window.__devroom) window.__devroom.drawFront(g);
+    if (roomRef && roomRef.aqua && window.__aquarium) window.__aquarium.drawFront(g);
+    if (roomRef && roomRef.disco && window.__disco) window.__disco.drawFront(g);
+    if (roomRef && roomRef.seer && window.__fortune) window.__fortune.drawFront(g);
+    if (roomRef && roomRef.mirror && window.__mirror) window.__mirror.drawFront(g);
+    if (roomRef && roomRef.ghost && window.__ghost) window.__ghost.drawFront(g);
     drawExit(g);
   };
 
@@ -494,6 +741,97 @@
     const touch = (typeof TOUCH_UI !== 'undefined' && TOUCH_UI);
     const use = touch ? 'USE  ·  ' : 'E  ·  ';
     if (inRoom) {
+      if (roomRef && roomRef.lunar && window.__lunar) {
+        const s = window.__lunar.prompt(g);
+        if (s) {
+          const w = textWidth(s, 7) + 12;
+          rect(8, H - 50, w, 18, 'rgba(14,12,6,0.84)');
+          rect(8, H - 50, 2, 18, '#ffd76a');
+          text(s, 14, H - 45, 7, '#ffe9b8');
+        }
+        return;
+      }
+      if (roomRef && roomRef.fnaf && window.__fnaf) {
+        const s = window.__fnaf.prompt(g);
+        if (s) text(s, 14, H - 12, 7, '#ffe6a8');
+        return;
+      }
+      if (roomRef && roomRef.concert && window.__concert) {
+        const s = window.__concert.prompt(g);
+        if (s) text(s, 14, H - 12, 7, '#ffb0c4');
+        return;
+      }
+      if (roomRef && roomRef.poker && window.__poker) {
+        // above the ability line, on its own dark strip
+        const s = window.__poker.prompt(g);
+        if (s) {
+          const w = textWidth(s, 7) + 12;
+          rect(8, H - 50, w, 18, 'rgba(6,8,14,0.82)');
+          rect(8, H - 50, 2, 18, '#e8bd63');
+          text(s, 14, H - 45, 7, '#ffe6a8');
+        }
+        return;
+      }
+      if (roomRef && roomRef.dev && window.__devroom) {
+        const s = window.__devroom.prompt(g);
+        if (s) {
+          const w = textWidth(s, 7) + 12;
+          rect(8, H - 50, w, 18, 'rgba(6,8,14,0.82)');
+          rect(8, H - 50, 2, 18, '#8fe8ff');
+          text(s, 14, H - 45, 7, '#d8faff');
+        }
+        return;
+      }
+      if (roomRef && roomRef.aqua && window.__aquarium) {
+        const s = window.__aquarium.prompt(g);
+        if (s) {
+          const w = textWidth(s, 7) + 12;
+          rect(8, H - 50, w, 18, 'rgba(4,20,28,0.84)');
+          rect(8, H - 50, 2, 18, '#7fe8ff');
+          text(s, 14, H - 45, 7, '#dff6ff');
+        }
+        return;
+      }
+      if (roomRef && roomRef.disco && window.__disco) {
+        const s = window.__disco.prompt(g);
+        if (s) {
+          const w = textWidth(s, 7) + 12;
+          rect(8, H - 50, w, 18, 'rgba(20,4,28,0.86)');
+          rect(8, H - 50, 2, 18, '#ff6ad5');
+          text(s, 14, H - 45, 7, '#ffe6ff');
+        }
+        return;
+      }
+      if (roomRef && roomRef.seer && window.__fortune) {
+        const s = window.__fortune.prompt(g);
+        if (s) {
+          const w = textWidth(s, 7) + 12;
+          rect(8, H - 50, w, 18, 'rgba(12,6,20,0.86)');
+          rect(8, H - 50, 2, 18, '#c9a0ff');
+          text(s, 14, H - 45, 7, '#efe4ff');
+        }
+        return;
+      }
+      if (roomRef && roomRef.mirror && window.__mirror) {
+        const s = window.__mirror.prompt(g);
+        if (s) {
+          const w = textWidth(s, 7) + 12;
+          rect(8, H - 50, w, 18, 'rgba(6,12,18,0.86)');
+          rect(8, H - 50, 2, 18, '#bfe8ff');
+          text(s, 14, H - 45, 7, '#e8f6ff');
+        }
+        return;
+      }
+      if (roomRef && roomRef.ghost && window.__ghost) {
+        const s = window.__ghost.prompt(g);
+        if (s) {
+          const w = textWidth(s, 7) + 12;
+          rect(8, H - 50, w, 18, 'rgba(18,12,8,0.86)');
+          rect(8, H - 50, 2, 18, '#cfe4ff');
+          text(s, 14, H - 45, 7, '#f2ead8');
+        }
+        return;
+      }
       const p = g.player;
       const px = p.x + p.w / 2;
       const nearExit = px < 120;
@@ -530,7 +868,70 @@
       const p = g.player;
       if (inRoom) {
         if (p.x < 120) {
+          // the pizzeria and the Moon both keep their door shut until the boss falls
+          if (roomRef && roomRef.lunar && window.__lunar && !window.__lunar.canLeave()) {
+            window.__lunar.bump();
+            endFrameInput();
+            baseUpdate(dt);
+            applyCamFix();
+            return;
+          }
+          if (roomRef && roomRef.fnaf && window.__fnaf && !window.__fnaf.canLeave()) {
+            window.__fnaf.bump();
+            endFrameInput();
+            baseUpdate(dt);
+            applyCamFix();
+            return;
+          }
           leaveSecret(g);
+          endFrameInput();
+          baseUpdate(dt);
+          applyCamFix();
+          return;
+        }
+        if (roomRef && roomRef.concert && window.__concert && window.__concert.interact(g)) {
+          endFrameInput();
+          baseUpdate(dt);
+          applyCamFix();
+          return;
+        }
+        if (roomRef && roomRef.poker && window.__poker && window.__poker.interact(g)) {
+          endFrameInput();
+          baseUpdate(dt);
+          applyCamFix();
+          return;
+        }
+        if (roomRef && roomRef.dev && window.__devroom && window.__devroom.interact(g)) {
+          endFrameInput();
+          baseUpdate(dt);
+          applyCamFix();
+          return;
+        }
+        if (roomRef && roomRef.aqua && window.__aquarium && window.__aquarium.interact(g)) {
+          endFrameInput();
+          baseUpdate(dt);
+          applyCamFix();
+          return;
+        }
+        if (roomRef && roomRef.disco && window.__disco && window.__disco.interact(g)) {
+          endFrameInput();
+          baseUpdate(dt);
+          applyCamFix();
+          return;
+        }
+        if (roomRef && roomRef.seer && window.__fortune && window.__fortune.interact(g)) {
+          endFrameInput();
+          baseUpdate(dt);
+          applyCamFix();
+          return;
+        }
+        if (roomRef && roomRef.mirror && window.__mirror && window.__mirror.interact(g)) {
+          endFrameInput();
+          baseUpdate(dt);
+          applyCamFix();
+          return;
+        }
+        if (roomRef && roomRef.ghost && window.__ghost && window.__ghost.interact(g)) {
           endFrameInput();
           baseUpdate(dt);
           applyCamFix();
@@ -561,6 +962,8 @@
     }
 
     baseUpdate(dt);
+    // the venue keeps moving after the knight does: crowd, music, the pit
+    if (inRoom && roomRef && roomRef.concert && window.__concert) window.__concert.frame(g, dt);
     // put the camera exactly where it was when the knight stepped in
     applyCamFix();
   };
@@ -592,6 +995,16 @@
 
   const baseLoadLevel = loadLevel;
   loadLevel = function (i, fresh) {
+    if (window.__lunar) window.__lunar.stop();
+    if (window.__fnaf) window.__fnaf.stop();
+    if (window.__concert) window.__concert.stop();
+    if (window.__poker) window.__poker.stop();
+    if (window.__devroom) window.__devroom.stop();
+    if (window.__aquarium) window.__aquarium.stop();
+    if (window.__disco) window.__disco.stop();
+    if (window.__fortune) window.__fortune.stop();
+    if (window.__mirror) window.__mirror.stop();
+    if (window.__ghost) window.__ghost.stop();
     inRoom = false;
     back = null;
     roomRef = null;
@@ -625,7 +1038,7 @@
       if (!g.run.secretRolled) g.run.secretRolled = {};
       g.run.secretRolled[g.levelIndex] = true;
     }
-    if (Math.random() >= CHANCE) return;
+    if (Math.random() >= ngChance(CHANCE)) return;
     const doors = placeDoors(g.level);
     if (!doors.length) return;
     if (g.run) {
@@ -641,6 +1054,7 @@
     get npc() { return npc ? { id: npc.id, name: npc.name, role: npc.role, sold: npc.sold } : null; },
     get chest() { return chest ? { opened: chest.opened } : null; },
     get price() { return price; },
+    get concert() { return !!(roomRef && roomRef.concert); },
     get door() { return GAME.level && GAME.level.secretDoor ? GAME.level.secretDoor.x : null; },
     get doors() {
       const lv = GAME.level;

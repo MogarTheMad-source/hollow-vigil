@@ -161,6 +161,13 @@
     frame(MX, MY, MW, MH);
     text('MAIN MENU', MX + 16, MY + 10, 14, '#f0cd7c');
     text('13 LEVELS · 13 BOSSES', MX + MW - 16, MY + 13, 7, '#6f7a90', 'right');
+    const ng = (window.__ng && window.__ng.state) ? window.__ng.state() : null;
+    if (ng && ng.level > 0) {
+      text('NEW GAME+ ' + ng.level + '  ·  BOSSES ' + (Math.pow(1.03, ng.level) * 100).toFixed(0) + '%',
+        MX + MW - 16, MY + MH + 8, 6, '#ffd76a', 'right');
+    } else if (ng && ng.unlocked > 0) {
+      text('NEW GAME+ 1 READY', MX + MW - 16, MY + MH + 8, 6, '#7fd2a0', 'right');
+    }
     rect(MX + 16, MY + 30, MW - 32, 1, 'rgba(120,132,156,0.22)');
 
     const hasSave = !!(window.__save && window.__save.has());

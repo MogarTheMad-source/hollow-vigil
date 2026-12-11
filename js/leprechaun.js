@@ -458,7 +458,7 @@
 
   // ---------------------------------------------------------------- pixie ai
   function pixieAI(g, e, dt) {
-    const p = g.player;
+    const p = (typeof nearestPlayer === 'function' ? nearestPlayer(g, e.x) : g.player) || g.player;
     if (e.hurt > 0) e.hurt -= dt;
     if (e.iframes > 0) e.iframes -= dt;
     e.t += dt;
@@ -500,7 +500,7 @@
     } else if (e.state === 'lunge') {
       if (!e.fired && overlap({ x: e.x, y: e.y, w: e.w, h: e.h }, p)) {
         e.fired = true;
-        damagePlayer(g, e.dmg, e.x + e.w / 2);
+        damagePlayer(g, e.dmg, e.x + e.w / 2, p);
       }
       if (e.t > 0.2) { e.state = 'rest'; e.t = 0; }
     } else if (e.state === 'rest') {
@@ -653,7 +653,7 @@
     const g = GAME;
     if (!g || !g.run || !g.level) return;
     if (g.run.clover === undefined) {
-      const hit = Math.random() < CHANCE * luck();
+      const hit = Math.random() < (CHANCE * luck()) + ngEventBonus();
       g.run.clover = hit ? 'rainbow' : 'none';
       g.run.cloverRolls = (g.run.cloverRolls || 0) + 1;
       if (hit) {
@@ -997,7 +997,7 @@
     get seen() { return !!(GAME && GAME.run && GAME.run.cloverSeen); },
     get king() { return !!(GAME && GAME.run && GAME.run.cloverDone); },
     get rainbow() { return !!(GAME && GAME.level && GAME.level.rainbow); },
-    roll() { return Math.random() < CHANCE * luck(); },
+    roll() { return Math.random() < (CHANCE * luck()) + ngEventBonus(); },
     place() { return placeRainbow(GAME); },
     start() { return enterEvent(GAME); },
     leave() { return leaveEvent(GAME, 'won'); },

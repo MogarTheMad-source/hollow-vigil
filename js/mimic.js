@@ -532,7 +532,7 @@
   }
 
   function spit(g, b) {
-    const p = g.player;
+    const p = (typeof nearestPlayer === 'function' ? nearestPlayer(g, b.x) : g.player) || g.player;
     const sx = b.x + b.w / 2 + b.face * 10;
     const sy = b.y + 44;
     const base = Math.atan2((p.y + p.h / 2) - sy, (p.x + p.w / 2) - sx);
@@ -549,6 +549,10 @@
     say('swing');
   }
 
+  function mimicParty(g) {
+    return (window.__party && window.__party.alive) ? window.__party.alive(g) : [g.player, g.p2].filter(Boolean);
+  }
+
   function slamHit(g, b) {
     const lv = g.level;
     const n = b.enraged ? 4 : 2;
@@ -561,7 +565,9 @@
       });
     }
     const hb = { x: b.x - 40, y: b.y + b.h - 30, w: b.w + 80, h: 40 };
-    if (overlap(hb, g.player)) damagePlayer(g, b.dmg * 1.05, b.x + b.w / 2);
+    for (const p of mimicParty(g)) {
+      if (p && overlap(hb, p)) damagePlayer(g, b.dmg * 1.05, b.x + b.w / 2, p);
+    }
     g.shake = 10;
     spark(g, b.x + b.w / 2, b.y + b.h, 26, '#ffd76a', 200, 0.6);
     say('boss');
@@ -572,7 +578,7 @@
   }
 
   function runAttack(g, b, dt) {
-    const p = g.player;
+    const p = (typeof nearestPlayer === 'function' ? nearestPlayer(g, b.x) : g.player) || g.player;
     const t = b.t;
     if (b.attack === 'bite') {
       if (t > 0.04 && t < 0.3) b.vx = b.face * (b.enraged ? 560 : 460);
@@ -583,7 +589,7 @@
       };
       if (!b.did && t > 0.05 && overlap(mouth, p)) {
         b.did = true;
-        damagePlayer(g, b.dmg * 1.15, b.x + b.w / 2);
+        damagePlayer(g, b.dmg * 1.15, b.x + b.w / 2, p);
         spark(g, p.x + 6, p.y + 10, 12, '#ff5c4d', 150, 0.4);
       }
       if (t > 0.62) setBoss(b, 'rec'), b.dur = b.enraged ? 0.3 : 0.5;
@@ -623,11 +629,16 @@
         x: Math.min(b.x + b.w / 2, tip), y: b.y + 46,
         w: Math.abs(tip - (b.x + b.w / 2)), h: Math.max(16, g.level.groundY - (b.y + 46))
       };
-      if (overlap(box, p)) {
+      let hooked = null;
+      for (const q of mimicParty(g)) {
+        if (!q || q.dead) continue;
+        if (overlap(box, q)) { hooked = q; break; }
+      }
+      if (hooked) {
         b.did = true;
-        damagePlayer(g, b.dmg * 0.55, b.x + b.w / 2);
+        damagePlayer(g, b.dmg * 0.55, b.x + b.w / 2, hooked);
         pull = { t: 0.4, x: b.x + b.w / 2 - b.face * 52 };
-        floatText(g, p.x + 6, p.y - 10, 'GRABBED', '#ff8a3d', 8);
+        floatText(g, hooked.x + 6, hooked.y - 10, 'GRABBED', '#ff8a3d', 8);
         say('hit');
       }
     }
@@ -743,7 +754,7 @@
     if (!g || !g.run || !g.level) return;
     if (!mainLevel(i)) return;
     if (g.run.mimic === undefined) {
-      const hit = Math.random() < CHANCE;
+      const hit = Math.random() < ngChance(CHANCE);
       g.run.mimic = hit ? 'chest' : 'none';
       if (hit) {
         const total = typeof LEVEL_TOTAL === 'number' ? LEVEL_TOTAL : 13;

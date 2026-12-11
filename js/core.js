@@ -23,6 +23,19 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
 const approach = (v, t, s) => (v < t ? Math.min(v + s, t) : Math.max(v - s, t));
 const chance = p => Math.random() < p;
+
+// ---- New Game+ helpers (js/ngplus.js owns the save state)
+// The bonus is added to the base chance at roll time, so a saved base is never
+// changed, and one roll can never receive it twice.
+function ngLevelNow() {
+  try {
+    const s = (typeof window !== 'undefined' && window.__ng && window.__ng.state) ? window.__ng.state() : null;
+    return s ? Math.max(0, s.level | 0) : 0;
+  } catch (e) { return 0; }
+}
+function ngEventBonus() { return Math.min(0.03, ngLevelNow() * 0.005); }
+function ngChance(base) { return Math.min(1, Math.max(0, Number(base) || 0) + ngEventBonus()); }
+function ngBossMult() { return Math.pow(1.03, ngLevelNow()); }
 const rand = (a, b) => a + Math.random() * (b - a);
 const randInt = (a, b) => Math.floor(a + Math.random() * (b - a + 1));
 const pick = a => a[Math.floor(Math.random() * a.length)];
@@ -84,8 +97,8 @@ const K = {
   light: () => !!(just.KeyJ || just.MouseLeft),
   heavy: () => !!(just.KeyK),
   roll: () => !!(just.ShiftLeft || just.ShiftRight || just.KeyL),
-  cast: () => !!(just.KeyF),
-  flask: () => !!(just.KeyQ),
+  cast: () => !!(just.KeyC),
+  flask: () => !!(just.KeyX),
   interact: () => !!(just.KeyE),
   build: () => !!(just.Tab || just.KeyI),
   pause: () => !!(just.Escape),

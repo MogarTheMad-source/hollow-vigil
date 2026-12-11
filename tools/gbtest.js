@@ -48,7 +48,7 @@ function boot(seed) {
     'core.js', 'items.js', 'world.js', 'entities.js', 'pit.js', 'main.js', 'art.js', 'art2.js',
     'art3.js', 'itemart.js', 'terrain.js', 'packs.js', 'shop.js', 'weaponskin.js', 'runs.js', 'menu.js',
     'theme.js', 'rift.js', 'past.js', 'terminator.js', 'valhalla.js', 'quips.js', 'helmets.js',
-    'save.js', 'pirates.js', 'hell.js', 'chest.js', 'west.js', 'ufo.js', 'sea.js', 'gameboy.js',
+    'save.js', 'pirates.js', 'hell.js', 'chest.js', 'west.js', 'ufo.js', 'sea.js', 'gbinput.js', 'gbdex.js', 'gbinteriors.js', 'gameboy.js',
     'secret.js', 'journal.js', 'bride.js', 'hazards.js', 'summon.js'
   ];
   for (const f of files) {
@@ -124,6 +124,8 @@ scenario('you can walk in four directions and walls stop you', () => {
   const out = run(`(() => {
     __gb.go('village', 12, 16);
     for (let i = 0; i < 10 && __gb.dialogue; i++) { just.Enter = true; __tick(1 / 60); }
+    __gb.pickStarter(0);
+    __gb.skipDialogue();
     const x0 = __gb.hero.x;
     keys.KeyD = true; for (let i = 0; i < 24; i++) __tick(1 / 60); keys.KeyD = false;
     const x1 = __gb.hero.x;
@@ -144,6 +146,7 @@ scenario('you can walk in four directions and walls stop you', () => {
 
 scenario('the professor hands over a creature and orbs', () => {
   const out = run(`(() => {
+    __gb.wipe();
     __gb.go('village', 12, 16);
     const before = __gb.count;
     __gb.talk('prof');
@@ -153,10 +156,16 @@ scenario('the professor hands over a creature and orbs', () => {
       __tick(1 / 60);
       lines++;
     }
-    return { before, lines, count: __gb.count, orbs: __gb.orbs, grunt: __gb.grunt };
+    const picking = __gb.picking;
+    __gb.pickIndex(2);
+    __gb.confirmPick();
+    __gb.skipDialogue();
+    return { before, lines, picking, count: __gb.count, orbs: __gb.orbs, grunt: __gb.grunt, starter: __gb.starterId };
   })()`);
   check('the professor talks', out.lines > 0, out.lines);
+  check('the professor opens the choice', out.picking === true, out.picking);
   check('a starter joins the collection', out.count === out.before + 1, out.count);
+  check('the pick is remembered', out.starter === 'thornbud', out.starter);
   check('orbs come with it', out.orbs >= 8, out.orbs);
   check('summoning is still locked', out.grunt === false);
 });
@@ -309,5 +318,264 @@ scenario('an old save that spent the relic gets it back', () => {
   check('the repair puts one back', out.after === 1, out.after);
 });
 
+// ---------------------------------------------------------------- the expanded world
+scenario('the starter is chosen once, then it stays chosen', () => {
+  const out = run(`(() => {
+    __gb.wipe();
+    __gb.leave();
+    __gb.enter();
+    let guard = 0;
+    while (__gb.dialogue && guard++ < 12) { just.Enter = true; __tick(1 / 60); }
+    const picking = __gb.picking;
+    const list = __gb.starters.slice();
+    __gb.pickIndex(1);
+    const asked = __gb.picking;
+    __gb.confirmPick();
+    __gb.skipDialogue();
+    const first = { count: __gb.count, id: __gb.starterId, sp: __gb.mons[0].sp, lv: __gb.mons[0].lv, orbs: __gb.orbs };
+    __gb.leave();
+    __gb.enter();
+    const again = __gb.picking;
+    return { picking, asked, list, first, again };
+  })()`);
+  check('the world asks for a starter', out.picking === true, out.picking);
+  check('three are offered', out.list.length === 3, out.list);
+  check('all three can be looked at', out.asked === true);
+  check('one joins the team', out.first.count === 1 && out.first.lv === 5, out.first);
+  check('the pick is saved', out.first.id === out.list[1] && out.first.sp === out.list[1], out.first);
+  check('orbs come with it', out.first.orbs >= 8, out.first.orbs);
+  check('it never asks again', out.again === false, out.again);
+});
+
+scenario('every building opens its own room and puts you back outside', () => {
+  const out = run(`(() => {
+    __gb.wipe();
+    __gb.pickStarter(0);
+    __gb.skipDialogue();
+    __gb.go('village', 5, 7);
+    const rooms = {};
+    for (const id of ['center', 'shop', 'lab', 'house']) {
+      __gb.go('village', 5, 7);
+      const opened = __gb.enterBuilding(id);
+      rooms[id] = { opened, map: __gb.map, name: __gb.mapName, npcs: (__gb.doors || []).length };
+      __gb.leaveBuilding();
+    }
+    const backHome = __gb.map;
+    __gb.go('route', 6, 20);
+    const dojo = __gb.enterBuilding('dojo');
+    const dojoMap = __gb.map;
+    __gb.leaveBuilding();
+    const backRoute = __gb.map;
+    return { rooms, backHome, dojo, dojoMap, backRoute };
+  })()`);
+  check('the center opens', out.rooms.center.opened && out.rooms.center.map === 'center', out.rooms.center);
+  check('the shop opens', out.rooms.shop.opened && out.rooms.shop.map === 'shop', out.rooms.shop);
+  check('the lab opens', out.rooms.lab.opened && out.rooms.lab.map === 'lab', out.rooms.lab);
+  check('the house opens', out.rooms.house.opened && out.rooms.house.map === 'house', out.rooms.house);
+  check('each room has its own name', out.rooms.center.name !== out.rooms.shop.name, [out.rooms.center.name, out.rooms.shop.name]);
+  check('the door leads back to the village', out.backHome === 'village', out.backHome);
+  check('the dojo opens on the route', out.dojo && out.dojoMap === 'dojo', out.dojoMap);
+  check('the dojo door leads back to the route', out.backRoute === 'route', out.backRoute);
+});
+
+scenario('the center heals and the shop takes gold', () => {
+  const out = run(`(() => {
+    __gb.wipe();
+    __gb.pickStarter(0);
+    __gb.skipDialogue();
+    __gb.addMon('mossling', 5);
+    __gb.go('village', 5, 7);
+    __gb.enterBuilding('center');
+    for (const m of __gb.mons) m.hp = 1;
+    __gb.talk('icenter0');
+    __gb.skipDialogue();
+    const healed = __gb.mons.every(m => m.hp === m.maxHp);
+    __gb.leaveBuilding();
+    __gb.go('village', 20, 17);
+    __gb.enterBuilding('shop');
+    GAME.run.gold = 400;
+    const orbs0 = __gb.orbs;
+    __gb.openShop();
+    const bought = __gb.buy(0);
+    const after = { orbs: __gb.orbs, gold: GAME.run.gold };
+    __gb.buy(3);
+    const poor = __gb.buy(1);
+    __gb.skipDialogue();
+    return { healed, orbs0, bought, after, poor, gold: GAME.run.gold };
+  })()`);
+  check('the nurse mends the whole team', out.healed === true);
+  check('the shop sells orbs for gold', out.bought && out.after.orbs === out.orbs0 + 5, out.after);
+  check('the gold is taken', out.after.gold === 250, out.after.gold);
+  check('a full purse cannot buy the big pack', out.poor === false, out.gold);
+});
+
+scenario('a wild creature can be caught and written in the book', () => {
+  const out = run(`(() => {
+    __gb.wipe();
+    __gb.pickStarter(0);
+    __gb.skipDialogue();
+    __gb.go('woods', 8, 12);
+    __gb.encounter();
+    const foe = __gb.battle.foe;
+    __gb.damageFoe(9999);
+    const hp = __gb.battle.foe.hp;
+    const before = __gb.count;
+    let tries = 0;
+    while (__gb.count === before && tries++ < 10) {
+      if (!__gb.battle) break;
+      __gb.damageFoe(9999);
+      __gb.orb();
+      let inner = 0;
+      while (__gb.battle && __gb.battle.phase !== 'menu' && inner++ < 30) { just.Enter = true; __tick(1 / 60); }
+      if (__gb.count > before) break;
+    }
+    let guard = 0;
+    while (__gb.battle && guard++ < 40) { just.Enter = true; __tick(1 / 60); }
+    __gb.skipDialogue();
+    const entry = __gb.dexEntry(foe.sp);
+    return { hp, sp: foe.sp, before, after: __gb.count, entry, dex: __gb.dex };
+  })()`);
+  check('the wild one is weakened to one hit point', out.hp === 1, out.hp);
+  check('the orb keeps it', out.after === out.before + 1, [out.before, out.after]);
+  check('the book knows it was caught', out.entry && out.entry.caught === true, out.entry);
+  check('the book counts it', out.dex.caught >= 2, out.dex);
+});
+
+scenario('a creature evolves, keeps its level and is different', () => {
+  const out = run(`(() => {
+    __gb.wipe();
+    __gb.pickStarter(0);
+    __gb.skipDialogue();
+    const uid = __gb.mons[0].uid;
+    const first = __gb.mons[0].sp;
+    __gb.levelUp(12);
+    const lv = __gb.mons[0].lv;
+    const ready = __gb.evoCheck();
+    const ok = __gb.evolveNow();
+    const after = __gb.mons[0];
+    const ent = __gb.dexEntry(after.sp);
+    return { uid, first, lv, ready, ok, after, same: after.uid === uid, ent };
+  })()`);
+  check('it is ready at the right level', out.ready && out.ready.to, out.ready);
+  check('it changes form', out.ok === true && out.after.sp !== out.first, [out.first, out.after.sp]);
+  check('the level is kept', out.after.lv === out.lv, [out.lv, out.after.lv]);
+  check('it is the same creature', out.same === true, [out.uid, out.after.uid]);
+  check('the evolved form is written in the book', out.ent && out.ent.caught === true, out.ent);
+  check('the evolved form hits harder', out.ent && out.ent.name && out.after.maxHp > 0, out.ent);
+});
+
+scenario('the roster holds 150 real base species', () => {
+  const out = run(`(() => {
+    const dump = __gb.speciesDump();
+    const moves = __gb.moves();
+    const ids = dump.map(s => s.id);
+    const all = {}; for (const s of dump) all[s.id] = s;
+    const base = dump.filter(s => !s.from);
+    const names = {}; const art = {}; const bad = [];
+    let evolving = 0, threeStage = 0;
+    for (const s of base) {
+      const id = s.id;
+      if (names[s.name]) bad.push('dup name ' + s.name); names[s.name] = 1;
+      const pair = s.shape + '/' + s.mark;
+      if (art[pair]) bad.push('dup art ' + pair + ' ' + id); art[pair] = 1;
+      if (!s.habitat) bad.push('no habitat ' + id);
+      if (!s.moves || s.moves.length < 2) bad.push('no moves ' + id);
+      if (moves.indexOf(s.moves[0]) < 0) bad.push('bad move ' + id);
+      if (s.evo) {
+        evolving++;
+        for (const e of s.evo) { if (!all[e.to]) bad.push('bad evo ' + id); }
+      }
+    }
+    for (const s of dump) {
+      if (!s.evo) continue;
+      const chained = s.evo.some(e => all[e.to] && all[e.to].evo);
+      if (chained) threeStage++;
+    }
+    const habitats = {};
+    for (const s of base) habitats[s.habitat] = (habitats[s.habitat] || 0) + 1;
+    return { total: ids.length, base: base.length, bad: bad.slice(0, 6), evolving, threeStage, habitats, starters: __gb.starterList };
+  })()`);
+  check('at least 150 base species', out.base >= 150, out.base);
+  check('every name is used once', !out.bad.some(b => b.indexOf('dup name') === 0), out.bad);
+  check('no two share a body and crest', !out.bad.some(b => b.indexOf('dup art') === 0), out.bad);
+  check('every species has a home and moves', !out.bad.some(b => b.indexOf('habitat') === 0 || b.indexOf('move') === 0), out.bad);
+  check('every evolution points at a real creature', !out.bad.some(b => b.indexOf('bad evo') === 0), out.bad);
+  check('most creatures can evolve', out.evolving >= 90, out.evolving);
+  check('some lines have three forms', out.threeStage >= 2, out.threeStage);
+  check('the wild is split by place', Object.keys(out.habitats).length >= 5, out.habitats);
+  check('three starters exist', out.starters.length === 3, out.starters);
+});
+
+scenario('a pad and a keyboard both drive the handheld', () => {
+  const out = run(`(() => {
+    const pad = { connected: true, axes: [0, 0, 0, 0], buttons: [] };
+    for (let i = 0; i < 18; i++) pad.buttons[i] = { pressed: false, value: 0 };
+    navigator = { getGamepads: function () { return [pad]; } };
+    __gb.wipe();
+    __gb.pickStarter(0);
+    __gb.skipDialogue();
+    __gb.go('village', 12, 16);
+    __GBIN.reset();
+    __GBIN.poll();
+    const x0 = __gb.hero.x;
+    pad.buttons[15].pressed = true;
+    __GBIN.poll();
+    const right = __GBIN.down('right');
+    for (let i = 0; i < 20; i++) { __GBIN.poll(); __tick(1 / 60); }
+    pad.buttons[15].pressed = false;
+    const x1 = __gb.hero.x;
+    __gb.menu(false);
+    pad.buttons[0].pressed = true;
+    __GBIN.poll();
+    const a = __GBIN.just('a');
+    pad.buttons[0].pressed = false;
+    __GBIN.poll();
+    const heldAgain = __GBIN.just('a');
+    navigator = { getGamepads: function () { return []; } };
+    __GBIN.poll();
+    const gone = __GBIN.connected();
+    return { x0, x1, right, a, heldAgain, gone };
+  })()`);
+  check('the d-pad walks the knight', out.x1 > out.x0, [out.x0, out.x1]);
+  check('a held direction is read', out.right === true);
+  check('A fires once, not twice', out.a === true && out.heldAgain === false, [out.a, out.heldAgain]);
+  check('an unplugged pad goes quiet', out.gone === false);
+});
+
+scenario('the collection survives leaving the world and a reload', () => {
+  const out = run(`(() => {
+    __gb.wipe();
+    __gb.pickStarter(2);
+    __gb.skipDialogue();
+    __gb.addMon('cindercub', 7);
+    __gb.levelUp(9);
+    __gb.evolveNow();
+    const mons = __gb.mons.map(m => m.sp);
+    const dex = __gb.dex;
+    __gb.leave();
+    const g = GAME;
+    const kept = __gb.mons.length;
+    return { mons, dex, kept, mode: g.mode, saved: JSON.parse(localStorage.getItem(__gb.storeKey)) };
+  })()`);
+  const C = boot(JSON.parse(JSON.stringify(A.ls)));
+  const back = C.run(`(() => {
+    startNewGame();
+    GAME.mode = 'play';
+    GAME.run.gbFound = true;
+    __gb.enter();
+    const mons = __gb.mons.map(m => m.sp);
+    const dex = __gb.dex;
+    const starter = __gb.starterId;
+    __gb.leave();
+    return { mons, dex, starter, picking: false };
+  })()`);
+  check('the world keeps every creature', out.kept === out.mons.length, out.mons);
+  check('the book is written down', out.saved && out.saved.caught, Object.keys(out.saved || {}));
+  check('a reload brings them back', back.mons.length === out.mons.length, [out.mons, back.mons]);
+  check('the starter is still the one picked', back.starter === out.mons[0] || back.starter === 'thornbud', back.starter);
+  check('the book survives too', back.dex.caught >= out.dex.caught, [out.dex, back.dex]);
+});
+
 console.log('\n' + (failures ? failures + ' CHECK(S) FAILED' : 'ALL CHECKS PASSED'));
+
 process.exit(failures ? 1 : 0);

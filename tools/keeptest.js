@@ -148,71 +148,132 @@ scenario('every arch opens and closes again', () => {
   }
 });
 
+// ---------------------------------------------------------------- rarity
+scenario('Mythic is a new top tier and no drop rolls it', () => {
+  const A = page(STORE);
+  const r = A.run('RARITY.map(x => ({ name: x.name, color: x.color }))');
+  check('there are six tiers now', r.length === 6, r.length);
+  check('the five old names are unchanged',
+    r.slice(0, 5).map(x => x.name).join(',') === 'Worn,Fine,Rare,Cursed,Relic', r.map(x => x.name));
+  check('the five old colours are unchanged',
+    r.slice(0, 5).map(x => x.color).join(',') === '#9aa3b2,#7fd2a0,#6fa8ff,#c07cff,#ffc94d', r.map(x => x.color));
+  check('Mythic is the top tier', r[5] && r[5].name === 'Mythic', r[5]);
+  check('Mythic is orange', r[5] && r[5].color === '#ff8a2b', r[5] && r[5].color);
+  check('no drop ever falls as Mythic',
+    A.run('(() => { for (let i = 0; i < 900; i++) if (rollRarity(10) === 5) return false; return true; })()') === true);
+  check('a rolled weapon still lands on an old tier',
+    A.run('(() => { for (let i = 0; i < 60; i++) { const r = makeWeaponOf("longsword", rollRarity(0), 0).rarity; if (r >= 5) return false; } return true; })()') === true);
+});
+
 // ---------------------------------------------------------------- blacksmith
 scenario('the smith will not sell a godkiller for nothing', () => {
-  const A = fresh(2);
-  A.run('__keep.open(); GAME.run.gold = 10; __keep.station = "smith"; __keep.openPanel("smith");');
+  const S = makeStore();
+  const A = page(S);
+  A.run('__save.create(2); __save.loadSlot(2); __keep.open(); GAME.run.gold = 10; __keep.station = "smith"; __keep.openPanel("smith");');
   A.run('just.Enter = true; __tick(1/60);');
-  const out = A.run('({ owns: __keep.owns(), gold: GAME.run.gold, carried: __keep.carried() })');
+  const out = A.run('({ owns: __keep.owns(), gold: GAME.run.gold, carried: __keep.carried(), msg: __keep.smithMsg })');
   check('the smith refuses', out.owns === false, out);
   check('the gold is untouched', out.gold === 10, out.gold);
   check('nothing is in the pack', out.carried === false);
+  check('he says what is owed', /1,000,000/.test(out.msg || ''), out.msg);
 });
 
-scenario('Godsbane is bought, worn, and kept for good', () => {
-  const A = page(STORE);
-  A.run('__save.loadSlot(2); __keep.open(); GAME.run.gold = 300; __keep.station = "smith"; __keep.openPanel("smith");');
-  A.run('just.Enter = true; __tick(1/60);');
-  const out = A.run(`({
-    owns: __keep.owns(), gold: GAME.run.gold, carried: __keep.carried(),
-    weapon: GAME.run.equipped.weapon ? GAME.run.equipped.weapon.name : null,
-    dmg: GAME.run.equipped.weapon ? GAME.run.equipped.weapon.dmg : 0,
-    rarity: GAME.run.equipped.weapon ? GAME.run.equipped.weapon.rarity : 0,
-    inv: GAME.run.inventory.filter(i => i.base === "godsbane").length,
-    profile: localStorage.getItem("hv-godsbane-v1")
-  })`);
-  check('the smith sells it', out.owns === true && out.carried === true, out);
-  check('the price is taken', out.gold === 300 - A.run('__keep.godsbanePrice'), out.gold);
-  check('it is the blade in hand', out.weapon === 'Godsbane', out.weapon);
-  check('it is the highest tier', out.rarity === 4, out.rarity);
-  check('it hits harder than any base blade', out.dmg === 30, out.dmg);
-  check('it is in the pack once', out.inv === 1, out.inv);
-  check('the unlock is written to the profile', out.profile === '1', out.profile);
+scenario('a million buys the mythic blade, and combat agrees', () => {
+  const S = makeStore();
+  const A = page(S);
+  A.run('__save.create(2); __save.loadSlot(2); __keep.open(); __keep.station = "smith"; __keep.openPanel("smith");');
+  const spec = A.run('({ price: __keep.godsbanePrice, dmg: __keep.godsbaneDmg, tier: __keep.godsbaneRarity, text: __keep.priceText() })');
+  check('the price is exactly 1,000,000', spec.price === 1000000, spec.price);
+  check('the price reads 1,000,000', spec.text === '1,000,000', spec.text);
+  check('the damage is exactly 1,500', spec.dmg === 1500, spec.dmg);
+  check('it is the Mythic tier', spec.tier === 5, spec.tier);
 
-  // a second press must not charge again
-  const before = A.run('GAME.run.gold');
+  // one coin short
+  A.run('GAME.run.gold = 999999; just.Enter = true; __tick(1/60);');
+  let out = A.run('({ owns: __keep.owns(), gold: GAME.run.gold, carried: __keep.carried(), msg: __keep.smithMsg })');
+  check('999,999 is refused', out.owns === false && out.carried === false, out);
+  check('no gold is taken when refused', out.gold === 999999, out.gold);
+  check('the refusal names the price', /NOT ENOUGH GOLD/.test(out.msg) && /1,000,000/.test(out.msg), out.msg);
+
+  // exactly a million
+  A.run('GAME.run.gold = 1000000; just.Enter = true; __tick(1/60);');
+  out = A.run(`({
+    owns: __keep.owns(), gold: GAME.run.gold, carried: __keep.carried(),
+    w: GAME.run.equipped.weapon, sale: __keep.sale,
+    inv: GAME.run.inventory.filter(i => i.base === 'godsbane').length
+  })`);
+  check('the blade is forged', out.owns === true && out.carried === true, out);
+  check('exactly a million is taken', out.gold === 0, out.gold);
+  check('the blade is in the hand', out.w && out.w.name === 'Godsbane', out.w && out.w.name);
+  check('the weapon carries 1,500', out.w && out.w.dmg === 1500, out.w && out.w.dmg);
+  check('the weapon is Mythic', out.w && out.w.rarity === 5, out.w && out.w.rarity);
+  check('its colour is orange', A.run('itemColor(GAME.run.equipped.weapon)') === '#ff8a2b');
+  check('the card prints 1,500', /1500/.test(A.run('itemDesc(GAME.run.equipped.weapon)')), A.run('itemDesc(GAME.run.equipped.weapon)'));
+  check('the sale talk opens', out.sale === 0, out.sale);
+  check('the pack holds one blade', out.inv === 1, out.inv);
+
+  // the smith has three more lines
   A.run('just.Enter = true; __tick(1/60);');
-  check('a second press does not charge twice', A.run('GAME.run.gold') === before, A.run('GAME.run.gold'));
-  check('it is still in the pack once', A.run('GAME.run.inventory.filter(i => i.base === "godsbane").length') === 1);
+  check('the smith speaks first', A.run('__keep.sale') === 1, A.run('__keep.sale'));
+  A.run('just.Enter = true; __tick(1/60);');
+  check('then the knight', A.run('__keep.sale') === 2, A.run('__keep.sale'));
+  A.run('just.Enter = true; __tick(1/60);');
+  check('then the smith closes it', A.run('__keep.sale') === -1, A.run('__keep.sale'));
+
+  // a second press cannot charge twice
+  A.run('GAME.run.gold = 5000; just.Enter = true; __tick(1/60);');
+  check('a second press takes no gold', A.run('GAME.run.gold') === 5000, A.run('GAME.run.gold'));
+  check('still one blade in the pack', A.run('GAME.run.inventory.filter(i => i.base === "godsbane").length') === 1);
+  check('the smith says it is on your back', /ALREADY ON YOUR BACK/.test(A.run('__keep.smithMsg')), A.run('__keep.smithMsg'));
 
   // the journal records the blade
   check('the journal has a page for it', A.run('__journal.entries.some(e => e.id === "godsbane")'));
   check('the page is written when the blade is forged', A.run('__journal.has("godsbane")') === true);
-  A.run('__journal.open(); __journal.close();');
-  check('the book closes back into the keep', A.run('GAME.mode') === 'keep');
 
-  // leaving the hall writes the slot
-  A.run('__keep.close();');
-  const slot = A.run('__save.slot(2)');
-  check('the slot keeps the gold', slot.gold === 300 - A.run('__keep.godsbanePrice'), slot.gold);
-  check('the slot keeps the blade', /godsbane/.test(A.run('localStorage.getItem("hv-save-v1") || ""')));
-  check('the slot keeps the unlock', slot.profile['hv-godsbane-v1'] === '1', slot.profile['hv-godsbane-v1']);
+  // real combat: a swing has to carry the 1,500
+  A.run('__keep.close(); __save.load();');
+  const fight = A.run(`(() => {
+    const g = GAME;
+    if (!g.level) return { err: 'no level' };
+    const e = createEnemy('grunt', g.player.x + 22, g.level.groundY, 0);
+    e.hp = 999999;
+    g.enemies = [e];
+    g.player.face = 1;
+    g.player.stam = 100;
+    g.player.iframes = 0;
+    const before = e.hp;
+    startAttack(g, g.player, 'light');
+    for (let i = 0; i < 60; i++) __tick(1 / 60);
+    return { stats: g.stats.dmg, dealt: before - e.hp, hp: e.hp };
+  })()`);
+  check('the knight stats include 1,500', fight.stats >= 1500, fight);
+  check('one swing deals at least 1,500', fight.dealt >= 1500, fight);
+
+  // saving and loading keeps the blade and its tier
+  A.run('__save.save(false);');
+  const kept = A.run('(() => { __save.load(); const w = GAME.run.inventory.filter(i => i.base === "godsbane"); return { n: w.length, rarity: w[0] ? w[0].rarity : -1, dmg: w[0] ? w[0].dmg : 0, gold: GAME.run.gold }; })()');
+  check('a reload keeps the blade', kept.n === 1, kept);
+  check('it is still Mythic after a reload', kept.rarity === 5, kept.rarity);
+  check('it still says 1,500 after a reload', kept.dmg === 1500, kept.dmg);
 });
 
-scenario('the unlock follows the slot, not the browser', () => {
-  const A = page(STORE);
-  const s2 = A.run('__save.slot(2).run');
-  check('slot 2 has the blade banked', s2 === true);
-  A.run('__save.loadSlot(2); startNewGame();');
-  check('a fresh run of slot 2 carries Godsbane',
-    A.run('GAME.run.inventory.some(i => i.base === "godsbane")'));
+scenario('the forge remembers per slot, not per browser', () => {
+  const S = makeStore();
+  const A = page(S);
+  A.run('__save.create(1); __save.create(2);');
+  A.run('__save.loadSlot(2); __keep.open(); GAME.run.gold = 1000000; __keep.station = "smith"; __keep.openPanel("smith"); just.Enter = true; __tick(1/60); __keep.close();');
+  check('slot 2 owns the blade', A.run('__keep.owns()') === true);
+  const slot2 = A.run('__save.slot(2)');
+  check('the slot keeps the gold', slot2.gold === 0, slot2.gold);
+  check('the slot keeps the blade', /godsbane/.test(A.run('localStorage.getItem("hv-save-v1") || ""')));
+  check('the slot keeps the unlock', slot2.profile['hv-godsbane-v1-s2'] === '1', slot2.profile);
 
-  // slot 1 never bought it
-  const B = page(STORE);
-  B.run('__save.loadSlot(1); startNewGame();');
-  check('slot 1 starts without it', B.run('GAME.run.inventory.some(i => i.base === "godsbane")') === false);
-  B.run('__keep.open()');
-  check('slot 1 must still pay for it', B.run('__keep.owns()') === false);
+  A.run('__save.loadSlot(1); startNewGame();');
+  check('slot 1 starts without it', A.run('GAME.run.inventory.some(i => i.base === "godsbane")') === false);
+  A.run('__keep.open()');
+  check('slot 1 must still pay', A.run('__keep.owns()') === false);
+  A.run('__keep.close(); __save.loadSlot(2); startNewGame();');
+  check('a fresh run of slot 2 still has it', A.run('GAME.run.inventory.some(i => i.base === "godsbane")') === true);
 });
 
 // ---------------------------------------------------------------- trophies
@@ -326,7 +387,8 @@ scenario('the gate leads onto the road', () => {
 
 scenario('a new vigil starts from the gate', () => {
   const A = page(STORE);
-  A.run('__save.loadSlot(2); __keep.open(); GAME.run.gold = 4242; __keep.openPanel("gate");');
+  A.run('__save.loadSlot(2); __keep.open(); GAME.run.gold = 1000000; __keep.openPanel("smith"); just.Enter = true; __tick(1/60);');
+  A.run('__keep.openPanel("gate"); GAME.run.gold = 4242;');
   A.run('just.KeyN = true; __tick(1/60);');
   const out = A.run('({ mode: GAME.mode, level: GAME.levelIndex, gold: GAME.run.gold, hasBlade: GAME.run.inventory.some(i => i.base === "godsbane") })');
   check('N begins a new run at level one', out.mode === 'play' && out.level === 0, out);
@@ -340,9 +402,9 @@ scenario('a finished vigil sends the knight home', () => {
   A.run('__save.loadSlot(1); GAME.mode = "win"; __tick(1/60);');
   check('the win screen is drawn', A.run('GAME.mode') === 'win');
   check('the keep is not open yet', A.run('__keep.isOpen') === false);
-  A.run('just.Enter = true; __tick(1/60);');
+  A.run('just.KeyK = true; __tick(1/60);');
   const out = A.run('({ mode: GAME.mode, open: __keep.isOpen })');
-  check('enter returns to the keep', out.mode === 'keep' && out.open === true, out);
+  check('K returns to the keep', out.mode === 'keep' && out.open === true, out);
   check('the hall is drawn again', A.run('__tick(1/60), GAME.mode') === 'keep');
 });
 

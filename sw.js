@@ -1,5 +1,5 @@
 /* Hollow Vigil service worker: makes the game installable and playable offline. */
-const VERSION = 'hv-v80';
+const VERSION = 'hv-v130';
 const CACHE = 'hollow-vigil-' + VERSION;
 
 const ASSETS = [
@@ -46,12 +46,29 @@ const ASSETS = [
   './js/ufo.js',
   './js/sea.js',
   './js/padmap.js',
+  './js/gbinput.js',
+  './js/gbdex.js',
+  './js/gbinteriors.js',
   './js/gameboy.js',
   './js/mimic.js',
   './js/giant.js',
   './js/kraken.js',
   './js/pelican.js',
+  './js/concert.js',
+  './js/fnaf.js',
+  './js/lunar.js',
   './js/secret.js',
+  './js/poker.js',
+  './js/devroom.js',
+  './js/aquarium.js',
+  './js/disco.js',
+  './js/fortune.js',
+  './js/mirror.js',
+  './js/ghost.js',
+  './js/bard.js',
+  './js/kidnap.js',
+  './js/ngplus.js',
+  './js/bossscale.js',
   './js/journal.js',
   './js/leprechaun.js',
   './js/pizza.js',
@@ -60,15 +77,18 @@ const ASSETS = [
   './js/bride.js',
   './js/pausemenu.js',
   './js/tuning.js',
+  './js/campaignboss.js',
   './js/keep.js',
   './js/fish.js',
   './js/wasteland.js',
   './js/name.js',
   './js/coop.js',
+  './js/party4.js',
   './js/hazards.js',
   './js/devmenu.js',
   './js/eventdiag.js',
   './js/summon.js',
+  './js/companionhp.js',
   './icons/icon-192.png',
   './icons/icon-512.png'
 ];
