@@ -271,6 +271,28 @@
         ctx.restore();
         break;
       }
+      case 'ma5': {
+        // UNSC MA5: bullpup body, carry handle, long barrel and a magazine
+        const body = '#41524c', bodyLit = '#6b827a', dark = '#232c28';
+        const steel = '#93a49e';
+        rect(-8, -2, 1, 3, '#1a211e');          // butt plate
+        rect(-7, -2, 5, 3, body);               // stock
+        rect(-7, -2, 5, 1, bodyLit);
+        rect(-3, -3, 10, 4, body);              // receiver
+        rect(-3, -3, 10, 1, bodyLit);
+        rect(-3, 0, 10, 1, dark);
+        rect(-2, -5, 7, 2, dark);               // carry handle
+        rect(-1, -4, 5, 1, bodyLit);
+        rect(6, -2, 8, 2, steel);               // barrel
+        rect(6, -2, 8, 1, '#d5e2dc');
+        rect(14, -2, 2, 2, dark);               // muzzle
+        rect(3, 1, 4, 5, dark);                 // magazine
+        rect(3, 1, 4, 1, bodyLit);
+        rect(8, 1, 3, 3, dark);                 // foregrip
+        rect(0, -2, 2, 1, '#8fe8ff');           // ammo counter
+        rect(10, -3, 1, 1, '#8fe8ff');          // sight dot
+        break;
+      }
       case 'revolver': {
         rect(-2, 0, 4, 3, '#5a3a20');
         rect(2, -3, 4, 6, '#8a94a8');
@@ -413,11 +435,11 @@
         }
         ctx.globalAlpha = 1;
       } else {
-        // resting weapon, tip up
-        const gun = wbase === 'shotgun' || wbase === 'sawedoff' || wbase === 'revolver';
+        // resting weapon: a rifle lies level, a blade stays tip up
+        const gun = wbase === 'shotgun' || wbase === 'sawedoff' || wbase === 'revolver' || wbase === 'ma5';
         ctx.save();
-        ctx.translate(11, 12);
-        ctx.rotate(gun ? -0.9 : -1.35);
+        ctx.translate(wbase === 'ma5' ? 9 : 11, 12);
+        ctx.rotate(wbase === 'ma5' ? -0.35 : gun ? -0.9 : -1.35);
         hvWeaponVisual(wbase, { reach: 15, idle: true, gem: gem, accent: accent });
         ctx.restore();
       }
