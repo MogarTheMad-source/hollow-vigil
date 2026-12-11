@@ -15,7 +15,7 @@ const FILES = [
   'theme.js', 'rift.js', 'past.js', 'terminator.js', 'valhalla.js', 'quips.js', 'helmets.js',
   'keymap.js', 'gamepad.js', 'firearms.js', 'spells.js', 'save.js', 'coop.js', 'party4.js',
   'fnaf.js', 'concert.js', 'lunar.js', 'secret.js', 'journal.js', 'hazards.js', 'summon.js',
-  'pausemenu.js', 'keep.js', 'fish.js', 'wasteland.js', 'bossscale.js', 'tuning.js'
+  'companionhp.js', 'pausemenu.js', 'keep.js', 'fish.js', 'wasteland.js', 'bossscale.js', 'tuning.js'
 ];
 
 function makeStore(seed) {
@@ -297,6 +297,49 @@ scenario('Bigfoot has a health bar that tracks real damage', () => {
 
   A.run('__lunar.stop();');
   check('the bar disappears when the encounter ends', A.run('__lunar.bigfootBar') === null && A.run('__lunar.active') === false);
+});
+
+scenario('Bigfoot wears the same small bar as a companion', () => {
+  const A = boot();
+  enterLunar(A);
+  const out = A.run(`(() => {
+    const seen = [];
+    const real = __companion.bar;
+    __companion.bar = (x, y, w, f, tint) => seen.push({ x, y, w, f, tint });
+    render();
+    __companion.bar = real;
+    const bf = __lunar.bigfoot;
+    const bar = __lunar.bigfootBar;
+    return { seen, bf, cam: GAME.cam.x, frac: bar.shown / bar.max, has: typeof real === 'function' };
+  })()`);
+  check('the shared companion bar is available', out.has === true, out);
+  check('Bigfoot draws exactly one bar', out.seen.length === 1, out.seen);
+  check('the bar is 26 pixels wide, like a companion', out.seen[0] && out.seen[0].w === 26, out.seen);
+  check('the bar sits above Bigfoot', out.seen[0] && Math.abs(out.seen[0].y - (out.bf.y - 14)) <= 1, out);
+  check('the bar follows Bigfoot on screen', out.seen[0] && Math.abs(out.seen[0].x - (out.bf.x + 2 - out.cam)) <= 2, out);
+  check('the bar fill matches his health', out.seen[0] && Math.abs(out.seen[0].f - out.frac) < 0.02, out);
+
+  A.run('__lunar.hurtBigfoot(200); __t(60);');
+  const hit = A.run(`(() => {
+    const seen = [];
+    const real = __companion.bar;
+    __companion.bar = (x, y, w, f) => seen.push(f);
+    render();
+    __companion.bar = real;
+    return { f: seen[0], bar: __lunar.bigfootBar };
+  })()`);
+  check('the bar shrinks with real damage', hit.f > 0.3 && hit.f < 0.75, hit);
+
+  A.run('__lunar.stop();');
+  const gone = A.run(`(() => {
+    const seen = [];
+    const real = __companion.bar;
+    __companion.bar = (...a) => seen.push(a);
+    render();
+    __companion.bar = real;
+    return { drawn: seen.length, bar: __lunar.bigfootBar };
+  })()`);
+  check('the bar disappears with the encounter', gone.drawn === 0 && gone.bar === null, gone);
 });
 
 // ---------------------------------------------------------------- dialogue

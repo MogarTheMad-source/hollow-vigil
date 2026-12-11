@@ -360,6 +360,18 @@
   }
 
   // ---------------------------------------------------------------- drawing
+  // The small three-pixel bar every companion wears above its body. Bigfoot
+  // borrows this same function, so his bar has the same size and look.
+  function drawMiniBar(x, y, w, f, tint) {
+    const col = f > 0.55 ? '#7fd2a0' : f > 0.28 ? '#e8bd63' : '#e0604a';
+    rect(x - 1, y - 1, w + 2, 5, 'rgba(6,9,14,0.78)');
+    rect(x - 1, y - 1, w + 2, 1, tint);                 // the knight's own colour
+    rect(x, y, w, 3, '#1b2029');
+    rect(x, y, Math.max(0, w * f), 3, col);
+    if (f > 0)       rect(x, y, Math.max(0, w * f), 1, 'rgba(255,255,255,0.35)');
+    for (let i = 1; i < 4; i++) rect(x + Math.round(w * i / 4), y, 1, 3, 'rgba(6,9,14,0.55)');
+  }
+
   function drawBars(g) {
     for (const e of bodies(g)) {
       const b = e.body;
@@ -371,13 +383,7 @@
       const y = Math.round(b.y + yOff);
       if (x < -60 || x > W + 60) continue;
       const f = clamp2(b.hp / b.hpMax, 0, 1);
-      const col = f > 0.55 ? '#7fd2a0' : f > 0.28 ? '#e8bd63' : '#e0604a';
-      rect(x - 1, y - 1, w + 2, 5, 'rgba(6,9,14,0.78)');
-      rect(x - 1, y - 1, w + 2, 1, e.tint);                 // the knight's own colour
-      rect(x, y, w, 3, '#1b2029');
-      rect(x, y, Math.max(0, w * f), 3, col);
-      if (f > 0)       rect(x, y, Math.max(0, w * f), 1, 'rgba(255,255,255,0.35)');
-      for (let i = 1; i < 4; i++) rect(x + Math.round(w * i / 4), y, 1, 3, 'rgba(6,9,14,0.55)');
+      drawMiniBar(x, y, w, f, e.tint);
       // a shielded body shows its shield as a thin bright line above the health
       if (b.shield > 0 && b.maxShield > 0) {
         const sf = clamp2(b.shield / b.maxShield, 0, 1);
@@ -467,6 +473,8 @@
 
   window.__companion = {
     ORDER: ORDER.slice(),
+    // the shared companion bar, for an ally outside this list (Bigfoot)
+    bar: drawMiniBar,
     MAX: Object.assign({}, MAX),
     label: id => LABEL[id] || id,
     tint: id => TINT[id] || CREATURE_TINT,

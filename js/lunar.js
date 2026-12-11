@@ -1359,16 +1359,18 @@
   function drawBigfootBar(g) {
     const bf = bigfoot;
     if (!bf || done) return;
-    if (typeof hvBar !== 'function' || typeof hvRgba !== 'function') return;
-    const bw = 236, bx = W / 2 - bw / 2;
-    const by = H - 64 - (typeof TOUCH_UI !== 'undefined' && TOUCH_UI ? 62 : 0);
-    const shown = clamp(bfShownHp / bf.maxHp, 0, 1);
-    rect(bx - 7, by - 19, bw + 14, 29, 'rgba(6,7,11,0.72)');
-    rect(bx - 7, by - 19, bw + 14, 1, hvRgba('#9fe86a', 0.35));
-    text('BIGFOOT', W / 2, by - 17, 7, bf.down > 0 ? '#ffb0a0' : '#c8e8b0', 'center');
-    hvBar(bx, by - 1, bw, 6, Math.round(shown * bf.maxHp), bf.maxHp,
-      bf.down > 0 ? '#7a3a2a' : '#4f7a2a', { ticks: 4, ghost: clamp(bf.hp / bf.maxHp, 0, 1) });
-    if (bf.down > 0) text('WINDED', W / 2, by + 8, 6, '#ff9a6a', 'center');
+    // the same three-pixel bar a companion wears, from companionhp.js
+    const bar = window.__companion && window.__companion.bar;
+    if (typeof bar !== 'function') return;
+    const w = 26;
+    const x = Math.round(bf.x + bf.w / 2 - w / 2 - g.cam.x);
+    const y = Math.round(bf.y - 14);
+    if (x < -60 || x > W + 60) return;
+    const f = clamp(bfShownHp / bf.maxHp, 0, 1);
+    bar(x, y, w, f, '#9fe86a');
+    if (bf.hurt > 0) rect(x - 1, y - 1, w + 2, 5, 'rgba(255,120,90,0.28)');
+    text('BIGFOOT', x + w / 2, y - 9, 6, bf.down > 0 ? '#ffb0a0' : '#c8e8b0', 'center');
+    if (bf.down > 0) text('WINDED', x + w / 2, y + 6, 6, '#ff9a6a', 'center');
   }
 
   function drawDialog(g) {
