@@ -30,15 +30,28 @@
     { id: 'pelican', name: 'THE PELICAN', group: 'level', state: 'pelican', hit: ['dormant', 'won'], chance: 0.01, trigger: 'LEVEL LOAD' },
     { id: 'wasteland', name: 'THE WASTELAND', group: 'level', plan: 'wastePlan', chance: 0.01, trigger: 'LEVEL LOAD' },
     { id: 'fish', name: 'THE DIPLOMATIC FISH', group: 'level', fish: true, chance: 0.001, trigger: 'LEVEL LOAD' },
-    { id: 'lunar', name: 'THE LUNAR CHEESE CRISIS', group: 'level', api: '__lunar', chance: 0.00001, trigger: 'HIDDEN ROOM' },
     { id: 'secret', name: 'THE HIDDEN ROOM', group: 'level', secret: true, chance: 0.45, trigger: 'LEVEL LOAD' },
+    // The ten rooms behind a hidden door. They roll one after another, in this
+    // order, so the panel counts the same chain the game does: every room up to
+    // the one that opens rolled and missed, and the rooms below it never rolled.
+    { id: 'concert', name: 'THE LAST SHOW', group: 'room', api: '__concert', chance: 0.01, trigger: 'IN A ROOM' },
+    { id: 'poker', name: 'THE POKER GAME', group: 'room', api: '__poker', chance: 0.01, trigger: 'IN A ROOM' },
+    { id: 'devroom', name: 'THE DEVELOPER ROOM', group: 'room', api: '__devroom', chance: 0.001, trigger: 'IN A ROOM' },
+    { id: 'aquarium', name: 'THE AQUARIUM', group: 'room', api: '__aquarium', chance: 0.01, trigger: 'IN A ROOM' },
+    { id: 'disco', name: 'THE UNDEAD DISCO', group: 'room', api: '__disco', chance: 0.005, trigger: 'IN A ROOM' },
+    { id: 'fortune', name: 'THE FORTUNE TELLER', group: 'room', api: '__fortune', chance: 0.01, trigger: 'IN A ROOM' },
+    { id: 'mirror', name: 'THE OTHER KNIGHT', group: 'room', api: '__mirror', chance: 0.005, trigger: 'IN A ROOM' },
+    { id: 'ghost', name: 'THE LONELY GHOST', group: 'room', api: '__ghost', chance: 0.01, trigger: 'IN A ROOM' },
+    { id: 'fnaf', name: 'THE OLD PIZZERIA', group: 'room', api: '__fnaf', chance: 0.01, trigger: 'IN A ROOM' },
+    { id: 'lunar', name: 'LUNAR CHEESE CRISIS', group: 'room', api: '__lunar', chance: 0.00001, trigger: 'IN A ROOM' },
     { id: 'dragon', name: "DRAGON'S HOARD", group: 'chest', api: '__dragon', chance: 0.05, trigger: 'CHEST OPEN' },
     { id: 'gb', name: 'THE GAME BOY', group: 'chest', api: '__gb', chance: 0.01, trigger: 'CHEST OPEN' },
     { id: 'hell', name: 'HELL GATE', group: 'death', api: '__hell', chance: 0.01, trigger: 'DEATH' },
     { id: 'valhalla', name: 'VALHALLA', group: 'death', api: '__valhalla', chance: 0.01, trigger: 'DEATH' },
     { id: 'heaven', name: 'HEAVEN', group: 'death', api: '__heaven', chance: 0.005, trigger: 'DEATH' },
     { id: 'sea', name: 'THE SUNKEN SEA', group: 'pit', api: '__sea', chance: 0.01, trigger: 'PIT FALL' },
-    { id: 'rancor', name: 'THE RANCOR', group: 'pit', api: '__rancor', chance: 0.01, trigger: 'PIT FALL' }
+    { id: 'rancor', name: 'THE RANCOR', group: 'pit', api: '__rancor', chance: 0.01, trigger: 'PIT FALL' },
+    { id: 'bard', name: 'THE SKELETON BARD', group: 'bard', api: '__bard', chance: 0.01, trigger: 'BOSS APPEARS' }
   ];
   const BY = {};
   for (const e of CAT) BY[e.id] = e;
@@ -52,8 +65,12 @@
     log.length = 0;
     seenRun = null;
     lastLevelDone = null;
+    roomOpen = false;
+    bardBoss = null;
   }
   let seenRun = null;
+  let roomOpen = false;           // a hidden room is open right now
+  let bardBoss = null;            // the boss whose entrance was already counted
   const seenPlans = {};          // field -> the plan object already counted
   const wasActive = {};
   let doneStamp = 0;
@@ -81,6 +98,36 @@
       if (a.stage && typeof a.stage === 'object') return true;
       return false;
     } catch (err) { return false; }
+  }
+
+  // Which room is open behind a hidden door. Eight of the ten rooms build a
+  // level of their own, so the level name names the room; poker and the dev
+  // room share the plain room level and say so through their own API.
+  const ROOM_NAMES = {
+    'The Last Show on Earth': 'concert',
+    'The Underground Aquarium': 'aquarium',
+    'The Undead Disco': 'disco',
+    'The Fortune Teller': 'fortune',
+    'The Other Knight': 'mirror',
+    'The Lonely Ghost': 'ghost',
+    "FREDDY FAZBEAR'S PIZZA": 'fnaf',
+    'THE LUNAR CHEESE FIELDS': 'lunar'
+  };
+
+  function roomKind() {
+    try {
+      if (!window.__secret || !window.__secret.active) return null;
+      if (window.__poker && window.__poker.active) return 'poker';
+      if (window.__devroom && window.__devroom.active) return 'devroom';
+      const n = GAME && GAME.level && GAME.level.def && GAME.level.def.name;
+      return ROOM_NAMES[n] || 'ordinary';
+    } catch (err) { return null; }
+  }
+
+  // a room row is on only while that room is the one that opened
+  function rowActive(e) {
+    if (e.group === 'room') return roomKind() === e.id;
+    return isActive(e.id);
   }
 
   // which world is holding the game, if any
@@ -201,9 +248,50 @@
     }
   }
 
+  // A hidden room makes its roll once, when it is made. Walk the chain in
+  // catalog order: the first room that is open is the winner, and everything
+  // above it rolled and missed. If no room is open, the door was ordinary and
+  // every variant rolled and missed.
+  function watchRooms() {
+    const kind = roomKind();
+    const on = !!kind;
+    if (on && !roomOpen) {
+      const winner = kind === 'ordinary' ? null : kind;
+      let spent = false;
+      for (const e of CAT) {
+        if (e.group !== 'room') continue;
+        const m = M[e.id];
+        m.opp++;
+        if (spent) { m.last = 'NO ROLL'; continue; }
+        const hit = e.id === winner;
+        m.rolls++;
+        m.last = hit ? 'HIT' : 'MISS';
+        if (hit) { m.hits++; spent = true; }
+      }
+      note('ROOM MADE — ' + (winner ? winner + ' HIT' : 'an ordinary room'));
+    }
+    roomOpen = on;
+  }
+
+  // The Bard rolls once for each boss that walks in.
+  function watchBard() {
+    const g = GAME;
+    const boss = g && g.boss;
+    if (boss && !boss.dead && boss !== bardBoss) {
+      bardBoss = boss;
+      const hit = isActive('bard');
+      M.bard.rolls++;
+      M.bard.last = hit ? 'HIT' : 'MISS';
+      if (hit) M.bard.hits++;
+      note('BOSS ROLL bard ' + (hit ? 'HIT' : 'MISS'));
+    } else if (!boss) {
+      bardBoss = null;
+    }
+  }
+
   function watchActive() {
     for (const e of CAT) {
-      const on = isActive(e.id);
+      const on = rowActive(e);
       if (on && !wasActive[e.id]) {
         M[e.id].fires++;
         M[e.id].loaded++;
@@ -212,6 +300,8 @@
       }
       wasActive[e.id] = on;
     }
+    try { watchRooms(); } catch (e) { /* private */ }
+    try { watchBard(); } catch (e) { /* private */ }
     // done: the event wrote itself into the journal, or its API says so
     if (!shown && !(GAME && GAME.devTest)) return;   // the slow sweep is for developers only
     const now = (GAME && GAME.time) || 0;
@@ -313,7 +403,7 @@
 
   function stateText(e) {
     const m = M[e.id];
-    if (isActive(e.id)) return 'ACTIVE';
+    if (rowActive(e)) return 'ACTIVE';
     if (e.group === 'death') return 'ON DEATH';
     if (e.group === 'pit') return 'ON FALL';
     if (e.group === 'chest') {
@@ -321,6 +411,9 @@
       if (window.__gb && window.__gb.disabled && e.id === 'gb') return 'OFF (TEST)';
       return 'ON CHEST';
     }
+    // a room and the Bard only roll inside something else, so they never block
+    if (e.group === 'room') return 'IN A ROOM';
+    if (e.group === 'bard') return 'ON BOSS';
     const busy = busyWith();
     if (busy && busy !== e.id) return 'BLOCK ' + busy.toUpperCase();
     if (e.group === 'run') {
@@ -359,9 +452,10 @@
       const e = CAT[scroll + i];
       const m = M[e.id];
       const y = 38 + i * rowH;
-      const on = isActive(e.id);
+      const on = rowActive(e);
       text(e.name, 8, y, 6, on ? '#ffe6a8' : '#c8d0e0');
-      const pct = e.chance < 0.01 ? (e.chance * 100).toFixed(1) + '%' : (e.chance * 100) + '%';
+      const pct = e.chance >= 0.01 ? (e.chance * 100) + '%'
+        : (e.chance * 100).toFixed(e.chance < 0.001 ? 3 : 1) + '%';
       text(pct, 138, y, 6, '#e8bd63');
       text(e.trigger, 186, y, 5, '#8b93a6');
       const st = stateText(e);
