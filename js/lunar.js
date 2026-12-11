@@ -32,7 +32,8 @@
   let bigfoot = null;
   let foes = [];
   let stage = 'none';
-  let done = false;
+  let done = false;              // this visit: Rey is down and the lander is open
+  let lander = null;             // the lander parked on a campaign level
   let bossSeen = false;
   let reyDeath = null;
   let prize = null;
@@ -183,7 +184,9 @@
     roomRef = r || {};
     room = g.level;
     inRoom = true;
-    done = !!(roomRef.cleared || (g.run && g.run.lunarDone) || profile().done);
+    // every visit is the whole event. A saved victory opens the journal and
+    // stops a second wheel, but it must never empty the fields or skip Rey.
+    done = false;
     stage = 'arrive';
     bossSeen = false;
     reyDeath = null;
@@ -218,32 +221,22 @@
     };
     bfShownHp = bigfoot.maxHp;
 
-    if (done) {
-      g.enemies = [];
-      foes = [];
-      room.cheeseSaved = true;
-      room.arenaStart = WIDTH + 9999;
-      g.level.boss = null;
-      banner('THE CHEESE FIELDS ARE GREEN AGAIN', 'BIGFOOT KEPT THEM  ·  THE WAY HOME IS OPEN', '#9fe0bc');
-      say('level');
-    } else {
-      foes = spawnFoes(g);
-      g.enemies = foes.slice();
-      g.level.boss = {
-        name: 'REY MYSTERIO', ai: 'rey', color: '#c9ccd6',
-        hp: 360 + g.levelIndex * 14, dmg: 17 + g.levelIndex,
-        w: 38, h: 56, x: ARENA + 320, y: GROUND - 56, rey: true
-      };
-      g.level.arenaStart = ARENA;
-      banner('THE MOON', 'THE CHEESE FIELDS ARE DRYING UP  ·  SOMETHING IS OUT HERE', '#ffd76a');
-      say('level');
-      talk([
-        'Knight. Good. You are awake.',
-        'We are on the Moon. The cheese fields are dying. I have been holding the line alone.',
-        'The masks did it. Luchadors. A whole gang of them, and their champion is worse.',
-        'Help me save the cheese. I will explain the rest while we walk. Keep up.'
-      ]);
-    }
+    foes = spawnFoes(g);
+    g.enemies = foes.slice();
+    g.level.boss = {
+      name: 'REY MYSTERIO', ai: 'rey', color: '#c9ccd6',
+      hp: 360 + g.levelIndex * 14, dmg: 17 + g.levelIndex,
+      w: 38, h: 56, x: ARENA + 320, y: GROUND - 56, rey: true
+    };
+    g.level.arenaStart = ARENA;
+    banner('THE MOON', 'THE CHEESE FIELDS ARE DRYING UP  ·  SOMETHING IS OUT HERE', '#ffd76a');
+    say('level');
+    talk([
+      'Knight. Good. You are awake.',
+      'We are on the Moon. The cheese fields are dying. I have been holding the line alone.',
+      'The masks did it. Luchadors. A whole gang of them, and their champion is worse.',
+      'Help me save the cheese. I will explain the rest while we walk. Keep up.'
+    ]);
     return true;
   }
 
@@ -286,7 +279,7 @@
   }
 
   function bump() {
-    banner('THE CHEESE DOOR IS SEALED', 'THE FIELDS ARE STILL DYING  ·  FIND THE ONE IN THE MASK', '#ff8a5c');
+    banner('THE LANDER IS SEALED', 'THE FIELDS ARE STILL DYING  ·  FIND THE ONE IN THE MASK', '#ff8a5c');
     say('miss');
     if (GAME) GAME.shake = Math.max(GAME.shake || 0, 4);
   }
@@ -320,6 +313,96 @@
       stage = 'arena';
       quip('THAT IS THEIR RING. THAT IS WHERE THE CHAMPION WAITS. BREATHE. THEN HIT HIM.', 4.5);
     }
+  }
+
+  // ---------------------------------------------------------------- the lander
+  // The event is found, not built: on one rare level load a Lunar Lander is
+  // already parked on the road. The knight boards it and the Moon begins. It
+  // is not a secret door and it is not a room the knight can walk out of.
+  function nearLander(g) {
+    if (!lander || lander.used) return false;
+    for (const p of [g.player, g.p2, g.p3, g.p4]) {
+      if (!p || p.dead) continue;
+      if (Math.abs((p.x + p.w / 2) - lander.x) < 90) return true;
+    }
+    return false;
+  }
+
+  function spawnLander(g) {
+    if (!g || !g.player || !g.level || inRoom) return null;
+    const grounds = (g.level.grounds || []).filter(s => s && s.w > 140);
+    if (!grounds.length) return null;
+    const px = g.player.x + g.player.w / 2;
+    const ahead = px + (g.player.face >= 0 ? 250 : -250);
+    let seg = grounds[0];
+    let best = Infinity;
+    for (const s of grounds) {
+      const d = Math.abs((s.x + s.w / 2) - ahead);
+      if (d < best) { best = d; seg = s; }
+    }
+    let x = clamp(ahead, seg.x + 56, seg.x + seg.w - 130);
+    if (Math.abs(x - px) < 100) x = clamp(x + 170, seg.x + 56, seg.x + seg.w - 130);
+    // never park on top of a hidden door: E must board the lander, not a room
+    for (let i = 0; i < 6; i++) {
+      const door = (g.level.secretDoors || []).some(d => d && Math.abs(d.x - x) < 130);
+      if (!door) break;
+      x = clamp(x + (i % 2 ? -180 : 180) * (1 + (i >> 1)), seg.x + 56, seg.x + seg.w - 130);
+    }
+    lander = { x: Math.round(x), ground: seg.y, used: false };
+    banner('A LUNAR LANDER', 'THE CHEESE CRISIS IS CALLING  ·  BOARD IT', '#ffd76a');
+    say('level');
+    return lander;
+  }
+
+  function board(g) {
+    if (inRoom || !lander || lander.used || !g || !g.level) return false;
+    if (!window.__secret || typeof window.__secret.enterKind !== 'function') return false;
+    lander.used = true;
+    // a hidden room: the campaign leaves no door behind, the lander is gone
+    const ok = window.__secret.enterKind('lunar', { hidden: true });
+    if (!ok) lander.used = false;
+    return !!ok;
+  }
+
+  function drawLanderCraft(g, cx, ground, open, label) {
+    const x = Math.round(cx - g.cam.x);
+    if (x < -120 || x > W + 120) return;
+    const y = Math.round(ground);
+    const blink = Math.sin(g.time * 4) > 0;
+    // legs and pads
+    rect(x - 30, y - 22, 4, 22, '#8a8f9c');
+    rect(x + 26, y - 22, 4, 22, '#8a8f9c');
+    rect(x - 36, y - 4, 12, 4, '#5a6070');
+    rect(x + 24, y - 4, 12, 4, '#5a6070');
+    // the gold descent stage
+    rect(x - 27, y - 36, 54, 16, '#b89a4a');
+    rect(x - 25, y - 35, 50, 3, '#ffe9a8');
+    for (let i = 0; i < 4; i++) rect(x - 22 + i * 13, y - 32, 2, 10, '#8a6a2a');
+    // the cabin
+    rect(x - 18, y - 60, 36, 26, '#d8dde8');
+    rect(x - 15, y - 57, 30, 20, '#c0c8d8');
+    rect(x - 10, y - 54, 10, 8, '#6ad8ff');
+    rect(x - 8, y - 52, 6, 4, '#e8fbff');
+    // the hatch: green when it is time to go home
+    rect(x + 4, y - 52, 9, 15, open === undefined ? '#8a4a4a' : (open ? '#9fe0bc' : '#8a4a4a'));
+    rect(x + 6, y - 49, 5, 9, open ? '#e8fff4' : '#5a2a2a');
+    // antenna and beacon
+    rect(x - 1, y - 72, 2, 12, '#8a8f9c');
+    ctx.globalAlpha = blink ? 0.9 : 0.3;
+    rect(x - 3, y - 76, 6, 5, '#ff6a6a');
+    ctx.globalAlpha = 1;
+    if (label) text(label, x, y - 88, 6, open === undefined ? '#ffd76a' : (open ? '#9fe0bc' : '#ffb0a0'), 'center');
+  }
+
+  function drawLanderPrompt(g) {
+    if (!lander || !nearLander(g) || inRoom || g.mode !== 'play') return;
+    const s = 'E  ·  BOARD THE LUNAR LANDER';
+    const w = textWidth(s, 7) + 14;
+    const x = clamp(lander.x - g.cam.x - w / 2, 6, W - w - 6);
+    const y = lander.ground - 112;
+    rect(x, y, w, 18, 'rgba(14,12,6,0.84)');
+    rect(x, y, 2, 18, '#ffd76a');
+    text(s, x + 7, y + 5, 7, '#ffe9b8');
   }
 
   // ---------------------------------------------------------------- the fight
@@ -1053,31 +1136,20 @@
   }
 
   function drawExit(g) {
+    // the same lander that brought the knight here is the way home
+    const open = canLeave();
+    drawLanderCraft(g, EXIT_X, GROUND, open, open ? 'HOME' : 'SEALED');
     const x = Math.round(EXIT_X - g.cam.x);
     if (x < -80 || x > W + 80) return;
-    const y = GROUND;
-    const open = canLeave();
-    // a door cut into a giant cheese wheel
-    ctx.fillStyle = '#8a6a2a';
-    ctx.beginPath();
-    ctx.arc(x, y - 34, 40, 0, Math.PI * 2);
-    ctx.fill();
-    rect(x - 40, y - 34, 80, 34, '#8a6a2a');
-    rect(x - 34, y - 60, 68, 16, '#b89a4a');
-    rect(x - 30, y - 64, 60, 5, '#d8b85a');
-    for (const h of [[-22, -44, 7], [8, -50, 6], [-8, -26, 5], [20, -28, 4], [-28, -14, 4]]) {
-      rect(x + h[0], y + h[1], h[2], h[2], '#6a4a1a');
-    }
     if (open) {
-      ctx.globalAlpha = 0.5 + Math.sin(g.time * 3) * 0.12;
-      rect(x - 18, y - 58, 36, 58, '#9fe0bc');
+      ctx.globalAlpha = 0.35 + Math.sin(g.time * 3) * 0.1;
+      rect(x - 22, GROUND - 78, 44, 78, '#9fe0bc');
       ctx.globalAlpha = 1;
-      rect(x - 20, y - 60, 40, 4, '#d8f0e0');
-      text('HOME', x, y - 40, 7, '#0a2a1a', 'center');
+      text('HOME', x, GROUND - 40, 7, '#0a2a1a', 'center');
     } else {
-      for (let i = 0; i < 5; i++) rect(x - 24 + i * 10, y - 56, 5, 54, '#4a3a1a');
-      rect(x - 2, y - 34, 6, 12, '#c83232');
-      text('SEALED', x, y - 44, 6, '#ffb0a0', 'center');
+      for (let i = 0; i < 5; i++) rect(x - 24 + i * 10, GROUND - 58, 5, 56, '#4a3a1a');
+      rect(x - 2, GROUND - 36, 6, 12, '#c83232');
+      text('SEALED', x, GROUND - 46, 6, '#ffb0a0', 'center');
     }
   }
 
@@ -1331,7 +1403,7 @@
     if (!inRoom || !g || !g.player) return '';
     if (talkLine) return '';          // let Bigfoot finish before the interface talks
     const cx = g.player.x + g.player.w / 2;
-    if (cx < 130) return canLeave() ? 'E  ·  RETURN TO HOLLOW VIGIL' : 'THE CHEESE DOOR IS SEALED';
+    if (cx < 130) return canLeave() ? 'E  ·  BOARD THE LANDER HOME' : 'THE LANDER IS SEALED';
     if (bigfoot && Math.abs(cx - (bigfoot.x + bigfoot.w / 2)) < 40) return 'E  ·  TALK TO BIGFOOT';
     return '';
   }
@@ -1410,7 +1482,13 @@
   const baseDrawWorld = drawWorld;
   drawWorld = function (g) {
     baseDrawWorld(g);
-    if (!inRoom) return;
+    if (!inRoom) {
+      if (lander && !lander.used) {
+        drawLanderCraft(g, lander.x, lander.ground);
+        drawLanderPrompt(g);
+      }
+      return;
+    }
     drawReyFall(g);
     drawVats(g);
     drawExit(g);
@@ -1456,16 +1534,27 @@
 
   const baseUpdate = update;
   update = function (dt) {
-    baseUpdate(dt);
     const g = GAME;
-    if (!g || !g.player || !inRoom) return;
+    // E at the parked lander starts the whole event. Read the key before the
+    // game update, which clears the frame's input at its end.
+    if (g && g.player && !inRoom && g.mode === 'play' &&
+      typeof K !== 'undefined' && K.interact && K.interact() && nearLander(g)) {
+      if (board(g)) {
+        try { endFrameInput(); } catch (e) { /* no input */ }
+        baseUpdate(dt);
+        return;
+      }
+    }
+    baseUpdate(dt);
+    if (!g || !g.player) return;
+    if (!inRoom) return;
     tick(g, dt);
     // E at the big man replays a line or two
     if (typeof K !== 'undefined' && K.interact && K.interact() && bigfoot) {
       const cx = g.player.x + g.player.w / 2;
       if (Math.abs(cx - (bigfoot.x + bigfoot.w / 2)) < 40) {
         talk(done
-          ? ['The fields are green. The door is open. I am not going anywhere.', 'If you see another cheese shortage, you know where to find me.']
+          ? ['The fields are green. The lander is open. I am not going anywhere.', 'If you see another cheese shortage, you know where to find me.']
           : ['I do not have a plan. I have a machete and a direction. That has worked before.', 'HIT THE MASKED ONES. I WILL HIT THE OTHER MASKED ONES.']);
       }
     }
@@ -1475,7 +1564,32 @@
   const baseLoadLevel = loadLevel;
   loadLevel = function (i, fresh) {
     if (inRoom) stop();
-    return baseLoadLevel(i, fresh);
+    lander = null;
+    baseLoadLevel(i, fresh);
+    const g = GAME;
+    if (!g || !g.run || !g.player || inRoom) return;
+    if (g.mode !== 'play') return;
+    if (i < 1) return;
+    if (typeof LEVELS !== 'undefined' && g.level && g.level.def &&
+      !LEVELS.some(d => d.name === g.level.def.name)) return;
+    if (!g.run.lunarPlan) {
+      g.run.lunarPlan = {
+        hit: Math.random() < CHANCE,
+        at: 1 + Math.floor(Math.random() * 12),
+        fired: false
+      };
+    }
+    const plan = g.run.lunarPlan;
+    if (!plan.hit || plan.fired || plan.at !== i) return;
+    // one event at a time: try the next level if another world owns this one
+    const busy = (window.__secret && window.__secret.active) ||
+      (window.__rift && window.__rift.active) || (window.__past && window.__past.active) ||
+      (window.__ufo && window.__ufo.active) || (window.__hunter && window.__hunter.active) ||
+      (window.__pirates && window.__pirates.active) || (window.__hell && window.__hell.active) ||
+      (window.__dragon && window.__dragon.active);
+    if (busy) { plan.at = i + 1; return; }
+    plan.fired = true;
+    spawnLander(g);
   };
 
   // ---------------------------------------------------------------- journal
@@ -1502,6 +1616,13 @@
     force: false,
     get active() { return inRoom; },
     get stage() { return stage; },
+    get lander() { return lander ? { x: lander.x, ground: lander.ground, used: !!lander.used } : null; },
+    get plan() {
+      const p = GAME && GAME.run && GAME.run.lunarPlan;
+      return p ? { hit: !!p.hit, at: p.at, fired: !!p.fired } : null;
+    },
+    spawn: () => spawnLander(GAME),
+    board: () => board(GAME),
     get boss() { return GAME && GAME.boss && GAME.boss.rey ? GAME.boss : null; },
     get bosses() { return !!bossSeen; },
     get done() { return !!(done || profile().done || (GAME && GAME.run && GAME.run.lunarDone)); },
@@ -1556,10 +1677,9 @@
     enter(which) {
       const g = GAME;
       if (!g || !g.player) return false;
-      if (!window.__secret || !window.__secret.addDoor) return false;
+      if (!window.__secret || typeof window.__secret.enterKind !== 'function') return false;
       forced = true;
-      window.__secret.addDoor(which === undefined ? g.player.x - 10 : which);
-      return window.__secret.enter();
+      return !!window.__secret.enterKind('lunar', { hidden: true });
     }
   };
 })();

@@ -216,17 +216,8 @@
       room.price = 0;
       return room;
     }
-    // Last of all, one room in one hundred thousand is not on this world.
-    // The roll is exactly 0.00001, with no pity timer and no forced trigger,
-    // so the odds above it do not move by even one room.
-    if (typeof window !== 'undefined' && window.__lunar && window.__lunar.roll()) {
-      room.lunar = true;
-      room.npc = null;
-      room.chest = null;
-      room.stock = null;
-      room.price = 0;
-      return room;
-    }
+    // The Lunar Cheese Crisis is not a hidden room: its lander is placed on a
+    // campaign level by js/lunar.js, so a secret door can never turn into it.
     return room;
   }
 
@@ -275,7 +266,7 @@
     disco: 'disco', fortune: 'seer', mirror: 'mirror', ghost: 'ghost',
     fnaf: 'fnaf', lunar: 'lunar', ordinary: null
   };
-  function enterKind(kind) {
+  function enterKind(kind, opts) {
     const g = GAME;
     if (!g || !g.level || inRoom) return false;
     if (!(kind in ROOM_FLAGS)) return false;
@@ -289,9 +280,16 @@
       room.advice = 'A test room. The door is behind you.';
     }
     const d = { x: g.player.x - 10, y: g.level.groundY, used: false, room };
-    if (!g.level.secretDoors) g.level.secretDoors = [];
-    g.level.secretDoors.push(d);
-    if (!g.level.secretDoor) g.level.secretDoor = d;
+    // a hidden entry leaves no crack and no door on the campaign level
+    if (!opts || !opts.hidden) {
+      if (!g.level.secretDoors) g.level.secretDoors = [];
+      g.level.secretDoors.push(d);
+      if (!g.level.secretDoor) g.level.secretDoor = d;
+      if (g.run) {
+        if (!g.run.secretMap) g.run.secretMap = {};
+        g.run.secretMap[g.levelIndex] = g.level.secretDoors.slice();
+      }
+    }
     return enterSecret(g, d);
   }
 
@@ -415,6 +413,7 @@
 
   function leaveSecret(g) {
     if (!inRoom) return false;
+    const wasLunar = !!(roomRef && roomRef.lunar);
     if (window.__lunar) { window.__lunar.stop(); window.__lunar.setBack(null); }
     if (window.__fnaf) window.__fnaf.stop();
     if (window.__concert) window.__concert.stop();
@@ -457,7 +456,8 @@
     p.iframes = 1.4;
     g.shake = 0;
     g.mode = 'play';
-    banner('BACK IN THE PASSAGE', 'THE CRACK CLOSES BEHIND YOU', '#e8bd63');
+    if (wasLunar) banner('BACK ON THE ROAD', 'THE LANDER IS GONE  ·  THE CHEESE IS SAFE', '#9fe0bc');
+    else banner('BACK IN THE PASSAGE', 'THE CRACK CLOSES BEHIND YOU', '#e8bd63');
     say('miss');
     return true;
   }
@@ -1094,7 +1094,7 @@
     },
     get advice() { return advice; },
     enter: (which) => enterSecret(GAME, which || doorList(GAME)[0] || null),
-    enterKind: (kind) => enterKind(kind),
+    enterKind: (kind, opts) => enterKind(kind, opts),
     leave: () => leaveSecret(GAME),
     talk: () => talk(GAME),
     open: () => openRoomChest(GAME),

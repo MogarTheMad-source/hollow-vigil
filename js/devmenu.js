@@ -107,11 +107,11 @@
       chance: '1% ROOM'
     },
     {
-      id: 'lunar', name: 'Lunar Cheese Crisis', kind: 'EVENT', api: '__secret',
-      desc: 'The one room in a hundred thousand. The moon, the cheese and the luchadores are real.',
-      enter: () => api('__secret').enterKind('lunar'), exit: () => api('__secret').leave(),
+      id: 'lunar', name: 'Lunar Cheese Crisis', kind: 'EVENT', api: '__lunar', enable: '__secret',
+      desc: 'A lunar lander parks on one campaign level in a hundred thousand. The Moon, the cheese, the luchadores and Rey Mysterio are real.',
+      enter: () => api('__lunar').enter(), exit: () => api('__secret').leave(),
       status: () => (api('__lunar') && api('__lunar').active) ? 'ON THE MOON' : 'idle',
-      chance: '0.001% ROOM'
+      chance: '0.001% LEVEL'
     },
     {
       id: 'mirror', name: 'The Other Knight', kind: 'EVENT', api: '__mirror', enable: '__secret',

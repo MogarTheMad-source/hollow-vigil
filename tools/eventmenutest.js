@@ -212,7 +212,8 @@ scenario('the list is the live registry, not a short hand list', () => {
   check('every registered dev event is listed', out.missingDev.length === 0, out.missingDev);
   check('every catalogue event is listed', out.missingDiag.length === 0, out.missingDiag);
   check('the rare urban legends are listed', ['lunar', 'godzilla', 'krakenboss', 'kingclover', 'rancor', 'bard'].every(id => out.all.indexOf(id) >= 0), out.all.length);
-  check('the hidden rooms are listed', ['concert', 'poker', 'devroom', 'aquarium', 'disco', 'fortune', 'mirror', 'ghost', 'fnaf', 'lunar'].every(id => out.all.indexOf(id) >= 0));
+  check('the hidden rooms are listed', ['concert', 'poker', 'devroom', 'aquarium', 'disco', 'fortune', 'mirror', 'ghost', 'fnaf'].every(id => out.all.indexOf(id) >= 0));
+  check('the lunar lander is listed as a random event', out.all.indexOf('lunar') >= 0);
   check('the alternate worlds are listed', ['rift', 'past', 'west', 'ufo', 'sea', 'wasteland', 'gb'].every(id => out.all.indexOf(id) >= 0));
 });
 
@@ -300,8 +301,11 @@ scenario('search and categories narrow the list', () => {
   check('search finds the lunar event', s.length === 1 && s[0].id === 'lunar', s.map(e => e.id));
   run('__etest.search(""); __etest.setCategory("ROOMS");');
   const rooms = run('__etest.list');
-  check('the room category holds the ten rooms', rooms.length >= 10 && rooms.every(e => e.category === 'ROOMS'), rooms.map(e => e.id));
+  check('the room category holds the nine hidden rooms', rooms.length >= 9 && rooms.every(e => e.category === 'ROOMS'), rooms.map(e => e.id));
   check('the concert is in the room category', rooms.some(e => e.id === 'concert'), rooms.map(e => e.id));
+  run('__etest.setCategory("LEGENDS");');
+  const legends = run('__etest.list');
+  check('the lunar lander is a legend event, not a room', legends.some(e => e.id === 'lunar') && !rooms.some(e => e.id === 'lunar'), legends.map(e => e.id));
   run('__etest.setCategory("BOSS");');
   const boss = run('__etest.list');
   check('the boss category is not empty', boss.length > 0 && boss.every(e => e.category === 'BOSS'), boss.length);
