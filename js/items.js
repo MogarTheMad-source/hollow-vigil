@@ -145,10 +145,21 @@ function makeArmorOf(baseId, rarity, tier) {
 }
 
 function makeStarterWeapon() {
-  return { uid: ITEM_UID++, kind: 'weapon', rarity: 0, base: 'chipped', name: 'Chipped Blade', dmg: 6, spd: 1, reach: 1 };
+  return { uid: ITEM_UID++, kind: 'weapon', rarity: 0, base: 'chipped', name: 'Chipped Blade', dmg: 6, spd: 1, reach: 1, starter: true };
 }
 function makeStarterArmor() {
-  return { uid: ITEM_UID++, kind: 'armor', rarity: 0, base: 'rags', name: 'Tattered Rags', armor: 1, mana: 0, hp: 0, spd: 1, type: 'LIGHT' };
+  return { uid: ITEM_UID++, kind: 'armor', rarity: 0, base: 'rags', name: 'Tattered Rags', armor: 1, mana: 0, hp: 0, spd: 1, type: 'LIGHT', starter: true };
+}
+
+// The starter kit is free and comes back on every death, so it must never sit
+// in a corpse. The base check also covers starter items from older saves,
+// which were saved before the marker existed.
+function isStarterItem(it) {
+  if (!it) return false;
+  if (it.starter === true) return true;
+  return it.rarity === 0 &&
+    ((it.kind === 'weapon' && it.base === 'chipped') ||
+     (it.kind === 'armor' && it.base === 'rags'));
 }
 
 function starterKit() {

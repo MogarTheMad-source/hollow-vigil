@@ -262,6 +262,7 @@ scenario('a party wipe drops each knight own gear and gold', () => {
   check('four corpses', A.run('__wipe.corpses.length') === 4, A.run('__wipe.corpses'));
   check('each corpse has an owner', A.run('__wipe.corpses.map(c=>c.owner).sort().join(",")') === '1,2,3,4', A.run('__wipe.corpses'));
   check('each corpse holds its own gear', A.run('__wipe.corpses.every(c => c.items.includes("P" + c.owner + " GEAR"))') === true, A.run('__wipe.corpses'));
+  check('no corpse holds starter gear', A.run('__wipe.corpses.every(c => c.items.indexOf("Chipped Blade") < 0 && c.items.indexOf("Tattered Rags") < 0)') === true, A.run('__wipe.corpses'));
   check('each corpse holds its own gold', A.run('__wipe.corpses.every(c => c.gold === c.owner * 11)') === true, A.run('__wipe.corpses'));
   check('each knight starts again with a starter kit', A.run('__wipe.host.length === 2 && __wipe.p2.length === 2 && __wipe.p3.length === 2 && __wipe.p4.length === 2') === true, A.run('__wipe'));
   check('each knight gold is cleared', A.run('__wipe.gold.join(",")') === '0,0,0,0', A.run('__wipe.gold'));
@@ -311,6 +312,7 @@ scenario('single-player death still drops one corpse', () => {
   check('one corpse', A.run('__solo.corpses') === 1, A.run('__solo'));
   check('the corpse has no owner', A.run('__solo.owner') === undefined, A.run('__solo'));
   check('the corpse holds the solo gear', A.run('__solo.items.indexOf("SOLO GEAR")') >= 0, A.run('__solo'));
+  check('the corpse leaves the starter kit', A.run('__solo.items.indexOf("Chipped Blade") < 0 && __solo.items.indexOf("Tattered Rags") < 0') === true, A.run('__solo'));
   check('the corpse holds the solo gold', A.run('__solo.gold') === 55, A.run('__solo'));
   check('the solo knight gets a starter kit', A.run('__solo.inv.length') === 2, A.run('__solo'));
   check('the solo gold is cleared', A.run('__solo.runGold') === 0, A.run('__solo'));
@@ -318,6 +320,21 @@ scenario('single-player death still drops one corpse', () => {
   check('the solo corpse is reclaimed', A.run('__soloBack.corpses') === 0, A.run('__soloBack'));
   check('the solo gear comes back', A.run('__soloBack.inv.indexOf("SOLO GEAR")') >= 0, A.run('__soloBack'));
   check('the solo gold comes back', A.run('__soloBack.gold') === 55, A.run('__soloBack'));
+  check('one starter blade after reclaim', A.run('__soloBack.inv.filter(n => n === "Chipped Blade").length') === 1, A.run('__soloBack'));
+  check('one starter rags after reclaim', A.run('__soloBack.inv.filter(n => n === "Tattered Rags").length') === 1, A.run('__soloBack'));
+
+  // A corpse saved before this fix still carries the old starter kit.
+  A.run(`
+    var old = starterKit();
+    var oldGear = makeWeaponOf('axe', 2, 0); oldGear.name = 'OLD GEAR';
+    GAME.corpses.push({ level: GAME.levelIndex, x: GAME.player.x, y: GAME.player.y,
+      items: old.inventory.concat([oldGear]), gold: 5 });
+    reclaimCorpse(GAME, GAME.corpses.length - 1);
+    window.__oldCorpse = { inv: GAME.run.inventory.map(i => i.name), gold: GAME.run.gold };
+  `);
+  check('an old corpse returns only real gear', A.run('__oldCorpse.inv.indexOf("OLD GEAR")') >= 0, A.run('__oldCorpse'));
+  check('an old corpse adds no second blade', A.run('__oldCorpse.inv.filter(n => n === "Chipped Blade").length') === 1, A.run('__oldCorpse'));
+  check('an old corpse adds no second rags', A.run('__oldCorpse.inv.filter(n => n === "Tattered Rags").length') === 1, A.run('__oldCorpse'));
 });
 
 // ---------------------------------------------------------------- targeting

@@ -183,6 +183,11 @@ function buyFlask(g) {
   msg(g, '+1 FLASK', '#e8bd63');
 }
 
+function lostGear(run) {
+  const items = (run && Array.isArray(run.inventory)) ? run.inventory : [];
+  return items.filter(it => !isStarterItem(it));
+}
+
 function reclaimCorpse(g, idx, who) {
   const c = g.corpses[idx];
   if (!c) return false;
@@ -196,7 +201,9 @@ function reclaimCorpse(g, idx, who) {
     run = window.__party.runOf(g, p);
   }
   if (!run || !Array.isArray(run.inventory)) return false;
-  const items = Array.isArray(c.items) ? c.items : [];
+  // Old corpses can still hold starter items. Skip them here too, so a save
+  // made before this fix cannot add a second Chipped Blade or Tattered Rags.
+  const items = (Array.isArray(c.items) ? c.items : []).filter(it => !isStarterItem(it));
   for (const it of items) run.inventory.push(it);
   run.gold = (run.gold || 0) + (c.gold || 0);
   g.corpses.splice(idx, 1);
@@ -226,7 +233,7 @@ function playerDie(g) {
         level: g.levelIndex,
         x: Math.round(q.x),
         y: Math.round(q.y),
-        items: (qRun.inventory || []).slice(),
+        items: lostGear(qRun),
         gold: qRun.gold || 0,
         owner: window.__party.whoOf(g, q)
       });
@@ -248,7 +255,7 @@ function playerDie(g) {
     level: g.levelIndex,
     x: Math.round(p.x),
     y: Math.round(p.y),
-    items: run.inventory.slice(),
+    items: lostGear(run),
     gold: run.gold
   });
   const kit = starterKit();
