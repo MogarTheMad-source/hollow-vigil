@@ -947,6 +947,7 @@
 
   window.__save = {
     save: () => saveGame(false),
+    saveQuiet: () => saveGame(true),
     load: loadGame,
     has: () => (GAME && GAME.devTest) ? !!devRead() : [1, 2, 3, 4, 5].some(n => db.slots[n] && isSnap(db.slots[n].run)),
     clear: () => {

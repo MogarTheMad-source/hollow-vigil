@@ -55,6 +55,7 @@
   const P = { x: 72, y: 36, w: 496, h: 292 };
   const BACK = { x: P.x + P.w - 96, y: P.y + P.h - 26, w: 82, h: 18 };
   const NAME_BTN = { x: 426, y: H - 20, w: 92, h: 16 };
+  const RETURN_BTN = { x: 520, y: H - 20, w: 102, h: 16 };
 
   let open = false;
   let sel = 0;
@@ -62,6 +63,7 @@
   let t = 0;                   // the Keep's own clock
   let walk = 0;                // knight x, eased toward the selected arch
   let hadRun = false;
+  let returnState = null;   // the live game put aside while the knight is home
   let notice = '';
   let noticeT = 0;
 
@@ -176,22 +178,37 @@
     };
   }
 
-  function openKeep() {
+  function openKeep(fromGame) {
+    fromGame = fromGame === true;
     if (open) return false;
     const sv = window.__save;
     if (!sv) { say2('NO SAVE SYSTEM'); return false; }
 
     // put the live game away, then stand in the hall with this slot's run
-    const snap = sv.currentRun ? sv.currentRun() : null;
-    hadRun = !!snap;
-    GAME.level = null;
-    GAME.player = null;
-    GAME.boss = null;
-    GAME.corpses = (snap && snap.corpses) ? snap.corpses : [];
-    GAME.deaths = (snap && snap.deaths) || 0;
-    GAME.kills = (snap && snap.kills) || 0;
-    GAME.levelIndex = snap ? clamp(snap.level | 0, 0, LEVEL_TOTAL - 1) : 0;
-    GAME.run = snap ? JSON.parse(JSON.stringify(snap.run)) : starterRun();
+    if (fromGame) {
+      if (!returnState) return false;
+      hadRun = true;
+      GAME.level = null;
+      GAME.player = null;
+      GAME.boss = null;
+      GAME.corpses = returnState.corpses || [];
+      GAME.deaths = returnState.deaths || 0;
+      GAME.kills = returnState.kills || 0;
+      GAME.levelIndex = clamp(returnState.levelIndex | 0, 0, LEVEL_TOTAL - 1);
+      // the live run stays live: the hall shops and forges onto it directly
+      if (!GAME.run) GAME.run = starterRun();
+    } else {
+      const snap = sv.currentRun ? sv.currentRun() : null;
+      hadRun = !!snap;
+      GAME.level = null;
+      GAME.player = null;
+      GAME.boss = null;
+      GAME.corpses = (snap && snap.corpses) ? snap.corpses : [];
+      GAME.deaths = (snap && snap.deaths) || 0;
+      GAME.kills = (snap && snap.kills) || 0;
+      GAME.levelIndex = snap ? clamp(snap.level | 0, 0, LEVEL_TOTAL - 1) : 0;
+      GAME.run = snap ? JSON.parse(JSON.stringify(snap.run)) : starterRun();
+    }
     if (!GAME.run.boons) GAME.run.boons = { hp: 0, mana: 0, dmg: 0 };
     if (!GAME.run.inventory) GAME.run.inventory = [];
     if (!GAME.run.equipped) GAME.run.equipped = { weapon: null, armor: null, relic: null };
@@ -217,8 +234,67 @@
     return true;
   }
 
+  // pause menu: step out of the running game without losing one step of it
+  function visitFromGame() {
+    if (open || returnState) return false;
+    const g = GAME;
+    if (!g || !g.level || !g.player || g.player.dead) return false;
+    if (g.mode !== 'paused' && g.mode !== 'play') return false;
+    if (g.boss && !g.boss.dead) { say2('THE KEEP WAITS UNTIL THE FIGHT ENDS'); return false; }
+    // a safety save at the exact spot: even a closed tab can find the road
+    try { if (window.__save && window.__save.saveQuiet) window.__save.saveQuiet(); } catch (e) { /* no save */ }
+    returnState = {
+      level: g.level, levelIndex: g.levelIndex, player: g.player,
+      p2: g.p2, p3: g.p3, p4: g.p4,
+      boss: g.boss, bossDefeated: !!g.bossDefeated,
+      enemies: g.enemies, projectiles: g.projectiles, particles: g.particles,
+      corpses: g.corpses, deaths: g.deaths, kills: g.kills,
+      camX: g.cam ? g.cam.x : 0, shake: g.shake, banner: g.banner,
+      fogActive: !!g.fogActive, run: g.run
+    };
+    if (!openKeep(true)) { returnState = null; return false; }
+    const party = (window.__party && window.__party.alive) ? window.__party.alive(g).length : 1;
+    if (party > 1) say2('THE WHOLE PARTY TRAVELS TOGETHER');
+    return true;
+  }
+
+  // the exact road the knight left: same level, same spot, same foes
+  function returnToGame() {
+    const r = returnState;
+    if (!r) return false;
+    saveHere();
+    r.run = GAME.run || r.run;
+    GAME.run = r.run;
+    GAME.level = r.level;
+    GAME.levelIndex = r.levelIndex;
+    GAME.player = r.player;
+    GAME.p2 = r.p2; GAME.p3 = r.p3; GAME.p4 = r.p4;
+    GAME.boss = r.boss;
+    GAME.bossDefeated = r.bossDefeated;
+    GAME.enemies = r.enemies || [];
+    GAME.projectiles = r.projectiles || [];
+    GAME.particles = r.particles || [];
+    GAME.corpses = r.corpses || [];
+    GAME.deaths = r.deaths || 0;
+    GAME.kills = r.kills || 0;
+    GAME.cam.x = r.camX || 0;
+    GAME.shake = 0;
+    GAME.banner = r.banner || null;
+    GAME.fogActive = !!r.fogActive;
+    GAME.mode = 'play';
+    open = false;
+    panel = null;
+    returnState = null;
+    try { const b = document.getElementById('install'); if (b) b.style.visibility = 'visible'; } catch (e) { /* ignore */ }
+    setBody('play');
+    try { refreshStats(); } catch (e) { /* ignore */ }
+    say('level');
+    return true;
+  }
+
   function closeKeep() {
     if (!open) return;
+    if (returnState) { returnToGame(); return; }
     leaveTo(null);
   }
 
@@ -481,6 +557,11 @@
     if (mouse.justDown && inRect(mouse.x, mouse.y, BACK)) { panelBack(); return; }
 
     if (id === 'gate') {
+      if (returnState) {
+        if (just.Enter || just.Space || K.interact && K.interact()) { returnToGame(); return; }
+        if (just.KeyN) { say2('RETURN TO THE ROAD FIRST'); }
+        return;
+      }
       if (just.Enter || just.Space || K.interact && K.interact()) { enterCampaign(false); return; }
       if (just.KeyN) { enterCampaign(true); return; }
       if (just.KeyT || just.KeyQ) { quests = !quests; say('swing'); }
@@ -571,6 +652,7 @@
       return;
     }
 
+    if (returnState && just.KeyR) { returnToGame(); return; }
     if (just.KeyN || (mouse.justDown && inRect(mouse.x, mouse.y, NAME_BTN))) { rename(); return; }
     if (just.ArrowLeft || just.KeyA) { moveStation(-1); }
     if (just.ArrowRight || just.KeyD) { moveStation(1); }
@@ -578,6 +660,7 @@
     if (just.Escape || just.Backspace) { closeKeep(); return; }
 
     if (mouse.justDown) {
+      if (returnState && inRect(mouse.x, mouse.y, RETURN_BTN)) { returnToGame(); return; }
       const i = stationAt(mouse.x, mouse.y);
       if (i >= 0) {
         if (i === sel) { openPanel(STATIONS[i].id); return; }
@@ -927,16 +1010,24 @@
 
     // footer
     rect(18, H - 22, W - 36, 1, 'rgba(120,132,156,0.2)');
-    text((typeof TOUCH_UI !== 'undefined' && TOUCH_UI)
-      ? 'TAP AN ARCH TO ENTER  ·  TAP NAME TO RENAME'
-      : 'LEFT / RIGHT WALK   ENTER USE   N NAME   ESC LEAVE',
-      18, H - 15, 6, '#6f7a90');
+    text(returnState
+      ? ('ESC RETURNS TO LEVEL ' + ((GAME.levelIndex | 0) + 1) + '  ·  EXACTLY WHERE YOU LEFT')
+      : ((typeof TOUCH_UI !== 'undefined' && TOUCH_UI)
+        ? 'TAP AN ARCH TO ENTER  ·  TAP NAME TO RENAME'
+        : 'LEFT / RIGHT WALK   ENTER USE   N NAME   ESC LEAVE'),
+      18, H - 15, 6, returnState ? '#ffd76a' : '#6f7a90');
     rect(NAME_BTN.x, NAME_BTN.y, NAME_BTN.w, NAME_BTN.h, 'rgba(143,216,255,0.10)');
     rect(NAME_BTN.x, NAME_BTN.y, NAME_BTN.w, 1, 'rgba(143,216,255,0.5)');
     text('NAME  N', NAME_BTN.x + NAME_BTN.w / 2, NAME_BTN.y + 5, 6, '#8fd8ff', 'center');
-    rect(530, H - 20, 92, 16, 'rgba(232,189,99,0.12)');
-    rect(530, H - 20, 92, 1, 'rgba(232,189,99,0.5)');
-    text('LEAVE  ESC', 576, H - 16, 6, '#e8bd63', 'center');
+    if (returnState) {
+      rect(RETURN_BTN.x, RETURN_BTN.y, RETURN_BTN.w, RETURN_BTN.h, 'rgba(159,232,106,0.16)');
+      rect(RETURN_BTN.x, RETURN_BTN.y, RETURN_BTN.w, 1, 'rgba(159,232,106,0.75)');
+      text('RETURN TO GAME', RETURN_BTN.x + RETURN_BTN.w / 2, RETURN_BTN.y + 5, 6, '#b6ff9a', 'center');
+    } else {
+      rect(530, H - 20, 92, 16, 'rgba(232,189,99,0.12)');
+      rect(530, H - 20, 92, 1, 'rgba(232,189,99,0.5)');
+      text('LEAVE  ESC', 576, H - 16, 6, '#e8bd63', 'center');
+    }
 
     if (noticeT > 0 && notice) {
       const w = (typeof textWidth === 'function' ? textWidth(notice, 7) : 140) + 20;
@@ -1066,11 +1157,11 @@
   }
 
   function drawGate() {
-    panelHead('THE VIGIL GATE', 'THE ROAD LEAVES FROM THIS HALL');
+    panelHead('THE VIGIL GATE', returnState ? 'THE ROAD IS STILL WAITING WHERE YOU LEFT IT' : 'THE ROAD LEAVES FROM THIS HALL');
     const lv = clamp(GAME.levelIndex | 0, 0, LEVEL_TOTAL - 1);
     const area = (typeof LEVELS !== 'undefined' && LEVELS[lv]) ? String(LEVELS[lv].name) : 'THE ROAD';
     text('LEVEL ' + (lv + 1) + '  ·  ' + area.toUpperCase(), P.x + 18, P.y + 58, 12, '#ffe6a8');
-    text(hadRun ? 'YOUR VIGIL IS WAITING ON THE ROAD.' : 'NO VIGIL STARTED. THE ROAD IS OPEN.', P.x + 18, P.y + 78, 6, '#8b93a6');
+    text(returnState ? 'YOUR VIGIL IS PAUSED, NOT LOST.' : (hadRun ? 'YOUR VIGIL IS WAITING ON THE ROAD.' : 'NO VIGIL STARTED. THE ROAD IS OPEN.'), P.x + 18, P.y + 78, 6, '#8b93a6');
 
     const rows = [
       ['GOLD', String(GAME.run.gold | 0)],
@@ -1108,8 +1199,8 @@
       text('T  ·  READ THE QUEST LEDGER', P.x + 234, P.y + 172, 6, '#e8bd63');
     }
 
-    text(hadRun ? 'ENTER  ·  RESUME THE VIGIL' : 'ENTER  ·  BEGIN THE VIGIL', P.x + 18, P.y + 214, 9, '#e8bd63');
-    text('N  ·  BEGIN A NEW RUN  (THE OLD ROAD IS LEFT BEHIND)', P.x + 18, P.y + 232, 6, '#8b93a6');
+    text(returnState ? 'ENTER  ·  RETURN TO THE GAME' : (hadRun ? 'ENTER  ·  RESUME THE VIGIL' : 'ENTER  ·  BEGIN THE VIGIL'), P.x + 18, P.y + 214, 9, returnState ? '#b6ff9a' : '#e8bd63');
+    text(returnState ? 'THE LEVEL, THE ROOM AND EVERY FOE ARE AS YOU LEFT THEM.' : 'N  ·  BEGIN A NEW RUN  (THE OLD ROAD IS LEFT BEHIND)', P.x + 18, P.y + 232, 6, '#8b93a6');
     text('YOUR GOLD, PACK AND UNLOCKS TRAVEL WITH YOU.', P.x + 18, P.y + 248, 6, '#5f6879');
   }
 
@@ -1325,6 +1416,8 @@
   update = function (dt) {
     const g = GAME;
     if (g && g.mode === 'keep') {
+      // the hall draws itself, so the pad must be read here, not in render
+      if (window.__pad && window.__pad.poll) window.__pad.poll();
       updateKeep(dt);
       endFrameInput();
       return;
@@ -1364,8 +1457,13 @@
   };
 
   window.__keep = {
-    open: openKeep,
+    open: () => openKeep(false),
     close: closeKeep,
+    visit: visitFromGame,
+    returnToGame,
+    get returning() { return !!returnState; },
+    get returnBtn() { return returnState ? { x: RETURN_BTN.x, y: RETURN_BTN.y, w: RETURN_BTN.w, h: RETURN_BTN.h } : null; },
+    get savedEnemies() { return returnState ? returnState.enemies.length : 0; },
     stations: () => STATIONS.map(s => s.id),
     get isOpen() { return open; },
     get station() { return STATIONS[sel].id; },

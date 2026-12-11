@@ -7,6 +7,7 @@
 
   const BOX = { x: 82, y: 288, w: 150, h: 20 };
   const GB = { x: 240, y: 288, w: 170, h: 20 };
+  const KEEP = { x: 82, y: 260, w: 150, h: 20 };
 
   function inBox(x, y, b) {
     const r = b || BOX;
@@ -33,6 +34,35 @@
     try { sfx('miss'); } catch (e) { /* no audio */ }
   }
 
+  // the Keep is open from any ordinary level, but never mid-boss: a fight is
+  // not something a door should be able to break.
+  function bossBusy(g) {
+    return !!(g.boss && !g.boss.dead);
+  }
+
+  function canKeep(g) {
+    g = g || GAME;
+    return !!(g && g.mode === 'paused' && g.level && g.player && !g.player.dead && !bossBusy(g));
+  }
+
+  function toKeep(g) {
+    if (!canKeep(g)) return false;
+    const keep = window.__keep;
+    if (!keep || !keep.visit) return false;
+    const ok = keep.visit();
+    if (ok) { try { sfx('cast'); } catch (e) { /* no audio */ } }
+    return !!ok;
+  }
+
+  // the pause menu's rows, always in this order, read by the controller
+  function options() {
+    const g = GAME;
+    const list = ['resume', 'menu'];
+    if (gbOpen()) list.push('gb');
+    if (canKeep(g)) list.push('keep');
+    return list;
+  }
+
   // ---------------------------------------------------------------- input
   const baseUpdate = update;
   update = function (dt) {
@@ -40,12 +70,17 @@
     if (g && g.mode === 'paused' && typeof just !== 'undefined') {
       const tap = typeof mouse !== 'undefined' && mouse.justDown && inBox(mouse.x, mouse.y);
       const tapGb = gbOpen() && typeof mouse !== 'undefined' && mouse.justDown && inBox(mouse.x, mouse.y, GB);
+      const tapKeep = typeof mouse !== 'undefined' && mouse.justDown && inBox(mouse.x, mouse.y, KEEP);
       if (just.KeyM || tap) {
         toTitle(g);
         endFrameInput();
         return;
       }
       if ((just.KeyG || tapGb) && toGameBoy(g)) {
+        endFrameInput();
+        return;
+      }
+      if ((just.KeyK || tapKeep) && toKeep(g)) {
         endFrameInput();
         return;
       }
@@ -72,12 +107,29 @@
       text(on ? 'GAME BOY WORLD' : 'G  ·  GAME BOY WORLD',
         on ? GB.x + GB.w / 2 : GB.x + 10, GB.y + 6, 7, '#9fe86a', on ? 'center' : 'left');
     }
+    const on = TOUCH_UI;
+    const open = canKeep(g);
+    const locked = bossBusy(g);
+    let party = 1;
+    try { party = (window.__party && window.__party.alive) ? window.__party.alive(g).length : 1; } catch (e) { party = 1; }
+    const travel = party > 1 ? 'TRAVEL TO THE KEEP · PARTY' : 'TRAVEL TO THE KEEP';
+    rect(KEEP.x, KEEP.y, KEEP.w, KEEP.h, open ? 'rgba(143,216,255,0.14)' : 'rgba(120,132,156,0.08)');
+    rect(KEEP.x, KEEP.y, KEEP.w, 1, open ? 'rgba(143,216,255,0.75)' : 'rgba(120,132,156,0.3)');
+    text(locked ? 'KEEP LOCKED  ·  BOSS'
+      : on ? travel : 'K  ·  ' + travel,
+      on ? KEEP.x + KEEP.w / 2 : KEEP.x + 10, KEEP.y + 6, party > 1 ? 6 : 7,
+      open ? '#8fd8ff' : '#6f7a90', on ? 'center' : 'left');
   };
 
   window.__pausemenu = {
     get box() { return { x: BOX.x, y: BOX.y, w: BOX.w, h: BOX.h }; },
     get gbBox() { return gbOpen() ? { x: GB.x, y: GB.y, w: GB.w, h: GB.h } : null; },
+    get keepBox() { return { x: KEEP.x, y: KEEP.y, w: KEEP.w, h: KEEP.h }; },
     get canGameBoy() { return gbOpen(); },
+    get canKeep() { return canKeep(GAME); },
+    get bossLock() { return bossBusy(GAME); },
+    options,
+    keep: () => toKeep(GAME),
     gameboy: () => toGameBoy(GAME),
     leave: () => toTitle(GAME)
   };

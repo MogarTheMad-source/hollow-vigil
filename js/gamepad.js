@@ -85,7 +85,7 @@
   let connectedB = false;
   let lastGpB = null;
   let buildSel = -1;          // armaments row picked with the pad; -1 = not used
-  let pauseSel = 0;           // pause screen: 0 = resume, 1 = main menu, 2 = Game Boy
+  let pauseSel = 0;           // pause screen: index into __pausemenu.options()
   let lastGp = null;          // the pad read this frame, for the mapping screen
   let bothHeld = false;       // Y+X together: call the summon
 
@@ -275,8 +275,10 @@
       if (pad.roll) just.Escape = true;
     }
     if (mode === 'paused' && g && g.level) {
-      const gb = window.__pausemenu && window.__pausemenu.canGameBoy;
-      if (tap.up || tap.down) pauseSel = (pauseSel + 1) % (gb ? 3 : 2);
+      const pm = window.__pausemenu;
+      const n = (pm && pm.options) ? Math.max(1, pm.options().length) : 2;
+      if (pauseSel >= n) pauseSel = 0;
+      if (tap.up || tap.down) pauseSel = (pauseSel + 1) % n;
     }
     if (mode === 'padmap') {
       if (pad.pause) just.Escape = true;
@@ -413,6 +415,7 @@
   let resumeNow = false;
   let leaveNow = false;
   let gbNow = false;
+  let keepNow = false;
 
   const baseUpdate = update;
   update = function (dt) {
@@ -422,8 +425,12 @@
     const g = GAME;
     if (g && g.mode === 'paused' && g.level) {
       if (pad.jump) {
-        if (pauseSel === 1) leaveNow = true;
-        else if (pauseSel === 2) gbNow = true;
+        const pm = window.__pausemenu;
+        const ids = (pm && pm.options) ? pm.options() : ['resume', 'menu'];
+        const pickId = ids[pauseSel] || 'resume';
+        if (pickId === 'menu') leaveNow = true;
+        else if (pickId === 'gb') gbNow = true;
+        else if (pickId === 'keep') keepNow = true;
         else resumeNow = true;
       }
       if (pad.roll) resumeNow = true;
@@ -433,6 +440,10 @@
     if (gbNow) {
       gbNow = false;
       if (window.__pausemenu && window.__pausemenu.gameboy) window.__pausemenu.gameboy();
+    } else if (keepNow) {
+      keepNow = false;
+      if (window.__pausemenu && window.__pausemenu.keep) window.__pausemenu.keep();
+      pauseSel = 0;
     } else if (leaveNow) {
       leaveNow = false;
       if (window.__pausemenu) window.__pausemenu.leave();
@@ -461,9 +472,12 @@
     }
     if (g.mode === 'paused' && g.level) {
       const pm = window.__pausemenu;
-      const hi = pauseSel === 1 ? (pm && pm.box) || { x: 82, y: 288, w: 150, h: 20 }
-        : pauseSel === 2 ? (pm && pm.gbBox)
-          : { x: 236, y: 287, w: 168, h: 18 };
+      const ids = (pm && pm.options) ? pm.options() : ['resume', 'menu'];
+      const id = ids[pauseSel] || 'resume';
+      const hi = id === 'menu' ? (pm && pm.box) || { x: 82, y: 288, w: 150, h: 20 }
+        : id === 'gb' ? (pm && pm.gbBox)
+          : id === 'keep' ? (pm && pm.keepBox)
+            : { x: 236, y: 287, w: 168, h: 18 };
       if (!hi) return;
       rect(hi.x, hi.y, hi.w, hi.h, 'rgba(232,189,99,0.14)');
       rect(hi.x, hi.y, hi.w, 1, 'rgba(232,189,99,0.5)');
