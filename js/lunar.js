@@ -45,6 +45,10 @@
   let bark = null;
   let barkT = 0;
   let hurtCool = 0;
+  const TALK_TIME = 3;           // one line of Bigfoot's box, then the next
+  let bfShownHp = 0;             // the bar eases toward the true health
+  let returnT = -1;              // the victory beat before the door home
+  let leaving = false;           // the room may only be left once
   let journalTried = false;
   let music = { ctx: null, on: false, timer: null, step: 0, next: 0 };
 
@@ -186,6 +190,9 @@
     prize = null;
     talkQ = []; talkT = 0; talkLine = ''; bark = null; barkT = 0;
     hurtCool = 0;
+    returnT = -1;
+    leaving = false;
+    bfShownHp = 0;
     registerJournal();
 
     members = [];
@@ -204,8 +211,12 @@
 
     bigfoot = {
       x: 168, y: GROUND - 48, w: 30, h: 48, vx: 0, vy: 0, face: 1,
-      onGround: false, swing: 0, cool: 0, anim: 0, step: 0
+      onGround: false, swing: 0, cool: 0, anim: 0, step: 0, mark: null,
+      // he is not a boss, but he is in the fight: his own health, his own bar
+      hp: 520 + (g.levelIndex || 0) * 30, maxHp: 520 + (g.levelIndex || 0) * 30,
+      hurt: 0, down: 0
     };
+    bfShownHp = bigfoot.maxHp;
 
     if (done) {
       g.enemies = [];
@@ -262,6 +273,9 @@
     prize = null;
     talkQ = []; talkT = 0; talkLine = '';
     bark = null; barkT = 0;
+    returnT = -1;
+    leaving = false;
+    bfShownHp = 0;
     if (g) g.fogActive = false;
   }
 
@@ -281,8 +295,8 @@
   function talk(lines) {
     if (!lines || !lines.length) return;
     talkQ = lines.slice();
-    talkT = 0;
     talkLine = talkQ.shift();
+    talkT = TALK_TIME;          // the timer starts with the line, not after it
     talkWho = 'BIGFOOT';
   }
 
@@ -311,6 +325,31 @@
   // ---------------------------------------------------------------- the fight
   function hitPlayers(g, box, dmg, mult, src) {
     for (const q of playersInHit(g, box)) damagePlayer(g, dmg * (mult || 1), src, q);
+    // the big man is in the fight too: a blow that reaches him costs him health
+    const bf = bigfoot;
+    if (bf && !done && bf.down <= 0) {
+      const bx = bf.x + 3, by = bf.y + 4, bw = bf.w - 6, bh = bf.h - 4;
+      if (box.x < bx + bw && box.x + box.w > bx && box.y < by + bh && box.y + box.h > by) {
+        hurtBigfoot(g, dmg * (mult || 1), src);
+      }
+    }
+  }
+
+  function hurtBigfoot(g, dmg) {
+    const bf = bigfoot;
+    if (!bf || bf.down > 0 || bf.hp <= 0) return false;
+    const n = Math.max(1, Math.round(dmg));
+    bf.hp = Math.max(0, bf.hp - n);
+    bf.hurt = 0.22;
+    try { floatText(g, bf.x + bf.w / 2, bf.y - 6, '-' + n, '#ffd76a', 7); } catch (e) { /* no world */ }
+    if (bf.hp <= 0) {
+      bf.down = 3.4;
+      bf.hurt = 0.4;
+      spark(g, bf.x + bf.w / 2, bf.y + 20, 18, '#ffd76a', 150, 0.7);
+      say('miss');
+      banner('BIGFOOT IS WINDED', 'HE IS NOT OUT  ·  COVER HIM', '#ff9a6a');
+    }
+    return true;
   }
 
   function luchadorAI(g, e, dt) {
@@ -581,6 +620,7 @@
     reyDeath = { t: 0, x: b.x, y: b.y, face: b.face, color: b.color };
     done = true;
     stage = 'won';
+    returnT = 0;                 // the door home is on a clock now
     if (roomRef) roomRef.cleared = true;
     if (g.level) {
       g.level.gateOpen = true;
@@ -615,11 +655,16 @@
     if (talkT > 0) {
       talkT -= dt;
       if (talkT <= 0) {
-        if (talkQ.length) { talkLine = talkQ.shift(); talkT = 4.6; }
-        else talkLine = '';
+        // the next line takes over; the last one leaves an empty box
+        if (talkQ.length) { talkLine = talkQ.shift(); talkT = TALK_TIME; }
+        else { talkLine = ''; talkT = 0; }
       }
     }
     if (barkT > 0) { barkT -= dt; if (barkT <= 0) bark = null; }
+    if (bigfoot) {
+      if (bigfoot.hurt > 0) bigfoot.hurt -= dt;
+      bfShownHp += (bigfoot.hp - bfShownHp) * Math.min(1, dt * 8);
+    }
 
     if (reyDeath) {
       reyDeath.t += dt;
@@ -627,6 +672,23 @@
 
     const p = g.player;
     if (!p) return;
+
+    // the victory beat: once Rey is down and the last words are said, the
+    // event ends itself. The door home stays open for anyone who walks to it.
+    if (returnT >= 0 && done && !leaving) {
+      returnT += dt;
+      const quiet = !talkLine && !talkQ.length;
+      if ((returnT > 2 && quiet) || returnT > 17) {
+        leaving = true;
+        if (g.mode === 'play' && !p.dead && window.__secret && window.__secret.leave) {
+          window.__secret.leave();
+        } else {
+          leaving = false;             // a death screen or a menu owns the frame
+        }
+        return;
+      }
+    }
+
     stageTalk(p.x);
 
     // the boss music follows the fight, and the arena keeps its own silence
@@ -653,6 +715,23 @@
     if (bf.cool > 0) bf.cool -= dt;
     const wasSwing = bf.swing;
     if (bf.swing > 0) bf.swing = Math.max(0, bf.swing - dt);
+
+    // a winded big man takes a knee, then gets back into the fight
+    if (bf.down > 0) {
+      bf.down -= dt;
+      bf.vx = approach(bf.vx, 0, 900 * dt);
+      bf.vy += (g.level.gravity || GRAV) * dt;
+      moveEntity(bf, dt, g.level.plats);
+      if (bf.down <= 0) {
+        bf.down = 0;
+        bf.hp = Math.round(bf.maxHp * 0.55);
+        bf.cool = 1;
+        spark(g, bf.x + bf.w / 2, bf.y + 20, 20, '#9fe86a', 170, 0.8);
+        floatText(g, bf.x + bf.w / 2, bf.y - 10, 'BACK UP', '#9fe86a', 8);
+        say('pickup');
+      }
+      return;
+    }
 
     const knight = nearestPlayer(g, bf.x) || g.player;
     if (!knight || knight.dead) return;
@@ -700,13 +779,18 @@
       bf.cool = 1.05;
       bf.swing = 0.3;
       bf.face = prey.x < bf.x ? -1 : 1;
+      bf.mark = prey;              // the swing keeps the target it started on
       say('swing');
     }
-    if (wasSwing > 0.16 && bf.swing <= 0.16 && prey) {
-      if (prey.rey) damageBoss(g, prey, 8 + g.levelIndex, bf.x, false);
-      else damageEnemy(g, prey, 13 + g.levelIndex * 2, bf.x, false);
-      say('hit');
-      spark(g, prey.x + prey.w / 2, prey.y + 12, 8, '#ffe9a8', 110, 0.3);
+    if (wasSwing > 0.16 && bf.swing <= 0.16) {
+      const hit = bf.mark;
+      bf.mark = null;
+      if (hit && !hit.dead && Math.abs((hit.x + hit.w / 2) - (bf.x + bf.w / 2)) < 150) {
+        if (hit.rey) damageBoss(g, hit, 8 + g.levelIndex, bf.x, false);
+        else damageEnemy(g, hit, 13 + g.levelIndex * 2, bf.x, false);
+        say('hit');
+        spark(g, hit.x + hit.w / 2, hit.y + 12, 8, '#ffe9a8', 110, 0.3);
+      }
     }
 
     bf.vy += (g.level.gravity || GRAV) * dt;
@@ -1200,6 +1284,21 @@
     ctx.restore();
   }
 
+  function drawBigfootBar(g) {
+    const bf = bigfoot;
+    if (!bf || done) return;
+    if (typeof hvBar !== 'function' || typeof hvRgba !== 'function') return;
+    const bw = 236, bx = W / 2 - bw / 2;
+    const by = H - 64 - (typeof TOUCH_UI !== 'undefined' && TOUCH_UI ? 62 : 0);
+    const shown = clamp(bfShownHp / bf.maxHp, 0, 1);
+    rect(bx - 7, by - 19, bw + 14, 29, 'rgba(6,7,11,0.72)');
+    rect(bx - 7, by - 19, bw + 14, 1, hvRgba('#9fe86a', 0.35));
+    text('BIGFOOT', W / 2, by - 17, 7, bf.down > 0 ? '#ffb0a0' : '#c8e8b0', 'center');
+    hvBar(bx, by - 1, bw, 6, Math.round(shown * bf.maxHp), bf.maxHp,
+      bf.down > 0 ? '#7a3a2a' : '#4f7a2a', { ticks: 4, ghost: clamp(bf.hp / bf.maxHp, 0, 1) });
+    if (bf.down > 0) text('WINDED', W / 2, by + 8, 6, '#ff9a6a', 'center');
+  }
+
   function drawDialog(g) {
     if (!talkLine) return;
     const h = 48;
@@ -1316,6 +1415,7 @@
     drawVats(g);
     drawExit(g);
     drawBigfoot(g);
+    drawBigfootBar(g);
     drawDialog(g);
   };
 
@@ -1407,6 +1507,14 @@
     get done() { return !!(done || profile().done || (GAME && GAME.run && GAME.run.lunarDone)); },
     get prize() { return prize; },
     get bigfoot() { return bigfoot ? { x: Math.round(bigfoot.x), y: Math.round(bigfoot.y), swing: +bigfoot.swing.toFixed(2), cool: +bigfoot.cool.toFixed(2), ground: !!bigfoot.onGround } : null; },
+    get bigfootBar() {
+      return bigfoot ? { hp: Math.round(bigfoot.hp), max: bigfoot.maxHp, shown: +bfShownHp.toFixed(1), down: +bigfoot.down.toFixed(2) } : null;
+    },
+    get talkLine() { return talkLine; },
+    get talkLeft() { return (talkLine ? 1 : 0) + talkQ.length; },
+    get returnIn() { return returnT; },
+    hurtBigfoot(n) { return GAME && bigfoot ? hurtBigfoot(GAME, n === undefined ? 40 : n, bigfoot.x) : false; },
+    talk: lines => talk(lines),
     get foes() { return (GAME && GAME.enemies ? GAME.enemies : []).filter(e => e.lunar && !e.dead).length; },
     get back() {
       return back ? { index: back.index, x: back.x, y: back.y, cam: back.cam, level: back.level, bossDefeated: back.bossDefeated } : null;

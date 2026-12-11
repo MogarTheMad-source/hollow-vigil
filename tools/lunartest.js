@@ -177,11 +177,12 @@ scenario('Bigfoot follows the knight and cuts the masked ones', () => {
     GAME.player.x = 500; GAME.player.y = GAME.level.groundY - 40;
     GAME.enemies[0].x = 556; GAME.enemies[0].y = GAME.level.groundY - GAME.enemies[0].h;
     GAME.enemies[0].aggro = true;
-    window.__foeHp0 = GAME.enemies[0].hp;
-    for (var i = 0; i < 240; i++) { GAME.player.iframes = 0; __tick(1/60); }
+    window.__foeHp0 = GAME.enemies.reduce((s, e) => s + e.hp, 0);
+    GAME.player.maxHp = 9000;
+    for (var i = 0; i < 420; i++) { GAME.player.hp = 9000; GAME.player.iframes = 0; __tick(1/60); }
   `);
   check('Bigfoot closed the distance', A.run('Math.abs(__lunar.bigfoot.x - GAME.player.x) < 140') === true, A.run('__lunar.bigfoot'));
-  check('Bigfoot hit a luchador', A.run('GAME.enemies[0].dead || GAME.enemies[0].hp < __foeHp0') === true, A.run('GAME.enemies[0] && GAME.enemies[0].hp'));
+  check('Bigfoot hit a luchador', A.run('GAME.enemies.reduce((s, e) => s + e.hp, 0) < __foeHp0') === true, A.run('GAME.enemies.reduce((s, e) => s + e.hp, 0)'));
   check('Bigfoot is not a boss', A.run('!GAME.boss') === true);
 });
 
@@ -250,6 +251,98 @@ scenario('the wheel, the saved fields and the exact way home', () => {
   check('the camera is back', A.run('Math.abs(GAME.cam.x - ' + before.cam + ') < 2') === true, A.run('({cam: GAME.cam.x, want: ' + before.cam + '})'));
   check('the knight is still alive', A.run('GAME.player.dead') === false);
   check('the wheel survived the trip', A.run('GAME.run.inventory.some(it => it && it.base === "moonwheel")') === true);
+});
+
+// ---------------------------------------------------------------- Bigfoot's bar
+scenario('Bigfoot has a health bar that tracks real damage', () => {
+  const A = boot();
+  enterLunar(A);
+  A.run('GAME.player.hp = 9000; GAME.player.maxHp = 9000; GAME.player.iframes = 9999;');
+  const bar0 = A.run('__lunar.bigfootBar');
+  check('the bar starts full', bar0 && bar0.hp === bar0.max && bar0.max > 400, bar0);
+  check('the shown value starts at full health', bar0 && Math.abs(bar0.shown - bar0.hp) < 1, bar0);
+
+  A.run('__lunar.hurtBigfoot(120);');
+  const bar1 = A.run('__lunar.bigfootBar');
+  check('the bar follows the damage at once', bar1 && bar1.hp === bar0.hp - 120, bar1);
+  A.run('__t(3);');
+  const bar2 = A.run('__lunar.bigfootBar');
+  check('the shown value eases toward the new health', bar2 && bar2.shown > bar2.hp && bar2.shown < bar0.hp, bar2);
+  A.run('__t(30);');
+  check('the shown value catches up smoothly', A.run('Math.abs(__lunar.bigfootBar.shown - __lunar.bigfootBar.hp) < 4') === true, A.run('__lunar.bigfootBar'));
+
+  A.run('__lunar.hurtBigfoot(99999);');
+  const down = A.run('__lunar.bigfootBar');
+  check('he is winded, never removed', down && down.hp === 0 && down.down > 0, down);
+  A.run('__t(240);');
+  const up = A.run('__lunar.bigfootBar');
+  check('he gets back into the fight', up && up.hp > 0 && up.down === 0, up);
+
+  A.run('__lunar.stop();');
+  check('the bar disappears when the encounter ends', A.run('__lunar.bigfootBar') === null && A.run('__lunar.active') === false);
+});
+
+// ---------------------------------------------------------------- dialogue
+scenario('Bigfoot dialogue clears after about three seconds', () => {
+  const A = boot();
+  enterLunar(A);
+  A.run('GAME.player.hp = 9000; GAME.player.maxHp = 9000; GAME.player.iframes = 9999;');
+  const first = A.run('__lunar.talkLine');
+  check('the first line is up', typeof first === 'string' && first.length > 0, first);
+  A.run('__t(170);');
+  check('the line is still up before three seconds', A.run('__lunar.talkLine') === first, A.run('__lunar.talkLine'));
+  A.run('__t(14);');
+  const second = A.run('__lunar.talkLine');
+  check('the next line takes over after about three seconds', !!second && second !== first, second);
+  A.run('__t(3 * 60 * 10);');
+  check('the box empties after the last line', A.run('__lunar.talkLine') === '', A.run('__lunar.talkLine'));
+
+  A.run('__lunar.talk(["One.", "Two."]);');
+  check('new dialogue starts a new timer', A.run('__lunar.talkLine') === 'One.', A.run('__lunar.talkLine'));
+  A.run('__t(185);');
+  check('the new first line also lasts about three seconds', A.run('__lunar.talkLine') === 'Two.', A.run('__lunar.talkLine'));
+  A.run('__t(185);');
+  check('the new box clears too', A.run('__lunar.talkLine') === '');
+});
+
+// ---------------------------------------------------------------- victory return
+scenario('defeating Rey returns the knight to the game by itself', () => {
+  const A = boot();
+  const before = A.run('({ index: GAME.levelIndex, name: GAME.level.def.name, x: Math.round(GAME.player.x) })');
+  enterLunar(A);
+  A.run('GAME.player.x = GAME.level.arenaStart + 120; GAME.player.y = GAME.level.groundY - 40; GAME.player.hp = 9000; GAME.player.maxHp = 9000; __t(240);');
+  check('the champion is here', A.run('!!GAME.boss && GAME.boss.rey === true') === true);
+  A.run('var n = 0; while (GAME.boss && !GAME.boss.dead && n < 40) { damageBoss(GAME, GAME.boss, 120, GAME.player.x, false); n++; }');
+  check('real damage defeats him', A.run('__lunar.done') === true && A.run('!GAME.boss') === true);
+  check('the event is still closing', A.run('__lunar.active') === true);
+  A.run('for (var i = 0; i < 25 * 60 && __lunar.active; i++) __tick(1/60);');
+  check('the event ends itself', A.run('__lunar.active') === false && A.run('__secret.active') === false);
+  check('the campaign level is back', A.run('GAME.level.def.name') === before.name, A.run('GAME.level.def.name'));
+  check('the knight is back at the doorway', A.run('Math.abs(GAME.player.x - ' + before.x + ') < 2') === true, A.run('GAME.player.x'));
+  check('the player has control again', A.run('GAME.mode === "play" && !GAME.player.dead && GAME.player.state !== "hurt"') === true, A.run('({mode:GAME.mode, dead:GAME.player.dead, state:GAME.player.state})'));
+  check('the dialogue is gone', A.run('__lunar.talkLine') === '');
+  A.run('GAME.player.hp = 9000; GAME.player.maxHp = 9000; __t(120);');
+  check('the game keeps running', A.run('GAME.mode') === 'play' && A.run('__lunar.active') === false);
+
+  enterLunar(A);
+  check('the fields stay saved on a second visit', A.run('__lunar.done') === true);
+  A.run('__t(120); GAME.player.x = 40; GAME.player.y = GAME.level.groundY - 40; just.KeyE = true; __tick(1/60);');
+  check('a second visit leaves again', A.run('__lunar.active') === false && A.run('__secret.active') === false);
+});
+
+scenario('a co-op victory brings every knight home', () => {
+  const A = boot();
+  A.run('__party.add(2); __party.add(3); __party.add(4);');
+  enterLunar(A);
+  check('the big man has one bar for the whole party', A.run('__lunar.bigfootBar && __lunar.bigfootBar.hp === __lunar.bigfootBar.max') === true, A.run('__lunar.bigfootBar'));
+  A.run('GAME.player.x = GAME.level.arenaStart + 120; GAME.player.y = GAME.level.groundY - 40; GAME.player.hp = 9000; GAME.player.maxHp = 9000; __t(240);');
+  A.run('for (const q of [GAME.p2, GAME.p3, GAME.p4]) { q.hp = 9000; q.maxHp = 9000; }');
+  A.run('var n = 0; while (GAME.boss && !GAME.boss.dead && n < 40) { damageBoss(GAME, GAME.boss, 120, GAME.player.x, false); n++; }');
+  A.run('for (const q of [GAME.player, GAME.p2, GAME.p3, GAME.p4]) { q.hp = 9000; q.maxHp = 9000; }');
+  A.run('for (var i = 0; i < 25 * 60 && __lunar.active; i++) __tick(1/60);');
+  check('the whole party is out', A.run('__lunar.active') === false && A.run('__party.count(GAME)') === 4);
+  check('every knight is alive on the campaign level', A.run('[GAME.player, GAME.p2, GAME.p3, GAME.p4].every(q => q && !q.dead) && GAME.mode === "play"') === true);
+  check('each knight still owns one wheel', A.run('[GAME.run, GAME.p2.run, GAME.p3.run, GAME.p4.run].every(r => r.inventory.filter(i => i && i.base === "moonwheel").length === 1)') === true);
 });
 
 // ---------------------------------------------------------------- triple jump
