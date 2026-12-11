@@ -473,6 +473,43 @@ scenario('Chief hands the MA5 over at the start', () => {
   check('a later entry adds no duplicate', run('GAME.run.inventory.filter(i => i && i.base === "ma5").length') === 1);
 });
 
+scenario('the MA5 shows a firing word, not its own name', () => {
+  fresh(2);
+  run('__pelican.enter()');
+  const out = run(`(() => {
+    const rifle = GAME.run.inventory.find(i => i && i.base === 'ma5');
+    equipItem(GAME, rifle);
+    GAME.run.ma5Mag = 32; GAME.run.ma5Reload = 0;
+    GAME.player.stam = 100; GAME.player.state = 'idle'; GAME.player.t = 0;
+    GAME.particles.length = 0;
+    __guns.shoot();
+    const ma5 = GAME.particles.filter(p => p.text).map(p => p.text);
+
+    const shotgun = { uid: 99123, kind: 'weapon', rarity: 1, base: 'shotgun', name: 'Shotgun', firearm: true, dmg: 10, spd: 1, reach: 1 };
+    GAME.run.inventory.push(shotgun);
+    equipItem(GAME, shotgun);
+    GAME.player.stam = 100; GAME.player.state = 'idle'; GAME.player.t = 0;
+    GAME.particles.length = 0;
+    __guns.shoot();
+    const other = GAME.particles.filter(p => p.text).map(p => p.text);
+
+    equipItem(GAME, rifle);
+    GAME.run.ma5Mag = 32; GAME.run.ma5Reload = 0;
+    GAME.player.stam = 100; GAME.player.state = 'idle';
+    GAME.particles.length = 0;
+    keys[__keys.binds.light] = true;
+    for (let i = 0; i < 30; i++) update(1 / 60);
+    keys[__keys.binds.light] = false;
+    const held = GAME.particles.filter(p => p.text === 'BANG').length;
+    return { ma5, other, held, name: rifle.name };
+  })()`);
+  check('the MA5 shot says BANG', out.ma5.indexOf('BANG') >= 0, out);
+  check('the MA5 shot never says MA5', out.ma5.indexOf('MA5') < 0, out.ma5);
+  check('the other firearm still says BOOM', out.other.indexOf('BOOM') >= 0, out.other);
+  check('the held burst repeats the firing word', out.held >= 2, out);
+  check('the rifle keeps its name', out.name === 'MA5 Assault Rifle', out.name);
+});
+
 console.log('');
 if (failures) { console.log(failures + ' CHECK(S) FAILED'); process.exit(1); }
 console.log('ALL PELICAN CHECKS PASSED');

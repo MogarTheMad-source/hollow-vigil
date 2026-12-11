@@ -126,7 +126,7 @@
       rect(cx + p.face * 4, cy - 3, 7, 5, '#d8fbff');
       ctx.globalAlpha = 1;
       spark(g, cx, cy, 3, '#ffffff', 90, 0.1);
-      floatText(g, cx, cy - 10, 'MA5', spec.color, 6);
+      floatText(g, cx, cy - 10, 'BANG', spec.color, 6);
     } else {
       floatText(g, cx, cy - 10, 'BOOM', spec.color, 8);
     }
