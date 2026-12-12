@@ -218,7 +218,7 @@ const chests = run(`(() => {
   }
   return { N, hoard, gb };
 })()`);
-check('the hoard opens on 5% of chests', near(chests.hoard / chests.N, 0.05, 0.008), pct(chests.hoard / chests.N));
+check('the hoard opens on 3% of chests', near(chests.hoard / chests.N, 0.03, 0.008), pct(chests.hoard / chests.N));
 check('the game boy opens on 1% of chests', near(chests.gb / chests.N, 0.01, 0.005), pct(chests.gb / chests.N));
 
 console.log('\nA CHEST CAN ONLY ROLL ONCE');
@@ -283,7 +283,7 @@ const rooms = ['concert', 'poker', 'devroom', 'aquarium', 'disco', 'fortune', 'm
 check('all ten hidden rooms are on the panel', rooms.every(id => diag.ids.indexOf(id) >= 0), diag.ids);
 check('the Bard is on the panel', diag.ids.indexOf('bard') >= 0, diag.ids);
 check('the panel lists 39 events', diag.rows === 39, diag.rows);
-const wanted = { valhalla: 0.01, hell: 0.01, heaven: 0.005, west: 0.03, fish: 0.001, sea: 0.01, dragon: 0.05, gb: 0.01, secret: 0.45, temple: 0.01 };
+const wanted = { valhalla: 0.01, hell: 0.01, heaven: 0.005, west: 0.03, fish: 0.001, sea: 0.01, dragon: 0.03, gb: 0.01, secret: 0.45, temple: 0.01 };
 for (const id of Object.keys(wanted)) {
   check(id + ' shows ' + pct(wanted[id]), diag.chances[id] === wanted[id], diag.chances[id]);
 }
@@ -418,9 +418,9 @@ const count = run(`(() => {
   return { per, total };
 })()`);
 console.log('  chests per level: ' + count.per.join(', ') + '  total ' + count.total);
-const expected = 0.05 * count.total;
-console.log('  hoards per run at 5% a chest: about ' + expected.toFixed(2));
-console.log('  a run with no hoard: ' + pct(Math.pow(0.95, count.total)));
+const expected = 0.03 * count.total;
+console.log('  hoards per run at 3% a chest: about ' + expected.toFixed(2));
+console.log('  a run with no hoard: ' + pct(Math.pow(0.97, count.total)));
 
 console.log('');
 if (failures) {

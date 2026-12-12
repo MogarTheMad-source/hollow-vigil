@@ -48,7 +48,7 @@
     { id: 'ghost', name: 'THE LONELY GHOST', group: 'room', api: '__ghost', chance: 0.01, trigger: 'IN A ROOM' },
     { id: 'fnaf', name: 'THE OLD PIZZERIA', group: 'room', api: '__fnaf', chance: 0.01, trigger: 'IN A ROOM' },
     { id: 'lunar', name: 'LUNAR CHEESE CRISIS', group: 'level', plan: 'lunarPlan', api: '__lunar', chance: 0.00001, trigger: 'LEVEL LOAD' },
-    { id: 'dragon', name: "DRAGON'S HOARD", group: 'chest', api: '__dragon', chance: 0.05, trigger: 'CHEST OPEN' },
+    { id: 'dragon', name: "DRAGON'S HOARD", group: 'chest', api: '__dragon', chance: 0.03, trigger: 'CHEST OPEN' },
     { id: 'gb', name: 'THE GAME BOY', group: 'chest', api: '__gb', chance: 0.01, trigger: 'CHEST OPEN' },
     { id: 'hell', name: 'HELL GATE', group: 'death', api: '__hell', chance: 0.01, trigger: 'DEATH' },
     { id: 'valhalla', name: 'VALHALLA', group: 'death', api: '__valhalla', chance: 0.01, trigger: 'DEATH' },

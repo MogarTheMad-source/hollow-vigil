@@ -173,7 +173,7 @@
       id: 'dragon', name: "Dragon's Hoard", kind: 'WORLD', api: '__dragon',
       desc: 'A world of gold inside a chest. The dragon can become a friend.',
       enter: () => api('__dragon').enter(), exit: () => api('__dragon').leave(),
-      status: () => api('__dragon').active ? 'ACTIVE' : 'idle', chance: 0.05,
+      status: () => api('__dragon').active ? 'ACTIVE' : 'idle', chance: 0.03,
       companion: () => api('__dragon').summon()
     },
     {

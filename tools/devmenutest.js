@@ -169,7 +169,7 @@ scenario('registry and normal odds', () => {
   check('hunter odds', run('__hunter.chance') === 0.01);
   check('pirate odds', run('__pirates.chance') === 0.10);
   check('hell odds', run('__hell.chance') === 0.01);
-  check('hoard odds', run('__dragon.chance') === 0.05);
+  check('hoard odds', run('__dragon.chance') === 0.03);
   check('west odds', run('__west.chance') === 0.03);
   check('ufo odds', run('__ufo.chance') === 0.01);
   check('sea odds', run('__sea.chance') === 0.01);

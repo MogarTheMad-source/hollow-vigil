@@ -184,7 +184,7 @@ scenario('a chest can open the hoard', () => {
     return { N, hits };
   })()`);
   const rate = out.hits / out.N;
-  check('about 1 chest in 20 opens the hoard', out.hits > 0 && near(rate, 0.05, 0.017), pct(rate) + ' of ' + out.N);
+  check('about 3 chests in 100 open the hoard', out.hits > 0 && near(rate, 0.03, 0.017), pct(rate) + ' of ' + out.N);
 });
 
 scenario('a keeper waits after half the bosses', () => {

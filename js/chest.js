@@ -1,19 +1,22 @@
 /* Hollow Vigil: the hoard chest.
-   One chest in twenty is a trap: the lid opens and the knight falls into a
-   world of gold. Goblins guard the piles; the hoard dragon guards the rest.
+   Three chests in a hundred are a trap: the lid opens and the knight falls into
+   a world of gold. Goblins guard the piles; the hoard dragon guards the rest.
    Cut the dragon to half his health and he throws the knight back out, but he
    remembers. From then on he is a friend: R calls him once per level to fight
-   at your side, and the next chest that pulls you in is peaceful. */
+   at your side, and the next chest that pulls you in is peaceful. Once the
+   dragon is confirmed in the summons book, the event is complete for that
+   player and the chest stops rolling for it. */
 (function () {
   'use strict';
   if (typeof GAME === 'undefined' || typeof openChest !== 'function') return;
   if (typeof createEnemy !== 'function' || typeof createBoss !== 'function') return;
 
-  const CHANCE = 0.05;      // one chest in twenty
+  const CHANCE = 0.03;      // three chests in one hundred
   const SWAP_AT = 0.5;      // the dragon throws you out at half health
   const EJECT_WAIT = 1.6;   // seconds of roar before the throw
   const SUMMON_TIME = 20;   // seconds the friend fights
   const FRIEND_STORE = 'hv-dragon-v1';
+  const DONE_STORE = 'hv-dragon-done-v1';   // per save slot, by player number
 
   let inHoard = false;      // inside the chest world
   let back = null;          // where the knight opened the chest
@@ -23,13 +26,15 @@
   let friend = readFriend();
 
   // the dragon is a friend of one save slot, not of the whole browser
-  function friendKey() {
+  function slotNo() {
     try {
       const sv = window.__save;
-      const n = (sv && sv.active) ? sv.active() : 0;
-      return FRIEND_STORE + '-s' + n;
-    } catch (e) { return FRIEND_STORE + '-s0'; }
+      return (sv && sv.active) ? (sv.active() | 0) : 0;
+    } catch (e) { return 0; }
   }
+
+  function friendKey() { return FRIEND_STORE + '-s' + slotNo(); }
+  function doneKey() { return DONE_STORE + '-s' + slotNo(); }
 
   // true only when this slot's book already holds the dragon page
   function bookHasDragon() {
@@ -72,6 +77,92 @@
         localStorage.setItem(FRIEND_STORE, friend ? '1' : '0');
       }
     } catch (e) { /* private mode */ }
+  }
+
+  // ---------------------------------------------------------------- completion
+  // A saved completion belongs to one player in one save slot. The dragon is
+  // only ever in Player 1's summons book, so a co-op partner is never marked
+  // complete just because Player 1 finished the fight.
+  let doneBy = {};
+  let seenDoneKey = null;
+  let hoardWho = 1;             // the player who opened this chest
+
+  function readDone() {
+    const out = {};
+    try {
+      if (typeof localStorage === 'undefined') return out;
+      const raw = localStorage.getItem(doneKey());
+      const d = raw ? JSON.parse(raw) : null;
+      if (d && typeof d === 'object') {
+        for (const w of [1, 2, 3, 4]) if (d[w] === true || d[String(w)] === true) out[w] = true;
+      }
+    } catch (e) { /* broken record: no completion is safer than a false one */ }
+    return out;
+  }
+
+  function syncDone() {
+    const k = doneKey();
+    if (k !== seenDoneKey) { seenDoneKey = k; doneBy = readDone(); }
+    return doneBy;
+  }
+
+  function isDone(who) {
+    syncDone();
+    return !!doneBy[clamp(who | 0, 1, 4)];
+  }
+
+  function markDone(who) {
+    syncDone();
+    const w = clamp(who | 0, 1, 4);
+    if (doneBy[w]) return false;             // never register the same reward twice
+    const next = Object.assign({}, doneBy);
+    next[w] = true;
+    try {
+      if (typeof localStorage === 'undefined') return false;
+      localStorage.setItem(doneKey(), JSON.stringify(next));
+    } catch (e) { return false; }
+    doneBy = next;
+    return true;
+  }
+
+  function clearDone() {
+    doneBy = {};
+    seenDoneKey = doneKey();
+    try { if (typeof localStorage !== 'undefined') localStorage.removeItem(doneKey()); } catch (e) { /* private mode */ }
+  }
+
+  function playerNo(g, p) {
+    try {
+      if (window.__party && window.__party.whoOf) {
+        const w = window.__party.whoOf(g, p);
+        if (w) return clamp(w, 1, 4);
+      }
+    } catch (e) { /* older build */ }
+    return 1;
+  }
+
+  // the only proof that the dragon was added to a player's summons book
+  function summonHasDragon(who) {
+    try {
+      const s = window.__summon;
+      if (!s || typeof s.listFor !== 'function') return false;
+      const list = s.listFor(clamp(who | 0, 1, 4)) || [];
+      return list.indexOf('dragon') >= 0;
+    } catch (e) { return false; }
+  }
+
+  function completeFromSummons(who) {
+    const w = clamp(who | 0, 1, 4);
+    if (!summonHasDragon(w)) return false;
+    return markDone(w);
+  }
+
+  // an older save can already own the dragon. Repair its completion only when
+  // the summons book really lists it; never hand out a second dragon.
+  function repairDone() {
+    syncFriend();
+    if (!friend) return false;
+    return completeFromSummons(1);
   }
 
   function say(s) {
@@ -152,9 +243,10 @@
     };
   }
 
-  function enterHoard(g) {
+  function enterHoard(g, who) {
     if (inHoard || !g || !g.run || !g.player || !g.level) return false;
     if (window.__dragon && window.__dragon.disabled) return false;
+    hoardWho = clamp(who | 0, 1, 4) || 1;
     const p = g.player;
     back = {
       level: g.level, index: g.levelIndex, boss: g.boss, bossDefeated: g.bossDefeated,
@@ -228,6 +320,8 @@
     g.mode = 'play';
     if (kind === 'eject') {
       setFriend(true);
+      // the fight only counts once the dragon is really in this player's book
+      completeFromSummons(hoardWho);
       banner('THE DRAGON THROWS YOU OUT', 'HE WILL REMEMBER YOU  ·  R SUMMONS HIM ONCE A LEVEL', '#ff8a3d');
       say('bossdie');
     } else {
@@ -353,14 +447,18 @@
   }
 
   const baseOpenChest = openChest;
-  openChest = function (g, c) {
+  openChest = function (g, c, who) {
     if (c && c.opened) return;          // an empty chest is not a new chance
-    baseOpenChest(g, c);
+    baseOpenChest(g, c, who);
     if (!g || !g.player || g.mode !== 'play' || inHoard || !g.level) return;
+    const opener = who || g.player;
+    const n = playerNo(g, opener);
+    repairDone();                        // old saves that already own the dragon
+    if (isDone(n)) return;               // this player has finished the event
     if (window.__dragon && window.__dragon.disabled) return;
     if (eventBusy()) return;
     if (Math.random() >= ngChance(CHANCE)) return;
-    enterHoard(g);
+    enterHoard(g, n);
   };
 
   const basePlayerDie = playerDie;
@@ -399,7 +497,10 @@
     eject = null;
     ally = null;
     summonUsed = false;
+    hoardWho = 1;
     baseLoadLevel(i, fresh);
+    syncDone();
+    repairDone();
   };
 
   const baseUpdate = update;
@@ -629,12 +730,15 @@
     get ally() { return ally; },
     get used() { return summonUsed; },
     get back() { return back ? { index: back.index, x: back.x, y: back.y } : null; },
-    enter: () => enterHoard(GAME),
+    get completed() { return isDone(1); },
+    completedFor: who => isDone(who),
+    get who() { return hoardWho; },
+    enter: () => enterHoard(GAME, 1),
     leave: () => leaveHoard(GAME, 'friend'),
     summon: () => summon(GAME),
     setFriend: v => setFriend(!!v),
-    sync: () => syncFriend(),
+    sync: () => { syncFriend(); syncDone(); repairDone(); return friend; },
     dismiss: () => { ally = null; return true; },
-    reset: () => { setFriend(false); summonUsed = false; ally = null; }
+    reset: () => { setFriend(false); clearDone(); summonUsed = false; ally = null; hoardWho = 1; }
   };
 })();

@@ -83,7 +83,7 @@ const STORE = makeStore({ 'hv-dragon-v1': '0', 'hv-dragon-v1-s1': '0' });
 scenario('a chest can drop the knight into the hoard', () => {
   const A = page(STORE);
   A.run('startNewGame(); GAME.mode = "play"; __dragon.reset();');
-  check('the chance is one chest in twenty', A.run('__dragon.chance') === 0.05, A.run('__dragon.chance'));
+  check('the chance is three chests in a hundred', A.run('__dragon.chance') === 0.03, A.run('__dragon.chance'));
   const ok = A.run('__dragon.enter()');
   check('the hoard opens', ok === true && A.run('__dragon.active') === true);
   check('the level is the hoard', A.run('GAME.level.def.name') === 'The Hoard', A.run('GAME.level.def.name'));
@@ -133,6 +133,54 @@ scenario('a killing blow only takes him to half, and he throws you out', () => {
   check('the friend belongs to this slot', A.run('localStorage.getItem("hv-dragon-v1-s" + __save.active())') === '1', A.run('__save.active()'));
   check('the banner says so', /SUMMON/i.test(A.run('(GAME.banner && GAME.banner.sub) || ""')), A.run('GAME.banner'));
   check('the hoard boss is not left behind', A.run('GAME.boss ? GAME.boss.name : null') !== 'Hoard Dragon', A.run('GAME.boss && GAME.boss.name'));
+  check('the dragon is in the summons book', A.run('__summon.listFor(1).indexOf("dragon") >= 0') === true, A.run('__summon.listFor(1)'));
+  check('the event is complete', A.run('__dragon.completed') === true);
+  check('completion is stored for this slot', A.run('JSON.parse(localStorage.getItem("hv-dragon-done-v1-s" + __save.active()) || "{}")[1]') === true);
+  check('a co-op partner is not completed', A.run('__dragon.completedFor(2)') === false);
+  const prof = A.run('__save.profile()');
+  check('the save profile carries completion', prof['hv-dragon-done-v1-s' + A.run('__save.active()')] === '{"1":true}', prof['hv-dragon-done-v1-s' + A.run('__save.active()')]);
+});
+
+scenario('a completed hoard does not roll again, and survives a restart', () => {
+  const store = makeStore({ 'hv-dragon-v1': '0', 'hv-dragon-v1-s1': '0' });
+  const A = page(store);
+  A.run('startNewGame(); GAME.mode = "play"; __dragon.reset(); __dragon.disabled = false; __dragon.enter();');
+  A.run('GAME.boss.hp = GAME.boss.maxHp * 0.8 | 0; damageBoss(GAME, GAME.boss, GAME.boss.maxHp * 2, 0, false); for (let i = 0; i < 140; i++) __tick(1/60);');
+  check('the first fight completes the event', A.run('__dragon.completed') === true);
+  const out = A.run(`(() => {
+    const g = GAME;
+    g.mode = 'play';
+    const c = { x: g.player.x, y: g.player.y, opened: false, item: g.run.inventory[0] };
+    g.level.chests = [c];
+    const r = Math.random;
+    Math.random = () => 0.0001;
+    openChest(g, c);
+    Math.random = r;
+    return { active: __dragon.active, opened: c.opened, gold: g.run.gold };
+  })()`);
+  check('no new hoard opens', out.active === false, out);
+  check('the chest still opens normally', out.opened === true && out.gold > 0, out);
+
+  const B = page(store);
+  B.run('startNewGame(); GAME.mode = "play";');
+  check('a restart keeps the completion', B.run('__dragon.completed') === true);
+  check('the dragon is still a friend', B.run('__dragon.friend') === true);
+  check('there is only one dragon in the book', B.run('__summon.listFor(1).filter(x => x === "dragon").length') === 1, B.run('__summon.listFor(1)'));
+  check('the partner is still independent', B.run('__dragon.completedFor(2)') === false);
+});
+
+scenario('a failed summons registration does not complete the event', () => {
+  const store = makeStore({ 'hv-dragon-v1': '0', 'hv-dragon-v1-s1': '0' });
+  const A = page(store);
+  A.run('startNewGame(); GAME.mode = "play"; __dragon.reset(); __dragon.enter();');
+  A.run('globalThis.__realList = __summon.listFor; __summon.listFor = () => [];');
+  A.run('GAME.boss.hp = GAME.boss.maxHp * 0.8 | 0; damageBoss(GAME, GAME.boss, GAME.boss.maxHp * 2, 0, false); for (let i = 0; i < 140; i++) __tick(1/60);');
+  check('the dragon is still a friend', A.run('__dragon.friend') === true);
+  check('the event is not complete', A.run('__dragon.completed') === false);
+  check('nothing was recorded', A.run('localStorage.getItem("hv-dragon-done-v1-s" + __save.active())') === null, A.run('localStorage.getItem("hv-dragon-done-v1-s" + __save.active())'));
+  A.run('__summon.listFor = __realList; __dragon.sync();');
+  check('the real book repairs the safe completion', A.run('__dragon.completed') === true);
+  check('the repair grants no second dragon', A.run('__summon.listFor(1).filter(x => x === "dragon").length') === 1);
 });
 
 // ---------------------------------------------------------------- the summon
@@ -173,6 +221,7 @@ scenario('R calls the dragon, R sends him home, and he fights the boss too', () 
 scenario('the next chest is peaceful', () => {
   const A = page(makeStore({ 'hv-dragon-v1': '1', 'hv-dragon-v1-s1': '1' }));
   A.run('startNewGame(); GAME.mode = "play"; __dragon.enter();');
+  check('an old friend is completed from the book', A.run('__dragon.completed') === true);
   check('no boss waits this time', A.run('GAME.boss') === null, A.run('GAME.boss && GAME.boss.name'));
   check('the dragon greets you', A.run('GAME.banner && GAME.banner.text') === 'THE HOARD REMEMBERS YOU', A.run('GAME.banner && GAME.banner.text'));
   check('the gold is there to take', A.run('GAME.level.piles.length') >= 6, A.run('GAME.level.piles.length'));

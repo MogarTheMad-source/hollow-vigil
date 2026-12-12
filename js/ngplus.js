@@ -188,7 +188,7 @@
     'kraken-seen': 0.01, 'giant-seen': 0.01, 'pelican-abduct': 0.01,
     'mimic-stalk': 0.01, 'clover-rainbow': 0.01, 'rancor-pit': 0.01,
     heaven: 0.005, pirates: 0.10, past: 0.10, rift: 0.15,
-    west: 0.03, hoard: 0.05, secret: 0.45, lunar: 0.00001
+    west: 0.03, hoard: 0.03, secret: 0.45, lunar: 0.00001
   };
 
   function eventStats() {

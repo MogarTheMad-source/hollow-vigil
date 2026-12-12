@@ -733,7 +733,7 @@ scenario('hell after a death, the warden, and the portal to level 3', () => {
 
 scenario('the hoard chest and the dragon friend', () => {
   run('startNewGame(); __game.mode = "play"; __pirates.disabled = true; __hell.disabled = true; __dragon.disabled = true; __dragon.reset();');
-  check('the trap chance is one in twenty', run('__dragon.chance') === 0.05, run('__dragon.chance'));
+  check('the trap chance is three in a hundred', run('__dragon.chance') === 0.03, run('__dragon.chance'));
   check('the dragon starts as a stranger', run('__dragon.friend') === false);
 
   run('__dragon.disabled = false;');

@@ -593,7 +593,7 @@ scenario('event probabilities are unchanged', () => {
     bride: __bride.chance, mimic: __mimic.chance, giant: __giant.chance, kraken: __kraken.chance,
     pelican: __pelican.chance, clover: __clover.chance, vhDeath: __valhalla.RATE_DEATH, vhBoss: __valhalla.RATE_BOSS
   }))()`);
-  const want = { rift: 0.15, past: 0.10, hunter: 0.01, pirate: 0.10, hell: 0.01, hoard: 0.05,
+  const want = { rift: 0.15, past: 0.10, hunter: 0.01, pirate: 0.10, hell: 0.01, hoard: 0.03,
     west: 0.03, gb: 0.01, bride: 0.01, mimic: 0.01, giant: 0.01, kraken: 0.01, pelican: 0.01,
     clover: 0.01, vhDeath: 0.01, vhBoss: 0.15 };
   for (const k of Object.keys(want)) check('chance ' + k + ' is ' + want[k], p[k] === want[k], p[k]);
