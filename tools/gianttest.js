@@ -194,8 +194,8 @@ scenario('the giant falls, the armor is in the ruins and it equips', () => {
   check('the ruins are left', run('__giant.stage') === 'remains', run('__giant.stage'));
   check('the level boss can come back', run('GAME.boss') === null);
   check('the journal has the boss', run('__journal.has("giant-boss")') === true);
-  check('it sits under random event bosses', run('__journal.entries.find(e => e.id === "giant-boss").cat') === 'eventbosses');
-  check('no campaign boss was added', run('__journal.entries.filter(e => e.cat === "main").length') === 13);
+  check('it sits under the bestiary', run('__journal.entries.find(e => e.id === "giant-boss").cat') === 'bestiary');
+  check('no campaign boss was added', run('__journal.entries.filter(e => e.cat === "bestiary" && e.id.indexOf("main-") === 0).length') === 13);
   const got = run('__giant.collect()');
   check('the armor is taken', got === true);
   const pieces = run('GAME.run.inventory.filter(i => i && i.giant).map(i => i.base).sort().join(",")');

@@ -188,12 +188,12 @@ scenario('the T-45 armor and both bonuses', () => {
   const A = page(STORE);
   A.run('startNewGame(); __wasteland.enter(); GAME.player.x = GAME.level.arenaStart + 120; GAME.player.y = GAME.level.groundY - 40; __tick(1/60);');
   A.run('for (let i = 0; i < 90; i++) __tick(1/60);');
-  const before = A.run('({ boons: JSON.stringify(GAME.run.boons), helmets: __helmets.bosses.length, main: __journal.entries.filter(e => e.cat === "main" && __journal.has(e.id)).length })');
+  const before = A.run('({ boons: JSON.stringify(GAME.run.boons), helmets: __helmets.bosses.length, main: __journal.entries.filter(e => e.cat === "bestiary" && e.id.indexOf("main-") === 0 && __journal.has(e.id)).length })');
   A.run('damageBoss(GAME, GAME.boss, 99999, 0, false);');
   check('the king falls', A.run('GAME.boss.dead') === true);
   check('no campaign boons from him', A.run('JSON.stringify(GAME.run.boons)') === before.boons, [before.boons, A.run('JSON.stringify(GAME.run.boons)')]);
   check('no campaign helmet from him', A.run('__helmets.bosses.length') === before.helmets, [before.helmets, A.run('__helmets.bosses.length')]);
-  check('no campaign journal page from him', A.run('__journal.entries.filter(e => e.cat === "main" && __journal.has(e.id)).length') === before.main);
+  check('no campaign journal page from him', A.run('__journal.entries.filter(e => e.cat === "bestiary" && e.id.indexOf("main-") === 0 && __journal.has(e.id)).length') === before.main);
   check('the way home opens', A.run('GAME.level.gateOpen') === true);
   check('the armor is in the pack', !!A.run('__wasteland.armor'));
   const it = A.run('__wasteland.armor');
@@ -273,8 +273,8 @@ scenario('the journal and the save', () => {
   A.run('GAME.player.x = GAME.level.arenaStart + 120; GAME.player.y = GAME.level.groundY - 40; __tick(1/60); for (let i = 0; i < 90; i++) __tick(1/60); damageBoss(GAME, GAME.boss, 99999, 0, false); __tick(1/60);');
   check('the king page is written', A.run('__journal.has("raiderking")') === true);
   const king = A.run('__journal.entries.filter(e => e.id === "raiderking")[0]');
-  check('the king sits under random event bosses', king.cat === 'eventbosses', king.cat);
-  check('the king is not a campaign boss', A.run('__journal.entries.filter(e => e.cat === "main").length') === 13);
+  check('the king sits under the bestiary', king.cat === 'bestiary', king.cat);
+  check('the king is not a campaign boss', A.run('__journal.entries.filter(e => e.cat === "bestiary" && e.id.indexOf("main-") === 0).length') === 13);
 
   // a new page on the same store keeps the armor
   const B = page(store);
@@ -306,7 +306,7 @@ scenario('nothing else moved', () => {
   check('the fish is still there', A.run('__fish.chance') === 0.001);
   check('the old west is still there', A.run('__west.chance') === 0.03);
   check('hell is still there', A.run('__hell.chance') === 0.01);
-  check('the journal has its nine sections', A.run('__journal.cats.length') === 9, A.run('__journal.cats.length'));
+  check('the journal has its seven shelves', A.run('__journal.cats.length') === 7, A.run('__journal.cats.length'));
 });
 
 console.log('\n' + (failures ? failures + ' CHECK(S) FAILED' : 'ALL WASTELAND CHECKS PASSED'));

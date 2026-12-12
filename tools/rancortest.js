@@ -356,12 +356,12 @@ scenario('the journal knows the pit', () => {
     const ev = e.filter(x => x.id === 'rancor-pit')[0];
     const boss = e.filter(x => x.id === 'rancor')[0];
     const claw = e.filter(x => x.id === 'rancor-claw')[0];
-    const mains = e.filter(x => x.cat === 'eventbosses' && /RANCOR/i.test(x.title || '')).length;
+    const mains = e.filter(x => x.cat === 'bestiary' && /RANCOR/i.test(x.title || '')).length;
     return { ev: ev ? ev.cat : null, boss: boss ? boss.cat : null, claw: claw ? claw.cat : null, mains: mains, text: ev ? ev.text : '' };
   })()`);
-  check('the event page is under random events', j.ev === 'events', j);
-  check('the Rancor is a random event boss', j.boss === 'eventbosses', j);
-  check('the claw has a weapon page', j.claw === 'weapons', j);
+  check('the event page is under events', j.ev === 'events', j);
+  check('the Rancor is in the bestiary', j.boss === 'bestiary', j);
+  check('the claw has an inventory page', j.claw === 'inventory', j);
   check('the page tells the story', /Fell into a pit/i.test(j.text) && /claw/i.test(j.text), j.text);
   check('the campaign boss list is still thirteen', page.run('LEVELS.length') === 13, page.run('LEVELS.length'));
 });

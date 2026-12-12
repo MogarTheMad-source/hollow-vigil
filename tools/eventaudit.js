@@ -331,8 +331,9 @@ const roomRoll = run(`(() => {
   return { plain, hit };
 })()`);
 check('an ordinary room opens', roomRoll.plain.got === true);
+// the lunar crisis is a level event with its own plan, not one of the ten rooms
 check('an ordinary room rolls every variant once',
-  rooms.every(id => roomRoll.plain.rooms[id].rolls === 1 && roomRoll.plain.rooms[id].hits === 0),
+  rooms.filter(id => id !== 'lunar').every(id => roomRoll.plain.rooms[id].rolls === 1 && roomRoll.plain.rooms[id].hits === 0),
   roomRoll.plain.rooms);
 check('a room opens on its own roll', roomRoll.hit.got === true, roomRoll.hit.got);
 check('the winner is counted as a hit',

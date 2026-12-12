@@ -164,6 +164,8 @@
       }
       for (const k in keep) s.setItem(k, String(keep[k]));
       if (window.__ng && window.__ng.refresh) window.__ng.refresh();
+      // the journal is one book per slot: read the book that just arrived
+      if (window.__journal && window.__journal.reload) window.__journal.reload();
       return true;
     } catch (e) { return false; }
   }

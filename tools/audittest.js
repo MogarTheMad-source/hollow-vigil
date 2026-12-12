@@ -121,7 +121,7 @@ scenario('project inventory', () => {
     names: LEVELS.map(l => l.name),
     bosses: LEVELS.map(l => l.boss.name),
     ais: LEVELS.map(l => l.boss.ai),
-    main: __journal.entries.filter(e => e.cat === 'main').length,
+    main: __journal.entries.filter(e => e.cat === 'bestiary' && e.id.indexOf('main-') === 0).length,
     cats: __journal.cats.map(c => c.id),
     relics: RELIC_BASE.length,
     weapons: WEAPON_BASE.length,
@@ -137,8 +137,8 @@ scenario('project inventory', () => {
   check('13 named bosses', out.bosses.length === 13 && out.bosses.every(n => n && n.length > 3), out.bosses);
   check('boss archetypes vary', new Set(out.ais).size >= 5, out.ais);
   check('13 main journal pages', out.main === 13, out.main);
-  check('9 journal sections', out.cats.length === 9, out.cats);
-  check('the sections are in order', out.cats.join(',') === 'main,eventbosses,weapons,enemies,companions,unlocks,sidequests,events,discoveries', out.cats);
+  check('7 journal sections', out.cats.length === 7, out.cats);
+  check('the sections are in order', out.cats.join(',') === 'discoveries,characters,quests,events,bestiary,inventory,history', out.cats);
   check('7 relics, 14 weapons, 4 armors', out.relics === 7 && out.weapons === 14 && out.armor === 4, out);
   check('6 spells', out.spells >= 6, out.spells);
   check('7 helmets', out.helmets === 7, out.helmets);
@@ -383,7 +383,7 @@ scenario('companions: dragon, doc, beatrix, chief, creature', () => {
 
 scenario('journal structure and hidden pages', () => {
   const out = run(`(() => ({
-    main: __journal.entries.filter(e => e.cat === 'main').length,
+    main: __journal.entries.filter(e => e.cat === 'bestiary' && e.id.indexOf('main-') === 0).length,
     cats: __journal.cats.map(c => c.id),
     dupes: (() => { const ids = __journal.entries.map(e => e.id); return ids.filter((id, i) => ids.indexOf(id) !== i); })(),
     noArt: __journal.entries.filter(e => !e.art).length,
@@ -391,7 +391,7 @@ scenario('journal structure and hidden pages', () => {
     total: __journal.total
   }))()`);
   check('13 main pages', out.main === 13, out.main);
-  check('9 sections in order', out.cats.join(',') === 'main,eventbosses,weapons,enemies,companions,unlocks,sidequests,events,discoveries', out.cats);
+  check('7 sections in order', out.cats.join(',') === 'discoveries,characters,quests,events,bestiary,inventory,history', out.cats);
   check('no duplicate pages', out.dupes.length === 0, out.dupes);
   check('every page has art', out.noArt === 0, out.noArt);
   check('an unseen page stays hidden', out.odin === false, out.odin);

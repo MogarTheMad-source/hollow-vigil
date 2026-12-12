@@ -275,6 +275,7 @@
     friendSel = 0;
     smithMsg = '';
     saleStep = -1;
+    try { if (window.__journal && window.__journal.record) window.__journal.record('hollow-keep', true); } catch (e) { /* no book */ }
     shopMsg = '';
     postHp = POST_HP;
     postHits = 0;
@@ -649,6 +650,9 @@
     talk = { id: s.id, page: 0 };
     showTalkLine();
     say('swing');
+    if (s.id === 'smith') {
+      try { if (window.__journal && window.__journal.record) window.__journal.record('blacksmith', true); } catch (e) { /* no book */ }
+    }
     return true;
   }
 

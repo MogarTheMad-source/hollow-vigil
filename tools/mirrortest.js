@@ -263,7 +263,7 @@ scenario('the shard is offered once and saves forever', () => {
   check('it goes in the collection', A.run('__journal.entries.find(e => e.id === "shattered-reflection").check(GAME)') === true);
   check('it changes no numbers', A.run('GAME.player.maxHp') === hp && A.run('GAME.stats.atk') === atk, [hp, A.run('GAME.player.maxHp'), atk, A.run('GAME.stats.atk')]);
   check('the knight wears it', A.run('__mirror.shardGiven') === true);
-  check('it is not a boss or a campaign entry', A.run('__journal.entries.find(e => e.id === "shattered-reflection").cat') === 'unlocks');
+  check('it is not a boss or a campaign entry', A.run('__journal.entries.find(e => e.id === "shattered-reflection").cat') === 'history');
   A.run('just.KeyE = true; __tick(1/60);');
   check('a later look does not offer it again', !/THE SHARD/.test(A.run('__mirror.panel ? __mirror.panel.title : ""')), A.run('__mirror.panel'));
 
@@ -335,9 +335,9 @@ scenario('the developer can force it without moving the odds', () => {
   A.run('startNewGame(); loadLevel(3, true); GAME.mode = "play"; GAME.player.x = 700; GAME.player.y = GAME.level.groundY - 40; __tick(1/60);');
   A.run(QUIET_ROOMS);
   const list = A.run('JSON.stringify(__dev.events.map(e => e.id))');
-  check('the event is in the dev menu', list.indexOf('otherknight') >= 0, list);
+  check('the event is in the dev menu', list.indexOf('mirror') >= 0, list);
   check('every trick can be forced', A.run('__mirror.kinds.every(k => __mirror.behave(k))') === true);
-  A.run('__dev.trigger("otherknight"); __t(2);');
+  A.run('__dev.trigger("mirror"); __t(2);');
   check('the menu opens the room', A.run('__mirror.active') === true, A.run('__mirror.active'));
   check('forcing it did not change the odds', A.run('__mirror.chance') === 0.005 && A.run('__fortune.chance') === 0.01);
 });

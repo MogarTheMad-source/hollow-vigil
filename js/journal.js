@@ -1,39 +1,40 @@
-/* Hollow Vigil: the Knight's Journal.
+  /* Hollow Vigil: the Knight's Journal.
    The knight writes down what happens to him, in his own words. Entries are
    recorded by the game itself: each one has a check that reads the state of an
-   existing event, boss or item. Nothing here gives rewards, changes odds or
-   touches combat. The journal is kept in this browser and survives new runs.
+   existing event, boss, item or quest. Nothing here gives rewards, changes odds
+   or touches combat. The journal is kept in this browser, one book per save
+   slot, and survives new runs.
 
-   The book has nine sections. MAIN CAMPAIGN BOSSES holds the thirteen bosses
-   of the campaign and nothing else: they are read from the helmet store, which
-   records one index per level boss. Every optional fight (random events, the
-   bride's list, the Hell Warden, the leprechaun king, the silver man) lives in
-   RANDOM EVENT BOSSES or SIDE QUESTS. Each entry names its own art, so a new
-   event only needs one entry and one small drawing.
+   The book has seven shelves: DISCOVERIES, CHARACTERS, QUESTS, EVENTS,
+   BESTIARY, INVENTORY and ADVENTURE HISTORY. Every page is hidden until it is
+   earned. The Events shelf is completely blank until the player lives an event:
+   it never shows a slot, a question mark, a count or any sign of how many more
+   exist. That silence is part of the game.
 
-   The book is the one encyclopedia of the game. The old main-menu index pages
-   (UNLOCKS, WEAPONS, ENEMIES, BOSSES, FRIENDS) now live here: the six helmets
-   and the record in UNLOCKS, the fourteen melee types and the five rarities in
-   WEAPONS, the four roaming enemies in ENEMIES, and the vigil's helpers beside
-   the companions in FRIENDS AND COMPANIONS. Those pages are reference pages:
-   they are always readable, they show live unlock state, and they never add to
-   the written count. */
+   Content registers itself. An event, boss, item, spell, quest or place may call
+   __journal.register({ id, cat, title, text, check }) and the page appears on the
+   right shelf. Items in a pack and spells in a run are read straight from the
+   live game, so new loot and new spells need no entry here at all. The few
+   reference pages (the fourteen melee types and the rarities) are knowledge the
+   knight starts with; they are readable from the first minute and carry no
+   spoilers. */
 (function () {
   'use strict';
   if (typeof GAME === 'undefined' || typeof render !== 'function') return;
 
   const STORE = 'hv-journal-v1';
 
+  // The seven shelves a player can browse. Every page belongs to one of them,
+  // including pages that content registers later, so a new event, boss, item,
+  // spell or place never needs a change to this list.
   const CATS = [
-    { id: 'main', label: 'MAIN CAMPAIGN BOSSES' },
-    { id: 'eventbosses', label: 'RANDOM EVENT BOSSES' },
-    { id: 'weapons', label: 'WEAPONS' },
-    { id: 'enemies', label: 'ENEMIES' },
-    { id: 'companions', label: 'COMPANIONS' },
-    { id: 'unlocks', label: 'UNLOCKS' },
-    { id: 'sidequests', label: 'SIDE QUESTS' },
-    { id: 'events', label: 'RANDOM EVENTS' },
-    { id: 'discoveries', label: 'DISCOVERIES' }
+    { id: 'discoveries', label: 'DISCOVERIES' },
+    { id: 'characters', label: 'CHARACTERS' },
+    { id: 'quests', label: 'QUESTS' },
+    { id: 'events', label: 'EVENTS' },
+    { id: 'bestiary', label: 'BESTIARY' },
+    { id: 'inventory', label: 'INVENTORY' },
+    { id: 'history', label: 'ADVENTURE HISTORY' }
   ];
 
   // ---------------------------------------------------------------- helpers
@@ -154,8 +155,9 @@
     const ng = seam('__ng');
     const st = (ng && ng.state) ? ng.state() : { level: 0, clears: 0 };
     const bonus = Math.min(0.03, st.level * 0.005) * 100;
+    // no denominators: the book never tells a player how much is left undone
     return [
-      'HELMETS ' + owned + '/' + total + '  ·  BOSSES ' + bosses + '/' + TOTAL_BOSSES + '  ·  RUNS ' + runs,
+      'HELMETS ' + owned + '  ·  BOSSES ' + bosses + '  ·  RUNS ' + runs,
       'SAVED GAME ' + save,
       'NEW GAME+ ' + st.level + '  ·  CAMPAIGNS ' + st.clears +
         '  ·  BOSSES ' + (Math.pow(1.03, st.level) * 100).toFixed(1) + '%  ·  EVENTS +' + bonus.toFixed(1)
@@ -585,6 +587,14 @@
     coin(p) {
       p(10, 8, 12, 16, '#e8bd63'); p(12, 10, 8, 12, '#a8862e');
       p(14, 12, 4, 8, '#ffd76a'); p(8, 24, 16, 3, '#8a6a1e');
+    },
+    orb(p) {
+      // a small orange ball with stars in it, and no explanation at all
+      p(9, 7, 14, 18, '#ffb23d'); p(7, 11, 18, 10, '#ffb23d');
+      p(6, 13, 20, 6, '#ffd76a'); p(9, 9, 4, 3, '#fff0c0');
+      p(12, 12, 2, 2, '#c8401a'); p(17, 12, 2, 2, '#c8401a');
+      p(14, 15, 2, 2, '#c8401a'); p(19, 17, 2, 2, '#c8401a');
+      p(10, 18, 2, 2, '#c8401a'); p(9, 25, 14, 2, '#a8641a');
     },
     ember(p) {
       p(14, 6, 4, 10, '#ffd76a'); p(11, 12, 10, 8, '#ff8a3d');
@@ -1292,20 +1302,322 @@
     }
   ];
 
-  const BY_ID = {};
-  for (const e of ENTRIES) BY_ID[e.id] = e;
+  // ---------------------------------------------------------------- the new shelves
+  // The book had nine sections that mixed places, fights, loot and the old menu
+  // index pages. The words are all kept, but each page now goes on one of seven
+  // shelves a player can browse: what he found, who he met, what he was asked to
+  // do, what happened, what he fought, what he carries, and how far he has come.
+  const CAT_MAP = {
+    main: 'bestiary', eventbosses: 'bestiary', enemies: 'bestiary',
+    weapons: 'inventory', companions: 'characters', unlocks: 'history',
+    sidequests: 'quests', events: 'events', discoveries: 'discoveries'
+  };
+  // pages whose shelf is not the one their old section gives them
+  const SHELF = {
+    'bride-meet': 'characters', 'bride-companion': 'characters',
+    'doc': 'characters', 'finnegan': 'characters', 'dragonfriend': 'characters',
+    'monster': 'characters', 'clover-pal': 'characters', 'mimic-pal': 'characters',
+    'keeper': 'characters',
+    'bride-road': 'quests', 'bride-done': 'quests', 'heaven-trials': 'quests',
+    'pizza-run': 'quests',
+    'firstdeath': 'history', 'stepped-on': 'history',
+    'pizza-win': 'history', 'pizza-lose': 'history',
+    'divine-favor': 'inventory', 'godzilla-scale': 'inventory'
+  };
+  // Game knowledge, not a discovery: a player may read these from the first
+  // minute. Everything else stays hidden until it happens to him.
+  const ALWAYS = {};
+  for (const e of ENTRIES) {
+    if (e.id.indexOf('melee-') === 0 || e.id === 'rarities' ||
+      e.id === 'vigil-keeper' || e.id === 'ember' || e.id === 'chest' ||
+      e.id === 'corpse') ALWAYS[e.id] = true;
+  }
+  // The item each page is about. An acquired item never makes a second page.
+  const BASE_OF = {
+    'godsbane': 'godsbane', 'lasersword': 'laserblade', 'trident': 'trident',
+    'revolver': 'revolver', 'mjolnir': 'mjolnir', 'bride-katana': 'beatrix',
+    'rancor-claw': 'rancor', 'clover-blade': 'clover', 'mimic-hoard': 'mimictooth',
+    'pelican-ma5': 'ma5', 'kraken-maw': 'krakenmaw', 'hellfire': 'hellfire',
+    'fish': 'diplomaticfish', 'divine-favor': 'divinefavor',
+    'godzilla-scale': 'godzilla', 'forgotten-keepsake': 'keepsake'
+  };
 
-  // a new event can add its own page without touching this file
+  const BY_ID = {};
+  const CLAIMED = {};                 // item base -> the page that owns it
+  for (const e of ENTRIES) {
+    const shelf = SHELF[e.id] || CAT_MAP[e.cat];
+    e.cat = CATS.some(c => c.id === shelf) ? shelf : 'discoveries';
+    if (!ALWAYS[e.id]) e.ref = false;
+    if (BASE_OF[e.id]) { e.base = BASE_OF[e.id]; CLAIMED[e.base] = e.id; }
+    BY_ID[e.id] = e;
+  }
+
+  // A living status for the pages that change while the story moves.
+  const STATE = {
+    'bride-meet': () => { const b = seam('__bride'); return b && b.done ? 'COMPLETED' : 'IN PROGRESS'; },
+    'bride-road': () => 'IN PROGRESS',
+    'bride-vernita': () => 'TARGET DOWN',
+    'bride-oren': () => 'TARGET DOWN',
+    'bride-budd': () => 'TARGET DOWN',
+    'bride-elle': () => 'TARGET DOWN',
+    'bride-bill': () => 'COMPLETED',
+    'bride-done': () => 'COMPLETED',
+    'heaven-trials': () => 'COMPLETED',
+    'pizza-run': () => {
+      const pz = seam('__pizza');
+      if (pz && pz.won) return 'DELIVERED';
+      if (pz && pz.failed) return 'FAILED';
+      return 'IN PROGRESS';
+    },
+    'fnaf': () => { const f = seam('__fnaf'); return f && f.unlocked ? 'SURVIVED' : 'IN PROGRESS'; },
+    'temple': () => { const t = seam('__temple'); return t && (t.won || t.done) ? 'ESCAPED' : 'IN PROGRESS'; },
+    'dragonball': () => { const d = seam('__dragonball'); return d && d.part1 ? 'COMPLETED' : 'IN PROGRESS'; }
+  };
+  for (const id in STATE) if (BY_ID[id]) BY_ID[id].state = STATE[id];
+
+  // the reward or outcome a page should show, where the fight gave one
+  const REWARD = {
+    'bride-done': 'BEATRIX FIGHTS BESIDE YOU',
+    'giant-boss': 'THE ANCIENT STONE ARMOUR',
+    'kraken-boss': "KRAKEN'S MAW",
+    'hellwarden': 'THE HELLFIRE BLADE',
+    'fnaf-boss': 'ONE OF FIVE PIZZERIA RELICS',
+    'lunar-boss': 'THE MOON CHEESE WHEEL',
+    'raditz': 'ONE DRAGON BALL',
+    'frieza-boss': 'A SPELL, IF YOU WON',
+    'mimic-king': "THE KING'S TOOTH",
+    'gym': 'A BADGE AND A STORY'
+  };
+  for (const id in REWARD) if (BY_ID[id] && !BY_ID[id].reward) BY_ID[id].reward = REWARD[id];
+
+  function addEntry(e) {
+    if (!e || !e.id || BY_ID[e.id]) return null;
+    if (!CATS.some(c => c.id === e.cat)) e.cat = 'discoveries';
+    e.title = String(e.title || e.name || e.id).toUpperCase();
+    e.text = String(e.text || e.desc || 'The knight has nothing to say about this yet. That is unlike him.');
+    e.art = e.art || 'knight';
+    e.ref = !!e.ref;
+    if (!e.reward && REWARD[e.id]) e.reward = REWARD[e.id];
+    ENTRIES.push(e);
+    BY_ID[e.id] = e;
+    if (e.base) CLAIMED[e.base] = e.id;
+    return e;
+  }
+
+  // ---- pages for content that had none
+  // The pizzeria, the temple, the Saiyan saga and the lunar crisis all existed
+  // in the game and never reached the book. Each one now has an event page, and
+  // the fights they contain have a bestiary page.
+  addEntry({
+    id: 'fnaf', cat: 'events', art: 'stage', title: 'THE OLD PIZZERIA',
+    text: 'A hidden door opened on a restaurant that should have been demolished years ago. The door slammed behind me. Five broken entertainers wanted a word. I gave them one, with a sword. The place still smells of old pizza and bad wiring.',
+    check: g => {
+      const f = seam('__fnaf');
+      return !!(f && (f.active || f.cleared || (g && g.run && (g.run.fnafSeen || g.run.fnafDone))));
+    }
+  });
+  addEntry({
+    id: 'temple', cat: 'events', art: 'door', title: 'THE TEMPLE TRAP',
+    text: 'A stone door stood open in a corridor, which should have been the first warning. Inside: a quiet hall, an altar, and then a boulder the size of a house. I ran. The temple did not offer a second opinion.',
+    check: g => {
+      const t = seam('__temple');
+      return !!(t && (t.active || t.won || t.done));
+    }
+  });
+  addEntry({
+    id: 'dragonball', cat: 'events', art: 'orb', title: 'THE SAIYAN CRATER',
+    text: 'An orange seam opened in the air and spat me into a crater. A man with a tail was arguing with two strangers about his brother, and then the brother arrived. I helped. A good man died anyway. I kept the orange ball because he asked me to, and because it is the only thing left.',
+    check: g => {
+      const d = seam('__dragonball');
+      if (!d) return false;
+      try { const f = d.flags || {}; return !!(d.active || f.saga_started || f.part_1_completed); } catch (e) { return false; }
+    }
+  });
+  addEntry({
+    id: 'frieza', cat: 'events', art: 'orb', title: 'THE TYRANT',
+    text: 'The orange ball brought company: a pale tyrant with a tail and very good manners about murder. He took the ball. I took exception. The crater got a second crater.',
+    check: g => {
+      const d = seam('__dragonball');
+      if (!d) return false;
+      try { const f = d.flags || {}; return !!(f.part_2_completed || f.part_2_victory || f.part_2_defeat); } catch (e) { return false; }
+    }
+  });
+  addEntry({
+    id: 'last-chase', cat: 'events', art: 'orb', title: 'THE LAST CHASE',
+    text: 'The tyrant came back for the ball and me. He brought a laser, a temper and a family resemblance. I brought a knight, a sword and bad language. One of us left. I am writing this, so it was me.',
+    check: g => {
+      const d = seam('__dragonball');
+      if (!d) return false;
+      try { const f = d.flags || {}; return !!(f.part_3_completed || f.part_3_failed); } catch (e) { return false; }
+    }
+  });
+  addEntry({
+    id: 'fnaf-boss', cat: 'bestiary', art: 'robot', title: 'THE ANIMATRONICS',
+    text: 'A bear, a rabbit, a chicken, a fox and one more bear that had been left to think about what it did. They are machines, but they move like they are angry. The gold one does not blink. I checked.',
+    stats: 'FIVE FIGHTS  ·  ONE RESTAURANT  ·  NO REFUNDS',
+    check: g => { const f = seam('__fnaf'); return !!(f && (f.cleared || (g && g.run && g.run.fnafDone))); }
+  });
+  addEntry({
+    id: 'lunar-boss', cat: 'bestiary', art: 'alien', title: 'REY MYSTERIO',
+    text: 'A luchador on the Moon, guarding a cheese field. He did not speak. He did not need to. He threw me into a crater and I threw him out of it. The mask stays on the Moon.',
+    check: g => {
+      const l = seam('__lunar');
+      if (!l) return false;
+      try { return !!(l.bosses || l.done); } catch (e) { return false; }
+    }
+  });
+  addEntry({
+    id: 'raditz', cat: 'bestiary', art: 'alien', title: 'RADITZ',
+    text: 'A tall man with a tail and a scanner, looking for his brother. He found him. Then he found me. He was winning until the good man held him still. I do not like fights that end like that.',
+    check: g => {
+      const d = seam('__dragonball');
+      if (!d) return false;
+      try { const f = d.flags || {}; return !!(f.part_1_completed || f.saga_started); } catch (e) { return false; }
+    }
+  });
+  addEntry({
+    id: 'frieza-boss', cat: 'bestiary', art: 'alien', title: 'FRIEZA',
+    text: 'A tyrant who talks like a landlord and fights like a star. He has more forms than a bad contract and no patience for either. I put him down. He was surprised, which was the best part.',
+    check: g => {
+      const d = seam('__dragonball');
+      if (!d) return false;
+      try { const f = d.flags || {}; return !!(f.part_2_victory || f.part_3_completed); } catch (e) { return false; }
+    }
+  });
+  addEntry({
+    id: 'goku', cat: 'characters', art: 'knight', tint: '#ffb35c', title: 'THE MAN WITH THE TAIL',
+    text: 'He fights like a storm and apologises like a farmer. He died saving a world that was not his. I keep his orange ball. If he comes back, he can have it. I will pretend I was keeping it safe.',
+    check: g => {
+      const d = seam('__dragonball');
+      if (!d) return false;
+      try { const f = d.flags || {}; return !!(f.part_1_completed || f.saga_started); } catch (e) { return false; }
+    }
+  });
+  addEntry({
+    id: 'piccolo', cat: 'characters', art: 'demon', tint: '#6fbf5a', title: 'THE GREEN MAN',
+    text: 'A green stranger with a cape and a plan that involved dying. It worked. I do not trust plans that involve dying, but I have used one or two myself.',
+    check: g => {
+      const d = seam('__dragonball');
+      if (!d) return false;
+      try { const f = d.flags || {}; return !!(f.part_1_completed || f.saga_started); } catch (e) { return false; }
+    }
+  });
+
+  // the hall between the roads has a page of its own; the smith has a name
+  addEntry({
+    id: 'hollow-keep', cat: 'discoveries', art: 'hall', title: 'THE HOLLOW KEEP',
+    text: 'A hall between the roads, with a gate at one end and a forge at the other. Everyone here is polite, helpful and dead. There is a room that is only my book. I have questions about the architect.',
+    check: () => false
+  });
+  addEntry({
+    id: 'blacksmith', cat: 'characters', art: 'forge', title: 'THE BLACKSMITH',
+    text: 'A dead smith with a live forge. He made Godsbane to kill a god, and it worked. Now he wants a great deal of gold to make another. I respect a man who knows what his work is worth.',
+    check: () => false
+  });
+
+  // ---- spells and abilities
+  const SPELL_NOTE = {
+    bolt: 'Emberbolt. A small hot argument, thrown from the hand. It has never won a debate, but it has ended several.',
+    nova: 'Ash Nova. Everything close to me gets hot at once. My eyebrows have not forgiven me.',
+    ward: 'Grave Ward. A cold ring that tells the dead to wait their turn. They usually listen.',
+    frost: 'Frost Lance. Three shards of winter in a tight fan. Good for a crowd. Bad for the carpets.',
+    chain: 'Storm Chain. Lightning that invites its friends. It picks the nearest three and argues with all of them.',
+    siphon: 'Blood Siphon. I take a little from everything near me and keep it. The knight\'s version of a group meal.',
+    kamehameha: 'Kamehameha. A blue wave that starts in my hands and ends the conversation. It cost a good man his life to teach me.',
+    galick: 'Galick Gun. Purple, loud and rude. A prince taught me by trying to use it on me. I learn quickly when I have to.'
+  };
+  const spellList = (typeof SPELLS !== 'undefined' && Array.isArray(SPELLS)) ? SPELLS : [];
+  spellList.forEach((sp, i) => {
+    addEntry({
+      id: 'spell-' + sp.id, cat: 'inventory', art: 'ember', tint: sp.color || '#ffb35c',
+      title: sp.name, text: SPELL_NOTE[sp.id] || ('A spell called ' + sp.name + '. It costs ' + sp.cost + ' mana and does what it says. Mostly.'),
+      stats: 'COST ' + sp.cost + ' MANA' + (sp.dmg ? '  ·  DMG ' + sp.dmg : ''),
+      check: g => !!(g && g.run && g.run.spells > i)
+    });
+  });
+  addEntry({
+    id: 'spell-kamehameha', cat: 'inventory', art: 'wave', tint: '#8fe8ff', title: 'KAMEHAMEHA',
+    text: SPELL_NOTE.kamehameha, stats: 'A BLUE BEAM  ·  LEARNED FROM THE MAN WITH THE TAIL',
+    check: g => { const d = seam('__dragonball'); try { return !!(d && d.flags && d.flags.kamehameha); } catch (e) { return false; } }
+  });
+  addEntry({
+    id: 'spell-galick', cat: 'inventory', art: 'wave', tint: '#c48dff', title: 'GALICK GUN',
+    text: SPELL_NOTE.galick, stats: 'A PURPLE BEAM  ·  LEARNED FROM A PRINCE',
+    check: g => { const d = seam('__dragonball'); try { return !!(d && d.flags && d.flags.galick_gun); } catch (e) { return false; } }
+  });
+
+  // ---- a new level, enemy, spell or item joins the book by itself
+  const FOE_TEXT = {
+    husk: 'WALKS AT YOU AND SWINGS. Every level adds +9% damage and +2% speed to them. The last level is 3× harder than the first.',
+    cultist: 'KEEPS ITS DISTANCE AND CASTS. Close the gap before it finishes the words.',
+    bat: 'FLIES, DIVES FROM ABOVE. Fast and weak. Watch the ceiling.',
+    brute: 'SLOW, SLAMS AND SENDS WAVES OUT. Roll through the wave, then hit back.'
+  };
+  const FOE_ART = { husk: 'skull', cultist: 'demon', bat: 'raven', brute: 'beast' };
+  function met(g, type) {
+    if (!g) return false;
+    if (Array.isArray(g.enemies)) {
+      for (const e of g.enemies) if (e && !e.dead && (e.type === type || e.kind === type)) return true;
+    }
+    return false;
+  }
+  for (const id of ['husk', 'cultist', 'bat', 'brute']) {
+    const e = BY_ID[id];
+    if (!e) continue;
+    e.text = FOE_TEXT[id];
+    e.check = g => met(g, id);
+    e.ref = false;
+  }
+  const FOES = (typeof ENEMY_TYPES !== 'undefined' && ENEMY_TYPES) ? ENEMY_TYPES : {};
+  for (const id in FOES) {
+    if (BY_ID[id] || BY_ID['foe-' + id]) continue;
+    const f = FOES[id] || {};
+    addEntry({
+      id: 'foe-' + id, cat: 'bestiary', art: 'beast', title: f.name || id,
+      text: 'A thing I met in the dark. It had a temper and a shape. The shape is in the bestiary now, which is the safest place for it.',
+      stats: 'HP ' + (f.hp || '?') + '  ·  DMG ' + (f.dmg || '?') + '  ·  SPEED ' + (f.speed || '?'),
+      check: g => met(g, id)
+    });
+  }
+  // a level added to the campaign gets its own page, in level order
+  for (let i = 0; i < MAIN.length; i++) {
+    if (BY_ID['main-' + i]) continue;
+    addEntry(mainEntry(i, 'skull', 'A gate I have not opened yet. When I do, the page will say what it cost.'));
+  }
+
+  // ---------------------------------------------------------------- future content
+  // Any content may call __journal.register({...}) with an id and a check. The
+  // page is built here and sorted onto the right shelf, so new content never
+  // needs the book to be redesigned.
   function register(entry) {
     if (!entry || !entry.id || BY_ID[entry.id]) return false;
-    if (!CATS.some(c => c.id === entry.cat)) entry.cat = 'events';
-    ENTRIES.push(entry);
-    BY_ID[entry.id] = entry;
+    const e = {
+      id: String(entry.id),
+      cat: CATS.some(c => c.id === entry.cat) ? entry.cat : 'discoveries',
+      art: entry.art || 'knight',
+      tint: entry.tint,
+      title: String(entry.title || entry.name || entry.id).toUpperCase(),
+      text: String(entry.text || entry.desc || 'The knight has nothing to say about this yet. That is unlike him.'),
+      stats: entry.stats,
+      reward: entry.reward,
+      ref: false,
+      check: (typeof entry.check === 'function') ? entry.check : null,
+      state: (typeof entry.state === 'function') ? entry.state : null
+    };
+    ENTRIES.push(e);
+    BY_ID[e.id] = e;
+    if (e.check && typeof GAME !== 'undefined' && GAME) {
+      try { if (e.check(GAME)) record(e.id, true); } catch (err) { /* not yet */ }
+    }
     return true;
   }
 
   // ---------------------------------------------------------------- storage
+  // One record per page: when it was first written, in what order, which knight
+  // found it, the last status, and whether the player has read it. A number is
+  // an old record from the first book and still loads.
   let seen = {};
+  let seq = 0;
 
   function store() {
     try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; }
@@ -1320,8 +1632,29 @@
       const d = JSON.parse(raw);
       if (!d || typeof d !== 'object') return;
       const src = d.seen && typeof d.seen === 'object' ? d.seen : d;
+      const old = [];
       for (const id in src) {
-        if (BY_ID[id] && typeof src[id] === 'number') seen[id] = src[id];
+        if (!BY_ID[id]) continue;
+        const v = src[id];
+        // the first book wrote a number: the moment the page was written
+        if (typeof v === 'number') { old.push([id, v]); continue; }
+        if (!v || typeof v !== 'object') continue;
+        const t = typeof v.t === 'number' ? v.t : Date.now();
+        seen[id] = {
+          t,
+          seq: typeof v.seq === 'number' ? v.seq : 0,
+          by: typeof v.by === 'string' ? v.by : 'P1',
+          also: Array.isArray(v.also) ? v.also.slice(0, 4) : [],
+          run: typeof v.run === 'number' ? v.run : 0,
+          status: typeof v.status === 'string' ? v.status : '',
+          read: v.read !== false
+        };
+        if (seen[id].seq > seq) seq = seen[id].seq;
+      }
+      // older pages keep their order: the clock was the only order they had
+      old.sort((a, b) => a[1] - b[1]);
+      for (const pair of old) {
+        seen[pair[0]] = { t: pair[1], seq: ++seq, by: 'P1', also: [], run: 0, status: '', read: true };
       }
     } catch (e) { /* a broken journal starts empty */ }
   }
@@ -1329,22 +1662,77 @@
   function save() {
     const s = store();
     if (!s) return;
-    try { s.setItem(STORE, JSON.stringify({ v: 2, seen })); } catch (e) { /* private mode */ }
+    try { s.setItem(STORE, JSON.stringify({ v: 3, seen })); } catch (e) { /* private mode */ }
   }
 
   load();
+
+  function reload() {
+    seen = {};
+    seq = 0;
+    load();
+  }
 
   // ---------------------------------------------------------------- recording
   let toast = null;           // { title, t }
   let toastQueue = [];
 
-  function record(id, quiet) {
+  // which knights are standing here: a shared discovery belongs to all of them
+  function whoNow(g) {
+    const names = [];
+    if (g) {
+      for (let i = 1; i <= 4; i++) {
+        const p = (i === 1) ? g.player : g['p' + i];
+        if (p) names.push('P' + i);
+      }
+    }
+    return names.length ? names.join(' + ') : 'P1';
+  }
+
+  function runNo() {
+    try { const r = seam('__runs'); return (r && r.count) ? r.count : 0; } catch (e) { return 0; }
+  }
+
+  // the words that say what a page has become
+  function statusOf(e, g) {
+    if (!e) return 'DISCOVERED';
+    try { if (typeof e.state === 'function') return String(e.state(g) || '').toUpperCase(); } catch (err) { /* old page */ }
+    if (e.cat === 'bestiary') {
+      const weak = e.id === 'husk' || e.id === 'cultist' || e.id === 'bat' ||
+        e.id === 'brute' || e.id.indexOf('foe-') === 0;
+      return weak ? 'ENCOUNTERED' : 'DEFEATED';
+    }
+    if (e.cat === 'quests') return 'IN PROGRESS';
+    if (e.cat === 'characters') return 'MET';
+    if (e.cat === 'inventory') return 'ACQUIRED';
+    if (e.cat === 'history') return 'RECORDED';
+    if (e.cat === 'discoveries') return 'FOUND';
+    return 'DISCOVERED';
+  }
+
+  // status changes update the page; they never make a second one
+  function record(id, quiet, by, status) {
     const e = BY_ID[id];
-    if (!e || e.ref || seen[id]) return false;
-    seen[id] = Date.now();
+    if (!e || e.ref) return false;
+    const st = status || statusOf(e, GAME);
+    const who = by || whoNow(GAME);
+    const rec = seen[id];
+    if (rec) {
+      // a page that is already written only changes when its outcome changes,
+      // and only then does the book touch the browser store
+      let changed = false;
+      if (st && rec.status !== st) { rec.status = st; changed = true; }
+      if (by && by !== rec.by && rec.also.indexOf(by) < 0) { rec.also.push(by); changed = true; }
+      if (changed) save();
+      return false;
+    }
+    seen[id] = { t: Date.now(), seq: ++seq, by: who, also: [], run: runNo(), status: st, read: false };
     save();
-    if (!quiet) {
-      toastQueue.push(e.title);
+    // loot and old records are marked NEW in the book, not announced mid-fight.
+    // A busy fight must not bury the screen in banners either.
+    const loud = e.cat !== 'inventory' && e.cat !== 'history';
+    if (!quiet && loud && !(window.__journal && window.__journal.isOpen)) {
+      if (toastQueue.length < 4) toastQueue.push(e.title);
       if (!toast) nextToast();
     }
     return true;
@@ -1352,13 +1740,14 @@
 
   function nextToast() {
     const t = toastQueue.shift();
-    toast = t ? { title: t, t: 3.4 } : null;
+    toast = t ? { title: t, t: 2.8 } : null;
   }
 
   function has(id) {
     return !!seen[id];
   }
 
+  // counts say what the knight has written. They never say what is left.
   function countIn(cat) {
     let n = 0;
     for (const e of ENTRIES) {
@@ -1384,22 +1773,147 @@
     return n;
   }
 
-  // pages that are always readable and never counted as written
   function writable() {
     let n = 0;
     for (const e of ENTRIES) if (!e.ref) n++;
     return n;
   }
 
-  // the watcher: read the live game, never change it
+  // ---------------------------------------------------------------- items
+  // A new weapon, armour piece, relic or card joins the book the moment it
+  // reaches a pack. The page reads the item itself, so future items need no
+  // hand-written entry.
+  function packOf(g, p) {
+    const pa = seam('__party');
+    if (pa && pa.runOf) { try { return pa.runOf(g, p); } catch (e) { /* no party */ } }
+    return (p === g.player) ? g.run : null;
+  }
+
+  function ownedBase(g, base) {
+    if (!g) return false;
+    for (let i = 1; i <= 4; i++) {
+      const p = (i === 1) ? g.player : g['p' + i];
+      if (!p) continue;
+      const run = packOf(g, p);
+      if (!run || !Array.isArray(run.inventory)) continue;
+      for (const it of run.inventory) if (it && it.base === base) return true;
+    }
+    return false;
+  }
+
+  function itemArt(it) {
+    if (it.kind === 'armor') return 'scale';
+    if (it.kind === 'relic') return 'coin';
+    if (it.card) return 'chest';
+    return 'sword';
+  }
+
+  function itemTint(it) {
+    try { return RARITY[clamp(it.rarity | 0, 0, RARITY.length - 1)].color; } catch (e) { return '#c8d0e0'; }
+  }
+
+  function itemStats(it) {
+    const rarity = (typeof RARITY !== 'undefined' && RARITY[it.rarity]) ? RARITY[it.rarity].name.toUpperCase() + '  ·  ' : '';
+    if (it.kind === 'weapon') return rarity + 'DMG ' + it.dmg + '  ·  SPD ' + it.spd + '  ·  REACH ' + it.reach;
+    if (it.kind === 'armor') return rarity + 'ARM ' + it.armor + (it.hp ? '  ·  HP +' + it.hp : '') + (it.mana ? '  ·  MANA +' + it.mana : '') + (it.type ? '  ·  ' + it.type : '');
+    return rarity + String(it.desc || it.special || 'A RELIC').toUpperCase();
+  }
+
+  function itemPage(it) {
+    if (!it || !it.base) return null;
+    return addEntry({
+      id: 'item-' + it.base, cat: 'inventory', art: itemArt(it), tint: itemTint(it),
+      title: it.name || it.base,
+      text: 'Found a ' + (it.name || it.base) + (it.desc ? '. ' + it.desc : '') +
+        '. It is in my pack now. I did not ask it to follow me, but here we are.',
+      stats: itemStats(it),
+      base: it.base,
+      check: g => ownedBase(g, it.base)
+    });
+  }
+
+  function syncItems(g) {
+    for (let i = 1; i <= 4; i++) {
+      const p = (i === 1) ? g.player : g['p' + i];
+      if (!p) continue;
+      const run = packOf(g, p);
+      if (!run || !Array.isArray(run.inventory)) continue;
+      const tag = 'P' + i;
+      for (const it of run.inventory) {
+        if (!it || !it.base) continue;
+        if (typeof isStarterItem === 'function' && isStarterItem(it)) continue;
+        if (it.starter === true) continue;
+        if (CLAIMED[it.base]) { record(CLAIMED[it.base], true, tag, 'ACQUIRED'); continue; }
+        const id = 'item-' + it.base;
+        if (!BY_ID[id] && !itemPage(it)) continue;
+        record(id, true, tag, 'ACQUIRED');
+      }
+    }
+  }
+
+  // A spell added by another file, or learned late, still gets its page.
+  function syncSpells(g) {
+    if (!Array.isArray(SPELLS) || !g || !g.run) return;
+    const n = Math.max(0, g.run.spells | 0);
+    for (let i = 0; i < n && i < SPELLS.length; i++) {
+      const sp = SPELLS[i];
+      if (!sp || !sp.id) continue;
+      const id = 'spell-' + sp.id;
+      if (!BY_ID[id]) {
+        addEntry({
+          id, cat: 'inventory', art: 'ember', tint: sp.color || '#ffb35c',
+          title: sp.name || sp.id,
+          text: SPELL_NOTE[sp.id] || ('A spell called ' + (sp.name || sp.id) + '. It costs ' + (sp.cost || 0) + ' mana and does what it says. Mostly.'),
+          stats: 'COST ' + (sp.cost || 0) + ' MANA' + (sp.dmg ? '  ·  DMG ' + sp.dmg : ''),
+          check: gg => !!(gg && gg.run && gg.run.spells > i)
+        });
+      }
+      record(id, true, whoNow(g), 'LEARNED');
+    }
+  }
+
+  // A creature the book has never seen gets a page on sight. Future enemies
+  // need no list in this file.
+  function syncEnemies(g) {
+    if (!g || !Array.isArray(g.enemies)) return;
+    for (const foe of g.enemies) {
+      if (!foe || !foe.type || foe.dead) continue;
+      const id = BY_ID[foe.type] ? foe.type : 'foe-' + foe.type;
+      if (!BY_ID[id]) {
+        addEntry({
+          id, cat: 'bestiary', art: 'beast', title: foe.name || foe.type,
+          text: 'A thing I met in the dark. It had a temper and a shape. The shape is in the bestiary now, which is the safest place for it.',
+          stats: 'HP ' + (foe.maxHp || foe.hp || '?') + '  ·  DMG ' + (foe.dmg || '?'),
+          check: gg => met(gg, foe.type)
+        });
+      }
+      // a new kind of enemy is a page, not an announcement in the middle of a fight
+      record(id, true, whoNow(g), 'ENCOUNTERED');
+    }
+  }
+
+  // ---------------------------------------------------------------- the watcher
+  // Read the live game after it has run. It never changes the game, never rolls
+  // a die and never gives a reward. Only real state makes a page.
   function watch(g) {
     if (!g || !g.run) return;
     if (window.__journal && window.__journal.disabled) return;
     for (const e of ENTRIES) {
-      if (seen[e.id] || e.ref) continue;
+      if (seen[e.id] || e.ref || !e.check) continue;
       let hit = false;
       try { hit = !!e.check(g); } catch (err) { hit = false; }
       if (hit) record(e.id);
+    }
+    syncItems(g);
+    syncSpells(g);
+    syncEnemies(g);
+    // a page whose outcome changed says so in place
+    for (const id in seen) {
+      const e = BY_ID[id];
+      if (!e || !e.state) continue;
+      let st = '';
+      try { st = String(e.state(g) || '').toUpperCase(); } catch (err) { st = ''; }
+      if (st && st !== seen[id].status) { seen[id].status = st; save(); }
     }
   }
 
@@ -1416,10 +1930,34 @@
   const DX = 392, DY = 62, DW = 216;
   const ART_BIG = 64, ART_SMALL = 14;
 
+  // Only pages the knight has actually written, plus the few knowledge pages
+  // that are his from the first minute. Nothing else is shown: no placeholders,
+  // no question marks, no empty slots, no count of what is still out there.
   function list() {
     const out = [];
-    for (const e of ENTRIES) if (e.cat === CATS[cat].id) out.push(e);
+    for (const e of ENTRIES) {
+      if (e.cat !== CATS[cat].id) continue;
+      if (!e.ref && !seen[e.id]) continue;
+      out.push(e);
+    }
+    out.sort((a, b) => {
+      // what the knight found comes first; the pages he knew from the start wait
+      if (!!a.ref !== !!b.ref) return a.ref ? 1 : -1;
+      const sa = seen[a.id] ? seen[a.id].seq : 0;
+      const sb = seen[b.id] ? seen[b.id].seq : 0;
+      return sa - sb;
+    });
     return out;
+  }
+
+  // a long name is cut to fit its row, so it never sits under the NEW tag
+  function fitText(s, max, size) {
+    const str = String(s);
+    if (typeof textWidth !== 'function') return str;
+    if (textWidth(str, size) <= max) return str;
+    let cut = str;
+    while (cut.length > 3 && textWidth(cut + '..', size) > max) cut = cut.slice(0, -1);
+    return cut + '..';
   }
 
   function wrap(s, max, size) {
@@ -1465,6 +2003,8 @@
     scroll = 0;
     GAME.mode = 'journal';
     try { document.body.dataset.mode = 'journal'; } catch (e) { /* ignore */ }
+    // read the live game first: a helmet earned this moment is already a page
+    if (GAME && GAME.run) { try { watch(GAME); } catch (e) { /* not in play */ } }
     // the install button sits over the page corner: move it out of the way
     try { const b = document.getElementById('install'); if (b) b.style.visibility = 'hidden'; } catch (e) { /* ignore */ }
     try { sfx('cast'); } catch (e) { /* no audio */ }
@@ -1506,12 +2046,26 @@
     if (mouse.justDown) {
       const c = catAt(mouse.x, mouse.y);
       if (c >= 0) { cat = c; sel = 0; scroll = 0; try { sfx('swing'); } catch (e) {} return; }
+      const rows = list();
       const i = entryAt(mouse.x, mouse.y);
       if (i >= 0) {
         const again = i === sel;                 // a tap on the open page wears it
         sel = i;
         if (again && typeof TOUCH_UI !== 'undefined' && TOUCH_UI) equipPage();
         else { try { sfx('swing'); } catch (e) { /* no audio */ } }
+        return;
+      }
+      // a page up or a page down for a long list on a small screen
+      if (typeof TOUCH_UI !== 'undefined' && TOUCH_UI && rows.length > VISIBLE &&
+        mouse.y >= LY + VISIBLE * RH - 8 && mouse.y <= LY + VISIBLE * RH + 10) {
+        if (mouse.x <= LX + LW / 2) {
+          scroll = Math.max(0, scroll - VISIBLE);
+          sel = Math.max(0, sel - VISIBLE);
+        } else {
+          scroll = Math.min(Math.max(0, rows.length - VISIBLE), scroll + VISIBLE);
+          sel = Math.min(rows.length - 1, sel + VISIBLE);
+        }
+        try { sfx('swing'); } catch (e) { /* no audio */ }
         return;
       }
       if (mouse.x >= DX - 10 && mouse.x <= DX + DW && mouse.y >= DY + 186 && mouse.y <= DY + 216) {
@@ -1547,9 +2101,8 @@
     const head = who + "'S JOURNAL";
     text(head, PX + 18, PY + 10, textWidth(head, 18) > 340 ? 12 : 18, '#f0cd7c');
     text('WRITTEN BY ' + who + ', AGAINST HIS WILL', PX + 18, PY + 32, 6, '#8b93a6');
-    const all = writable();
     const got = totalSeen();
-    text(got + ' / ' + all + ' WRITTEN', PX + PW - 18, PY + 12, 8, '#e8bd63', 'right');
+    text(got + (got === 1 ? ' ENTRY' : ' ENTRIES') + ' WRITTEN', PX + PW - 18, PY + 12, 8, '#e8bd63', 'right');
     rect(PX + 18, PY + 42, PW - 36, 1, 'rgba(232,189,99,0.3)');
 
     // categories
@@ -1561,68 +2114,95 @@
         rect(CX - 8, ry - 4, 2, 21, '#e8bd63');
       }
       text(CATS[i].label, CX, ry, 7, on ? '#ffe6a8' : '#9aa3b2');
-      text(countIn(CATS[i].id) + '/' + totalIn(CATS[i].id), CX + CW - 4, ry + 1, 6,
-        on ? '#e8bd63' : '#5f6879', 'right');
+      const n = countIn(CATS[i].id);
+      if (n > 0) text(String(n), CX + CW - 4, ry + 1, 6, on ? '#e8bd63' : '#5f6879', 'right');
     }
 
-    // entry list: a small drawing, then the title
+    // entry list: only what the knight has written
     const rows = list();
-    rect(LX - 8, LY - 8, LW + 12, VISIBLE * RH + 12, 'rgba(0,0,0,0.25)');
-    for (let i = 0; i < VISIBLE; i++) {
-      const idx = scroll + i;
-      if (idx >= rows.length) break;
-      const e = rows[idx];
-      const ry = LY + i * RH;
-      const on = idx === sel;
-      const known = !!seen[e.id] || !!e.ref;
-      if (on) {
-        rect(LX - 8, ry - 3, LW + 12, 14, 'rgba(232,189,99,0.10)');
-        rect(LX - 8, ry - 3, 2, 14, '#e8bd63');
+    if (sel >= rows.length) sel = Math.max(0, rows.length - 1);
+    if (sel < scroll) scroll = sel;
+    if (rows.length === 0) {
+      // The Events page holds nothing until the knight lives one. No list, no
+      // slots, no question marks, no counts, no sign that more exist.
+      if (CATS[cat].id === 'events') {
+        text('EVENTS', LX + 14, PY + 116, 24, '#f0cd7c');
+      } else {
+        text('NOTHING WRITTEN YET', LX + 14, PY + 116, 11, '#6f7a90');
+        text('HE WRITES IT DOWN WHEN IT HAPPENS TO HIM.', LX + 14, PY + 138, 7, '#4a5262');
       }
-      drawArt(e.art, LX, ry - 1, ART_SMALL, known, e.tint);
-      text(known ? e.title : '???', LX + ART_SMALL + 6, ry, 7, known ? (on ? '#ffe6a8' : '#c8d0e0') : '#4a5262');
-      if (known) {
+    } else {
+      rect(LX - 8, LY - 8, LW + 12, VISIBLE * RH + 12, 'rgba(0,0,0,0.25)');
+      for (let i = 0; i < VISIBLE; i++) {
+        const idx = scroll + i;
+        if (idx >= rows.length) break;
+        const e = rows[idx];
+        const ry = LY + i * RH;
+        const on = idx === sel;
+        if (on) {
+          rect(LX - 8, ry - 3, LW + 12, 14, 'rgba(232,189,99,0.10)');
+          rect(LX - 8, ry - 3, 2, 14, '#e8bd63');
+        }
+        drawArt(e.art, LX, ry - 1, ART_SMALL, true, e.tint);
+        const rec = seen[e.id];
         const hid = pageHelm(e);
         const h = hid ? seam('__helmets') : null;
-        if (h && h.equipped === hid) text('WORN', LX + LW - 9, ry + 1, 6, '#e8bd63', 'right');
-        else rect(LX + LW - 4, ry + 2, 3, 3, '#7fd2a0');
+        const wornHere = !!(h && h.equipped === hid);
+        const reserve = (rec && !rec.read) ? 12 : wornHere ? 34 : 12;
+        text(fitText(e.title, LW - ART_SMALL - reserve, 7), LX + ART_SMALL + 6, ry, 7, on ? '#ffe6a8' : '#c8d0e0');
+        if (rec && !rec.read) {
+          // a small gold mark: the detail page spells NEW out
+          rect(LX + LW - 5, ry + 3, 4, 4, '#ffe6a8');
+        } else if (wornHere) {
+          text('WORN', LX + LW - 9, ry + 1, 6, '#e8bd63', 'right');
+        }
       }
-    }
-    if (rows.length > VISIBLE) {
-      text((scroll + 1) + '-' + Math.min(rows.length, scroll + VISIBLE) + ' OF ' + rows.length,
-        LX + LW, LY + VISIBLE * RH + 2, 6, '#5f6879', 'right');
-    }
+      if (rows.length > VISIBLE) {
+        text((scroll + 1) + '-' + Math.min(rows.length, scroll + VISIBLE) + ' OF ' + rows.length,
+          LX + LW, LY + VISIBLE * RH + 2, 6, '#5f6879', 'right');
+        // touch players get a page up and a page down
+        if (typeof TOUCH_UI !== 'undefined' && TOUCH_UI) {
+          text('▲', LX + 4, LY + VISIBLE * RH - 1, 7, '#8b93a6');
+          text('▼', LX + LW - 8, LY + VISIBLE * RH - 1, 7, '#8b93a6');
+        }
+      }
 
-    // detail page: big drawing on the left, words on the right
-    const e = rows[sel];
-    rect(DX - 10, DY - 10, DW + 10, PH - 96, 'rgba(0,0,0,0.3)');
-    rect(DX - 10, DY - 10, 1, PH - 96, 'rgba(232,189,99,0.25)');
-    if (!e) {
-      text('NOTHING HERE', DX, DY, 8, '#5f6879');
-    } else if (!seen[e.id] && !e.ref) {
-      drawArt(e.art, DX, DY, ART_BIG, false);
-      text('???', DX + ART_BIG + 10, DY + 6, 14, '#4a5262');
-      text('NOT YET WRITTEN', DX + ART_BIG + 10, DY + 26, 6, '#5f6879');
-      const lines = wrap('THE KNIGHT WILL KNOW IT WHEN IT HAPPENS TO HIM.', DW - 6, 7);
-      for (let i = 0; i < lines.length; i++) text(lines[i], DX, DY + ART_BIG + 16 + i * 11, 7, '#4a5262');
-    } else {
+      // detail page: big drawing on the left, words on the right
+      const e = rows[sel];
+      rect(DX - 10, DY - 10, DW + 10, PH - 96, 'rgba(0,0,0,0.3)');
+      rect(DX - 10, DY - 10, 1, PH - 96, 'rgba(232,189,99,0.25)');
       drawArt(e.art, DX, DY, ART_BIG, true, e.tint);
       const tw = DW - ART_BIG - 10;
       const tl = wrap(e.title, tw, 10);
       for (let i = 0; i < tl.length; i++) text(tl[i], DX + ART_BIG + 10, DY + 4 + i * 13, 10, '#f0cd7c');
       const catLabel = (CATS.find(c => c.id === e.cat) || CATS[0]).label;
       text(catLabel, DX + ART_BIG + 10, DY + 6 + tl.length * 13, 6, '#8b93a6');
-      const top = DY + ART_BIG + 16;
-      const lines = wrap(e.text, DW - 6, 7);
-      for (let i = 0; i < lines.length && top + i * 11 < DY + 176; i++) {
-        text(lines[i], DX, top + i * 11, 7, '#c8d0e0');
+      const rec = seen[e.id];
+      if (rec && !rec.read) {
+        text('NEW', DX + DW - 26, DY + 2, 7, '#ffe6a8');
+        rec.read = true;
+        save();
       }
+      const top = DY + ART_BIG + 16;
+      let lines = wrap(e.text, DW - 6, 7);
+      let size = 7, step = 11, room = 8;
+      if (lines.length > 8) { lines = wrap(e.text, DW - 6, 6); size = 6; step = 9; room = 10; }
+      for (let i = 0; i < lines.length && i < room; i++) {
+        text(lines[i], DX, top + i * step, size, '#c8d0e0');
+      }
+      if (lines.length > room) text('..', DX, top + room * step, size, '#8b93a6');
       const st = (typeof e.stats === 'function') ? e.stats() : e.stats;
-      if (st) text(st, DX, DY + 180, 7, '#ffd76a');
+      let statLines = 0;
+      if (st) {
+        const sl = wrap(st, DW - 4, 6).slice(0, 2);
+        statLines = sl.length;
+        for (let i = 0; i < sl.length; i++) text(sl[i], DX, DY + 176 + i * 9, 6, '#ffd76a');
+      }
+      const lineY = DY + 178 + statLines * 9;
       if (e.ref) {
         const note = (typeof e.status === 'function') ? e.status() : 'REFERENCE PAGE · ALWAYS IN THE BOOK';
         const arr = Array.isArray(note) ? note : [note];
-        for (let i = 0; i < arr.length; i++) text(arr[i], DX, DY + 194 + i * 10, 6, '#e8bd63');
+        for (let i = 0; i < arr.length; i++) text(arr[i], DX, lineY + i * 10, 6, '#e8bd63');
         // an owned helmet is a cosmetic: wear it from here
         const hid = pageHelm(e);
         if (hid && helmetOwned(hid)) {
@@ -1631,20 +2211,26 @@
           const touch = (typeof TOUCH_UI !== 'undefined' && TOUCH_UI);
           if (!worn) {
             text(touch ? 'TAP THE PAGE TO WEAR IT' : 'ENTER OR E TO WEAR IT',
-              DX, DY + 210, 6, '#ffe6a8');
+              DX, lineY + 28, 6, '#ffe6a8');
           }
         }
       } else {
-        const d = new Date(seen[e.id]);
+        const when = rec ? rec.t : Date.now();
+        const d = new Date(when);
         const stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-        text('WRITTEN ' + stamp, DX, DY + 206, 6, '#5f6879');
+        const status = (rec && rec.status) || statusOf(e, GAME);
+        text('STATUS  ·  ' + status, DX, lineY, 7, '#7fd2a0');
+        text('FOUND BY ' + ((rec && rec.by) || 'P1') + '  ·  ENTRY ' + ((rec && rec.seq) || 1), DX, lineY + 11, 6, '#8b93a6');
+        text('WRITTEN ' + stamp + (rec && rec.run ? '  ·  RUN ' + rec.run : ''), DX, lineY + 21, 6, '#5f6879');
+        const reward = e.reward ? ('REWARD  ·  ' + e.reward) : '';
+        if (reward) text(fitText(reward, DW - 4, 6), DX, lineY + 31, 6, '#e8bd63');
       }
     }
 
     // footer
     rect(PX + 18, PY + PH - 40, PW - 36, 1, 'rgba(120,132,156,0.2)');
     text((typeof TOUCH_UI !== 'undefined' && TOUCH_UI) ? 'TAP A SECTION OR A PAGE' : 'ARROWS  MOVE     ESC  CLOSE', PX + 18, PY + PH - 32, 6, '#6f7a90');
-    text(got + ' OF ' + all + ' ENTRIES  ·  KEPT IN THIS BROWSER', PX + PW - 100, PY + PH - 32, 6, '#6f7a90', 'right');
+    text(got + (got === 1 ? ' ENTRY' : ' ENTRIES') + '  ·  KEPT IN THIS BROWSER', PX + PW - 100, PY + PH - 32, 6, '#6f7a90', 'right');
     rect(PX + PW - 92, PY + PH - 28, 76, 20, 'rgba(232,189,99,0.12)');
     rect(PX + PW - 92, PY + PH - 28, 76, 1, 'rgba(232,189,99,0.5)');
     text('CLOSE  ESC', PX + PW - 54, PY + PH - 22, 7, '#e8bd63', 'center');
@@ -1702,12 +2288,18 @@
     entries: ENTRIES,
     cats: CATS,
     record,
+    discover: (id, by) => record(id, false, by),
     has,
     register,
     open: openJournal,
     close: closeJournal,
+    reload,
+    sync: () => { if (GAME && GAME.run) watch(GAME); },
+    state: id => (seen[id] ? seen[id].status : 'UNDISCOVERED'),
+    entry: id => BY_ID[id] || null,
     get isOpen() { return open; },
     get seen() { return Object.keys(seen); },
+    get book() { return JSON.parse(JSON.stringify(seen)); },
     get total() { return ENTRIES.length; },
     get written() { return writable(); },
     get found() { return totalSeen(); },
@@ -1719,6 +2311,6 @@
       if (i >= 0) { cat = i; sel = 0; scroll = 0; }
     },
     counts: () => CATS.map(c => ({ id: c.id, got: countIn(c.id), total: totalIn(c.id) })),
-    reset: () => { seen = {}; save(); }
+    reset: () => { seen = {}; seq = 0; save(); }
   };
 })();

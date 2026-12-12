@@ -364,7 +364,7 @@ scenario('every page of the book still draws', () => {
     return { pages, total: __journal.total, cats: __journal.entries.filter(e => ['heaven', 'heaven-trials', 'divine-favor'].indexOf(e.id) >= 0).map(e => e.cat) };
   })()`);
   check('all pages render', out.pages === out.total, out.pages + '/' + out.total);
-  check('heaven lives under random events, not the campaign', out.cats.join(',') === 'events,events,events', out.cats);
+  check('heaven lives under events, its quest and its relic', out.cats.join(',') === 'events,quests,inventory', out.cats);
 });
 
 console.log('');

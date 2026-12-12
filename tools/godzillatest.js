@@ -361,8 +361,8 @@ scenario('the campaign and the other events are untouched', () => {
     return { ev: ev ? ev.cat : null, sc: sc ? sc.cat : null, st: st ? st.cat : null, text: ev ? ev.text : '' };
   })()`);
   check('the event page is under random events', j.ev === 'events', j);
-  check('the scale has a page', j.sc === 'events', j);
-  check('the hell trip has a page', j.st === 'events', j);
+  check('the scale has an inventory page', j.sc === 'inventory', j);
+  check('the hell trip is in the history', j.st === 'history', j);
   check('the page tells the story', /fucking mountain/i.test(j.text) && /I ran/i.test(j.text), j.text);
 });
 

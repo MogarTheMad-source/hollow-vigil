@@ -244,8 +244,8 @@ scenario('the death, the hoard and the companion', () => {
   check('the journal has the king', run('__journal.has("mimic-king")') === true);
   check('the journal has the companion', run('__journal.has("mimic-pal")') === true);
   check('the journal has the hoard', run('__journal.has("mimic-hoard")') === true);
-  check('the boss sits under random event bosses', run('__journal.entries.find(e => e.id === "mimic-king").cat') === 'eventbosses');
-  check('it is not a campaign boss', run('__journal.entries.filter(e => e.cat === "main").length') === 13);
+  check('the boss sits under the bestiary', run('__journal.entries.find(e => e.id === "mimic-king").cat') === 'bestiary');
+  check('it is not a campaign boss', run('__journal.entries.filter(e => e.cat === "bestiary" && e.id.indexOf("main-") === 0).length') === 13);
   check('the menu still lists thirteen levels', run('LEVELS.length') === 13);
   const twice = run('__mimic.open()');
   check('no second helping', twice === false);

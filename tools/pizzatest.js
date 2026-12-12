@@ -377,10 +377,12 @@ scenario('the journal remembers the job', () => {
   const j = page.run(`(function () {
     const ids = window.__journal.entries.filter(e => e.id.indexOf('pizza') === 0).map(e => e.id);
     const events = window.__journal.entries.filter(e => e.cat === 'events' && e.id.indexOf('pizza') === 0).length;
-    return { ids: ids, events: events };
+    const runCat = (window.__journal.entries.filter(e => e.id === 'pizza-run')[0] || {}).cat;
+    const winCat = (window.__journal.entries.filter(e => e.id === 'pizza-win')[0] || {}).cat;
+    return { ids: ids, events: events, runCat: runCat, winCat: winCat };
   })()`);
   check('three pizza pages exist', j.ids.length === 3, j);
-  check('they sit under random events', j.events === 3, j);
+  check('the job is a quest and its outcome is history', j.runCat === 'quests' && j.winCat === 'history', j);
   page.run('window.__pizza.start({quiet:true}); GAME.player.x = 2860; for (let i = 0; i < 8; i++) window.__pizza.step(1 / 60);');
   page.run('for (let i = 0; i < 60; i++) { if (window.__pizza.phase === "choose") break; window.__pizza.step(1.95); }');
   page.run('window.__pizza.choose(3);');
@@ -388,7 +390,7 @@ scenario('the journal remembers the job', () => {
   check('the event is written down', seen === true, seen);
   const txt = page.run(`window.__journal.entries.filter(e => e.id === 'pizza-run')[0].text`);
   check('the page tells the delivery story', /four giant turtles/i.test(txt) && /sewers/i.test(txt), txt);
-  check('the turtles are not listed as bosses', page.run(`window.__journal.entries.filter(e => e.cat === 'eventbosses' && /LEONARDO|RAPHAEL|DONATELLO|MICHELANGELO/i.test(e.title || '')).length`) === 0);
+  check('the turtles are not listed as bosses', page.run(`window.__journal.entries.filter(e => e.cat === 'bestiary' && /LEONARDO|RAPHAEL|DONATELLO|MICHELANGELO/i.test(e.title || '')).length`) === 0);
 });
 
 // ---------------------------------------------------------------- controls
