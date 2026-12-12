@@ -222,6 +222,8 @@
   function start() {
     const s = window.__secret;
     if (!s || s.active) return false;
+    // enter the room this test just made, not an older door on the level
+    if (typeof s.enterKind === 'function') return !!s.enterKind('poker');
     if (!s.addDoor(GAME.player.x - 10)) return false;
     force = true;
     return !!s.enter();

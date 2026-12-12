@@ -559,6 +559,62 @@ scenario('the Undead Disco opens its own room, not an older made room', () => {
   tick(2);
 });
 
+scenario('the Aquarium and Poker open their own rooms, not an older room', () => {
+  boot();
+  // leave a made Poker room on the level, as a real visit can
+  run('__secret.enterKind("poker");');
+  tick(2);
+  check('the older room is Poker', run('__poker.room !== null') === true && run('__secret.active') === true, run('__poker.room'));
+  run('__secret.leave();');
+  tick(2);
+
+  run('__etest.openMenu();');
+  const ok = run('__etest.trigger("aquarium")');
+  tick(2);
+  const a = run('({ level: GAME.level.def.name, aqua: __aquarium.active, poker: __poker.room !== null, secret: __secret.active })');
+  check('the Aquarium trigger reports success', ok === true && a.secret === true, { ok, a });
+  check('the Aquarium opens the Aquarium', a.level === 'The Underground Aquarium' && a.aqua === true && a.poker === false, a);
+  const aEnv = run('({ fish: !!__aquarium.fish, plaques: __aquarium.plaques.length, enemies: GAME.enemies.length })');
+  check('the Aquarium gameplay is present', aEnv.fish === true && aEnv.plaques === 4 && aEnv.enemies === 0, aEnv);
+  run('__etest.returnToRun();');
+  tick(2);
+
+  // now leave a made Aquarium room, then test Poker
+  run('__secret.enterKind("aquarium");');
+  tick(2);
+  check('the older room is the Aquarium', run('__aquarium.active') === true, run('GAME.level.def.name'));
+  run('__secret.leave();');
+  tick(2);
+
+  run('__etest.openMenu();');
+  const ok2 = run('__etest.trigger("poker")');
+  tick(2);
+  const p = run('({ level: GAME.level.def.name, aqua: __aquarium.active, poker: __poker.room !== null, secret: __secret.active })');
+  check('the Poker trigger reports success', ok2 === true && p.secret === true, { ok: ok2, p });
+  check('the Poker opens Poker', p.poker === true && p.aqua === false && p.level === 'The Hidden Room', p);
+  const pEnv = run('({ seats: __poker.seats.length, room: __poker.room !== null, enemies: GAME.enemies.length })');
+  check('the Poker gameplay is present', pEnv.seats === 4 && pEnv.room === true && pEnv.enemies === 0, pEnv);
+  run('__etest.returnToRun();');
+  tick(2);
+});
+
+scenario('natural room rolls route to the right room', () => {
+  boot();
+  run('window.__roomRolls = { concert: __concert.roll, poker: __poker.roll, devroom: __devroom.roll };');
+  run('__concert.roll = () => false; __poker.roll = () => false; __devroom.roll = () => false; var R = Math.random; Math.random = () => 0.005; __secret.addDoor(712); GAME.player.x = 712; just.KeyE = true; __tick(1/60); Math.random = R;');
+  const a = run('({ level: GAME.level.def.name, aqua: __aquarium.active, poker: __poker.room !== null, secret: __secret.active })');
+  check('a natural Aquarium roll opens the Aquarium', a.level === 'The Underground Aquarium' && a.aqua === true && a.poker === false, a);
+  run('__secret.leave();');
+  tick(2);
+
+  run('__poker.roll = window.__roomRolls.poker; var R2 = Math.random; Math.random = () => 0.005; __secret.addDoor(1400); GAME.player.x = 1400; just.KeyE = true; __tick(1/60); Math.random = R2;');
+  const p = run('({ level: GAME.level.def.name, aqua: __aquarium.active, poker: __poker.room !== null, secret: __secret.active })');
+  check('a natural Poker roll opens Poker', p.level === 'The Hidden Room' && p.poker === true && p.aqua === false, p);
+  run('__secret.leave();');
+  tick(2);
+  run('__concert.roll = window.__roomRolls.concert; __poker.roll = window.__roomRolls.poker; __devroom.roll = window.__roomRolls.devroom;');
+});
+
 console.log('');
 if (failures) { console.log(failures + ' CHECK(S) FAILED'); process.exit(1); }
 console.log('ALL EVENT MENU CHECKS PASSED');
