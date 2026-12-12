@@ -122,7 +122,10 @@
   function inventoryBases(run) {
     const out = [];
     for (const it of ((run && run.inventory) || [])) {
-      if (it && BY[it.base] && out.indexOf(it.base) < 0) out.push(it.base);
+      // New Game+ reward copies use the forge's shape and ability but are not
+      // forge purchases: counting them as owned would restore a second copy
+      // of the same blade on the next cycle.
+      if (it && BY[it.base] && !it.ngReward && out.indexOf(it.base) < 0) out.push(it.base);
     }
     return out;
   }

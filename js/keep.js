@@ -7,7 +7,7 @@
      THE VIGIL GATE   the campaign: enter, resume, or begin a new vigil
      BLACKSMITH       Godsbane, the sword that killed a god
      JOURNAL ROOM     the knight's journal
-     TROPHY HALL      the kings felled, the finds, the discoveries
+     TROPHY ROOM      a walkable hall of every New Game+ deed
      COMPANION HALL   the friends, and which one answers the call
      MERCHANT         the wayfarer's wares, bought with the run's gold
      TRAINING GROUNDS a post to strike, to test a weapon without a reward
@@ -35,7 +35,7 @@
     { id: 'gate', label: 'THE VIGIL GATE', sub: 'THE ROAD BEYOND', x: 240 },
     { id: 'smith', label: 'BLACKSMITH', sub: 'THE FORGE', x: 580 },
     { id: 'journal', label: 'JOURNAL ROOM', sub: 'THE BOOK', x: 920 },
-    { id: 'trophy', label: 'TROPHY HALL', sub: 'DEEDS', x: 1260 },
+    { id: 'trophy', label: 'TROPHY ROOM', sub: 'THE LONG HALL', x: 1260 },
     { id: 'friends', label: 'COMPANION HALL', sub: 'FRIENDS', x: 1600 },
     { id: 'merchant', label: 'MERCHANT', sub: 'WARES', x: 1940 },
     { id: 'training', label: 'TRAINING GROUNDS', sub: 'THE DRILL', x: 2280 }
@@ -804,6 +804,10 @@
 
   function openPanel(id) {
     if (id === 'journal') { openJournal(); return true; }
+    // the Trophy Room is a place, not a panel: step through the arch
+    if (id === 'trophy' && window.__ngrewards && window.__ngrewards.enter) {
+      if (window.__ngrewards.enter()) return true;
+    }
     if (id === 'merchant') openShop();
     if (id === 'smith') { smithMsg = ''; saleStep = -1; smithIdx = 0; }
     if (id === 'friends') friendSel = 0;
@@ -1155,7 +1159,7 @@
       name: 'THE HERALD',
       lines: [
         { who: 'THE HERALD', text: 'They will not remember your name. The hall will.' },
-        { who: 'THE HERALD', text: 'Look up. Every banner is a king who stopped breathing.' }
+        { who: 'THE HERALD', text: 'Walk through. Every cycle leaves a trophy on its plinth.' }
       ]
     },
     friends: {

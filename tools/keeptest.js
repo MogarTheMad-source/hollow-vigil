@@ -16,7 +16,8 @@ const FILES = [
   'art3.js', 'itemart.js', 'terrain.js', 'packs.js', 'shop.js', 'weaponskin.js', 'runs.js', 'menu.js',
   'theme.js', 'rift.js', 'past.js', 'terminator.js', 'valhalla.js', 'quips.js', 'helmets.js',
   'save.js', 'pirates.js', 'hell.js', 'chest.js', 'west.js', 'ufo.js', 'sea.js', 'gameboy.js',
-  'secret.js', 'journal.js', 'bride.js', 'hazards.js', 'summon.js', 'pausemenu.js', 'keep.js'
+  'secret.js', 'journal.js', 'bride.js', 'hazards.js', 'summon.js', 'pausemenu.js',
+  'ngplus.js', 'smithweapons.js', 'keep.js', 'ngrewards.js'
 ];
 
 // a localStorage that behaves like the real one: it can list its own keys
@@ -157,8 +158,8 @@ scenario('the knight walks the hall and talks to its keepers', () => {
   check('a tap starts the talk too', A.run('__keep.talking') === 'trophy', A.run('__keep.talking'));
   A.run('just.Enter = true; __tick(1/60);');
   A.run('just.Enter = true; __tick(1/60);');
-  check('the tap talk opens the hall too', A.run('__keep.panel') === 'trophy', A.run('__keep.panel'));
-  A.run('__keep.back();');
+  check('the tap talk opens the Trophy Room too', A.run('__ngrewards.active') === true && A.run('GAME.mode') === 'trophy', A.run('GAME.mode'));
+  A.run('__ngrewards.exit();');
 });
 
 scenario('every arch opens and closes again', () => {
@@ -170,6 +171,11 @@ scenario('every arch opens and closes again', () => {
       check('the book opens from its room', A.run('GAME.mode') === 'journal' && A.run('__journal.isOpen') === true);
       A.run('__journal.close(); __tick(1/60);');
       check('the book closes back into the keep', A.run('GAME.mode') === 'keep', A.run('GAME.mode'));
+    } else if (id === 'trophy') {
+      const p = A.run('({ panel: __keep.panel, mode: GAME.mode, active: __ngrewards.active })');
+      check('trophy walks into its room', p.panel === null && p.mode === 'trophy' && p.active === true, p);
+      A.run('just.Escape = true; __tick(1/60);');
+      check('escape returns to the keep hall', A.run('GAME.mode') === 'keep' && A.run('__ngrewards.active') === false, A.run('GAME.mode'));
     } else {
       const p = A.run('({ panel: __keep.panel, mode: GAME.mode })');
       check(id + ' opens', p.panel === id && p.mode === 'keep', p);
@@ -323,7 +329,8 @@ scenario('the trophy hall fills itself', () => {
   check('the felled count rose', A.run('__keep.felled().length') === before.filter(k => k.dead).length + 1, A.run('__keep.felled()'));
   check('every king has a name', now.every(k => k.name && k.name.length > 2), now[0]);
   A.run('__keep.openPanel("trophy"); __tick(1/60);');
-  check('the hall draws', A.run('__keep.panel') === 'trophy');
+  check('the room draws', A.run('GAME.mode') === 'trophy' && A.run('__ngrewards.active') === true);
+  A.run('__ngrewards.exit();');
 });
 
 // ---------------------------------------------------------------- companions
