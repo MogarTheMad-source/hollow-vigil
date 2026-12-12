@@ -350,8 +350,10 @@
     if (downed(id)) { note(row.label + ' IS DOWN THIS RUN', '#c86a5a'); return false; }
     setSel(w, id);
     const cur = activeId(w);
-    if (cur === id) return dismiss(id, w);
-    if (cur) dismiss(cur, w, true);
+    // the slot can name a friend whose body is not out yet: call that body
+    // first, and only a body that is really there answers with a send-off
+    if (cur === id && body(id, w)) return dismiss(id, w);
+    if (cur && cur !== id) dismiss(cur, w, true);
     let ok = false;
     if (row.kind === 'creature') {
       if (g && g.allyOf(w)) g.dismiss(w);

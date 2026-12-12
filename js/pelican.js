@@ -2196,9 +2196,12 @@
     baseUpdate2(dt);
     const g = GAME;
     if (!g || !g.player || !g.level) return;
-    if (stage === 'none' && g.mode === 'play' && !isBattle(g.level) && chief) {
-      if (window.__summon ? window.__summon.allows('chief') : true) allyStep(g, dt);
-      else { chief = null; if (g.run) g.run.chiefOn = false; }
+    if (stage === 'none' && g.mode === 'play' && !isBattle(g.level) && g.run && g.run.chief) {
+      if (window.__summon ? window.__summon.allows('chief') : true) {
+        // a selected Chief walks out with the others, without another toggle
+        if (!chief) { chief = makeChief(g); g.run.chiefOn = true; }
+        allyStep(g, dt);
+      } else { chief = null; g.run.chiefOn = false; }
     }
   };
 

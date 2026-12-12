@@ -320,6 +320,26 @@ scenario('the rules: one at a time, the right owner, a dead knight', () => {
   page.run('GAME.player.dead = false;');
 });
 
+// ---------------------------------------------------------------- the four slots
+scenario('the four-slot book fields every selected friend', () => {
+  const page = boot();
+  startQuiet(page);
+  page.run('window.__bride.setCompanion(true); GAME.run.doc = true; GAME.run.chief = true; window.__dragon.setFriend(true); window.__dragon.reset(); window.__dragon.setFriend(true);');
+  page.run('GAME.player.x = 400; for (let i = 0; i < 4; i++) __tick(1/60);');
+  const set = page.run('__summon.setLineup(["dragon", "beatrix", "doc", "chief"], 1)');
+  check('the book keeps exactly four', set.length === 4, set);
+  page.run('for (let i = 0; i < 90; i++) { GAME.enemies.length = 0; __tick(1/60); }');
+  const auto = page.run('({ beatrix: !!__summon.body("beatrix"), doc: !!__summon.body("doc"), chief: !!__summon.body("chief") })');
+  check('the three standing friends walk without another call', auto.beatrix && auto.doc && auto.chief, auto);
+
+  const all = page.run('({ dragon: !!__summon.body("dragon"), beatrix: !!__summon.body("beatrix"), doc: !!__summon.body("doc"), chief: !!__summon.body("chief"), lineup: __summon.lineupFor(1) })');
+  check('all four bodies stand in the level', all.dragon && all.beatrix && all.doc && all.chief && all.lineup.length === 4, all);
+
+  page.run('__summon.setLineup(["dragon", "beatrix", "chief"], 1); for (let i = 0; i < 90; i++) { GAME.enemies.length = 0; __tick(1/60); }');
+  check('a removed friend leaves the field', page.run('!__summon.body("doc")') === true);
+  check('the other three stay', page.run('!!__summon.body("beatrix") && !!__summon.body("chief")') === true);
+});
+
 // ---------------------------------------------------------------- the no-module case
 scenario('a friend with no module never crashes the call', () => {
   const page = boot();
