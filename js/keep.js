@@ -1554,6 +1554,13 @@
       text(prompt, 14, H - 45, 7, '#ffe6a8');
     }
 
+    // the knight's own name, over the hall, so the Keep knows who it holds
+    const who = knightName().toUpperCase();
+    const whoW = (typeof textWidth === 'function' ? textWidth(who, 6) : who.length * 6) + 22;
+    rect(W / 2 - whoW / 2, 44, whoW, 14, 'rgba(6,8,12,0.72)');
+    rect(W / 2 - whoW / 2, 44, whoW, 1, 'rgba(143,216,255,0.55)');
+    text(who, W / 2, 47, 7, '#cfe4ff', 'center');
+
     rect(18, H - 22, W - 36, 1, 'rgba(120,132,156,0.2)');
     const hint = returnState
       ? ('ESC RETURNS TO LEVEL ' + ((g.levelIndex | 0) + 1) + '  ·  THE DOOR OUT IS AT THE FAR END')
