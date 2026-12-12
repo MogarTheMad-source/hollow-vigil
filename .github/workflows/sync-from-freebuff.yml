@@ -1,0 +1,31 @@
+name: sync-from-freebuff
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    if: ${{ !contains(github.event.head_commit.message, '[skip sync]') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Copy the verified Freebuff build
+        run: |
+          set -e
+          base="https://hollow-vigil-236cmp.freebuff.site"
+          for f in js/devmenu.js js/items.js js/save.js js/gamepad.js sw.js dist/js/devmenu.js dist/js/items.js dist/js/save.js dist/js/gamepad.js dist/sw.js tools/devmenutest.js tools/devitemtest.js tools/eventmenutest.js ; do
+            echo "fetch $f"
+            curl -fsSL "$base/$f?sync=$GITHUB_SHA" -o "$f"
+          done
+      - name: Commit synced files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add js dist sw.js tools
+          if git diff --cached --quiet; then echo "already in sync"; exit 0; fi
+          git commit -m "Sync the verified Freebuff build [skip sync]"
+          git push
