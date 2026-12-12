@@ -204,7 +204,7 @@
   function p2Stats(g) {
     if (!p2) return;
     p2.stats = computeStats({ equipped: p2.equipped, boons: g.run.boons });
-    p2.maxHp = Math.max(30, 100 + g.run.boons.hp + p2.stats.maxHp);
+    p2.maxHp = maxHpFor({ boons: g.run.boons, equipped: p2.equipped }, p2.stats);
     p2.maxMp = 70 + g.run.boons.mana + p2.stats.mana;
     p2.hp = Math.min(p2.hp, p2.maxHp);
     p2.mp = Math.min(p2.mp, p2.maxMp);
@@ -224,7 +224,7 @@
     p2 = p;
     p2Gear(g);
     p.stats = computeStats({ equipped: p.equipped, boons: g.run.boons });
-    p.maxHp = Math.max(30, 100 + g.run.boons.hp + p.stats.maxHp);
+    p.maxHp = maxHpFor({ boons: g.run.boons, equipped: p.equipped }, p.stats);
     p.hp = p.maxHp;
     p.maxMp = 70 + g.run.boons.mana + p.stats.mana;
     p.mp = p.maxMp;
@@ -705,7 +705,7 @@
         relic: GAME.run.equipped.relic || null
       };
       if (p2Gear(GAME)) p2Stats(GAME);
-      p2.maxHp = Math.max(30, 100 + GAME.run.boons.hp + p2.stats.maxHp);
+      p2.maxHp = maxHpFor({ boons: GAME.run.boons, equipped: p2.equipped }, p2.stats);
     }
     p2.dead = false;
     p2.hp = p2.maxHp;

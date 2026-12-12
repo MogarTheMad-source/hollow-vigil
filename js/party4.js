@@ -115,11 +115,16 @@
 
   function applyStats(g, p) {
     if (!p) return;
-    const run = runOf(g, p);
+    // A legacy co-op Player 2 has its own equipped slots but no pack. Read
+    // those slots, never Player 1's pack, or one knight's relic would lift
+    // the other knight's health.
+    const run = (p.run || p === g.player)
+      ? runOf(g, p)
+      : { boons: g.run.boons, equipped: p.equipped || {} };
     const st = computeStats({ equipped: run.equipped || {}, boons: run.boons || { dmg: 0 } });
     st.dmg += (run.boons && run.boons.dmg) || 0;
     p.stats = st;
-    p.maxHp = Math.max(30, 100 + ((run.boons && run.boons.hp) || 0) + st.maxHp);
+    p.maxHp = maxHpFor(run, st);
     p.maxMp = 70 + ((run.boons && run.boons.mana) || 0) + st.mana;
     p.hp = Math.min(p.hp, p.maxHp);
     p.mp = Math.min(p.mp, p.maxMp);

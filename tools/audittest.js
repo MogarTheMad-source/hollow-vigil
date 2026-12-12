@@ -139,7 +139,7 @@ scenario('project inventory', () => {
   check('13 main journal pages', out.main === 13, out.main);
   check('7 journal sections', out.cats.length === 7, out.cats);
   check('the sections are in order', out.cats.join(',') === 'discoveries,characters,quests,events,bestiary,inventory,history', out.cats);
-  check('7 relics, 14 weapons, 4 armors', out.relics === 7 && out.weapons === 14 && out.armor === 4, out);
+  check('8 relics, 14 weapons, 4 armors', out.relics === 8 && out.weapons === 14 && out.armor === 4, out);
   check('6 spells', out.spells >= 6, out.spells);
   check('7 helmets', out.helmets === 7, out.helmets);
   check('20 event systems loaded', out.events === 20, out.events);
@@ -267,15 +267,15 @@ scenario('every relic changes the stats', () => {
       equipItem(GAME, it);
       const s = GAME.stats;
       res.push({ id: b.id, effect: b.effect, lifesteal: s.lifesteal, mana: s.manaRegen, armor: s.armor,
-        stam: s.stamRegen, thorns: s.thorns, crit: s.crit, heal: s.healOnKill });
+        stam: s.stamRegen, thorns: s.thorns, crit: s.crit, heal: s.healOnKill, maxHp: GAME.player.maxHp });
     }
     GAME.run.equipped.relic = null;
     refreshStats();
     return res;
   })()`);
   const want = {
-    bloodstone: 'lifesteal', emberheart: 'mana', ironskin: 'armor', swiftband: 'stam',
-    thornlet: 'thorns', holloweye: 'crit', seed: 'heal'
+    heartstone: 'maxHp', bloodstone: 'lifesteal', emberheart: 'mana', ironskin: 'armor',
+    swiftband: 'stam', thornlet: 'thorns', holloweye: 'crit', seed: 'heal'
   };
   for (const r of out) {
     check('relic ' + r.id + ' applies ' + r.effect, r[want[r.id]] > 0, r);

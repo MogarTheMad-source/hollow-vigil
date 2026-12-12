@@ -49,6 +49,7 @@ const ARMOR_BASE = [
 ];
 
 const RELIC_BASE = [
+  { id: 'heartstone', name: 'Heartstone', desc: '+100 maximum HP', effect: 'maxHp', v: 100 },
   { id: 'bloodstone', name: 'Bloodstone', desc: '+15% lifesteal', effect: 'lifesteal', v: 0.15 },
   { id: 'emberheart', name: 'Emberheart', desc: '+4 mana/s', effect: 'mana', v: 4 },
   { id: 'ironskin', name: 'Ironskin Sigil', desc: '+6 armor', effect: 'armor', v: 6 },
@@ -189,11 +190,42 @@ function starterKit() {
   return { inventory: [w, a], equipped: { weapon: w, armor: a, relic: null } };
 }
 
+const MAX_HP_CAP = 300;
+
+// Only a relic that says it raises maximum HP may do so. The bonus is read
+// from the equipped relic every time the stats are built, so it is never
+// written into the permanent character stats.
+function relicHpBonus(run) {
+  const eq = run && run.equipped;
+  if (!eq) return 0;
+  const list = [];
+  if (eq.relic) list.push(eq.relic);
+  if (Array.isArray(eq.relics)) for (const r of eq.relics) list.push(r);
+  let bonus = 0;
+  for (const r of list) {
+    if (!r) continue;
+    let add = 0;
+    if (typeof r.maxHp === 'number') add = r.maxHp;
+    else if (r.effect === 'maxHp' || r.effect === 'hp') add = r.v;
+    if (isFinite(add) && add > 0) bonus += add;
+  }
+  return Math.round(bonus);
+}
+
+// Ordinary health stops at the cap. Relic health sits above it.
+function maxHpFor(run, stats) {
+  const st = stats || computeStats(run);
+  const boon = (run && run.boons && run.boons.hp) || 0;
+  const normal = Math.max(30, 100 + boon + (st.maxHp || 0));
+  const relic = (st.relicHp === undefined) ? relicHpBonus(run) : st.relicHp;
+  return Math.min(MAX_HP_CAP, normal) + Math.max(0, relic || 0);
+}
+
 function computeStats(run) {
   const s = {
     dmg: 3, armor: 0, mana: 0, maxHp: 0, moveSpd: 1, atkSpd: 1, reach: 1,
     lifesteal: 0, manaRegen: 0, stamRegen: 0, thorns: 0, crit: 0, healOnKill: 0,
-    airJumps: 0
+    airJumps: 0, relicHp: relicHpBonus(run)
   };
   const w = run.equipped.weapon, a = run.equipped.armor, r = run.equipped.relic;
   if (w) {

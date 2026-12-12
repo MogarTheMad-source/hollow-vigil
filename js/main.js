@@ -34,7 +34,7 @@ function refreshStats() {
   g.stats = s;
   const p = g.player;
   if (p) {
-    p.maxHp = Math.max(30, 100 + g.run.boons.hp + s.maxHp);
+    p.maxHp = maxHpFor(g.run, s);
     p.maxMp = 70 + g.run.boons.mana + s.mana;
     p.hp = Math.min(p.hp, p.maxHp);
     p.mp = Math.min(p.mp, p.maxMp);

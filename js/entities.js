@@ -43,7 +43,7 @@ function setBoss(b, s) { b.state = s; b.t = 0; b.did = false; b.fired = 0; }
 // ---------------------------------------------------------------- player
 function createPlayer(g) {
   const run = g.run, st = g.stats;
-  const maxHp = Math.max(30, 100 + run.boons.hp + st.maxHp);
+  const maxHp = maxHpFor(run, st);
   const maxMp = 70 + run.boons.mana + st.mana;
   return {
     x: g.level.spawn.x, y: g.level.spawn.y, w: 12, h: 22,
