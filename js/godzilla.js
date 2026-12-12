@@ -26,6 +26,10 @@
   let notice = null;
   let t = 0;
   let won = false;
+  let failed = false;
+  let state = 'idle';              // starting, chase, charge, beam, recover, escaped, failed
+  let beam = null;                 // the locked atomic breath line
+  let startT = 0;
   let leaving = false;
   let rolled = false;
   let lastRun = null;
@@ -93,7 +97,7 @@
       plats: plats,
       grounds: grounds,
       deco: deco,
-      spawn: { x: 60, y: GROUND - 40 },
+      spawn: { x: 360, y: GROUND - 40 },
       ember: { x: 0, y: 0, used: true },
       chests: [],
       chestSpots: [],
@@ -161,6 +165,10 @@
     g.shake = 16;
     active = true;
     won = false;
+    failed = false;
+    state = 'starting';
+    beam = null;
+    startT = 0.35;
     leaving = false;
     cine = null;
     story = null;
@@ -169,12 +177,17 @@
     props = makeProps(lv);
     gz = {
       x: p.x - 300,
-      vx: 110,
+      vx: 0,
+      face: 1,
       roar: 0,
       step: 0,
       swipe: 2.5,
-      mode: 'walk',
-      stomp: 1.2
+      mode: 'chase',
+      stomp: 1.2,
+      attackT: 4.2 + Math.random() * 1.2,
+      chargeT: 0,
+      beamT: 0,
+      recoverT: 0
     };
     if (opts && opts.force) {
       // nothing extra: same event, only started by a developer
@@ -194,6 +207,9 @@
     gz = null;
     props = null;
     cine = null;
+    beam = null;
+    state = 'idle';
+    startT = 0;
     const p = g.player;
     if (s) {
       g.level = s.level;
@@ -250,19 +266,29 @@
   }
 
   function finishEscape(g) {
-    if (won) return;
+    if (!active || won || failed) return false;
+    if (!g || !g.player || g.player.dead || g.player.hp <= 0) return false;
     won = true;
+    failed = false;
+    state = 'escaped';
+    beam = null;
+    if (gz) { gz.vx = 0; gz.mode = 'roar'; }
+    const first = !(g.run && g.run.godzillaDone);
     if (g.run) {
       g.run.godzillaDone = true;
-      g.run.boons.hp += 10;
+      if (first) g.run.boons.hp += 10;
     }
-    try { refreshStats(); } catch (e) { /* older builds */ }
-    giveScale(g);
-    note('godzilla-scale');
+    if (first) {
+      try { refreshStats(); } catch (e) { /* older builds */ }
+      giveScale(g);
+      note('godzilla-scale');
+    }
+    g.player.iframes = Math.max(g.player.iframes || 0, 3.2);
     banner('THE ROTOR BLADES BITE', 'THE CITY FALLS BEHIND YOU', '#ffd76a');
     cine = { t: 0, fired: false };
     g.shake = 18;
     say('bossdie');
+    return true;
   }
 
   // ---------------------------------------------------------------- the death
@@ -315,6 +341,13 @@
   playerDie = function (g) {
     const game = g || GAME;
     if (!active || leaving) { basePlayerDie(game); return; }
+    // a confirmed escape is already a success; do not turn it into a failure
+    if (won) return;
+    failed = true;
+    won = false;
+    state = 'failed';
+    beam = null;
+    if (gz) { gz.vx = 0; gz.mode = 'idle'; }
     // the monster got him: one death in twenty opens hell instead
     if (Math.random() < HELL_CHANCE && window.__godzilla && !window.__godzilla.noHell) {
       if (toHell(game)) return;
@@ -326,19 +359,127 @@
   };
 
   // ---------------------------------------------------------------- the beast
+  function mouthPos() {
+    return { x: gz.x + 78 * (gz.face || 1), y: GROUND - 182 };
+  }
+
+  function segDist(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1;
+    const len = dx * dx + dy * dy;
+    if (!len) return Math.hypot(px - x1, py - y1);
+    let k = ((px - x1) * dx + (py - y1) * dy) / len;
+    k = Math.max(0, Math.min(1, k));
+    return Math.hypot(px - (x1 + dx * k), py - (y1 + dy * k));
+  }
+
+  function beginCharge(g) {
+    if (!active || !gz || won || failed || state !== 'chase') return false;
+    state = 'charge';
+    gz.mode = 'charge';
+    gz.chargeT = 1.0;
+    gz.vx = 0;
+    notice = { text: 'ATOMIC BREATH', color: '#7fd8ff', t: 1.0 };
+    g.shake = Math.max(g.shake, 6);
+    say('cast');
+    return true;
+  }
+
+  function fireBeam(g) {
+    if (!active || !gz || won || failed) return false;
+    const p = g.player;
+    if (!p || p.dead) return false;
+    const m = mouthPos();
+    const tx = p.x + p.w / 2, ty = p.y + p.h / 2;
+    const dx = tx - m.x, dy = ty - m.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const range = Math.min(900, Math.max(260, len));
+    beam = {
+      x1: m.x, y1: m.y,
+      x2: m.x + (dx / len) * range, y2: m.y + (dy / len) * range,
+      t: 0, dur: 0.55, width: 18, hit: new Set()
+    };
+    state = 'beam';
+    gz.mode = 'beam';
+    gz.beamT = beam.dur;
+    gz.vx = 0;
+    notice = { text: 'ATOMIC BREATH', color: '#7fd8ff', t: 0.8 };
+    g.shake = Math.max(g.shake, 14);
+    say('bossdie');
+    return true;
+  }
+
+  function endBeam() {
+    beam = null;
+    if (!gz) return;
+    gz.mode = 'recover';
+    gz.recoverT = 1.1;
+    state = 'recover';
+  }
+
+  function beamStep(g, dt) {
+    if (!beam) { endBeam(); return; }
+    beam.t += dt;
+    const list = (window.__party && window.__party.alive) ? window.__party.alive(g) : [g.player, g.p2].filter(Boolean);
+    for (const q of list) {
+      if (!q || q.dead || beam.hit.has(q)) continue;
+      const cx = q.x + q.w / 2, cy = q.y + q.h / 2;
+      if (segDist(cx, cy, beam.x1, beam.y1, beam.x2, beam.y2) <= beam.width / 2 + 6) {
+        beam.hit.add(q);
+        if (typeof damagePlayer === 'function') damagePlayer(g, 45, beam.x1, q);
+        if (!active) return;
+      }
+    }
+    if (beam && beam.t >= beam.dur) endBeam();
+  }
+
   function gzStep(g, dt) {
     const p = g.player;
-    const gap = (p.x) - gz.x;
-    // he walks at a steady pace and leans on the throttle when he is behind
-    const base = 100 + g.levelIndex * 2;
-    const hurry = clamp((gap - 300) * 0.35, 0, 155);
-    gz.vx = base + hurry;
-    gz.x += gz.vx * dt;
-    gz.step += dt * (2.6 + gz.vx / 90);
+    if (!p || !gz) return;
     t += dt;
     gz.roar -= dt;
     gz.swipe -= dt;
     gz.stomp -= dt;
+
+    if (state === 'starting') {
+      gz.vx = 0;
+      startT -= dt;
+      if (startT <= 0) { state = 'chase'; gz.mode = 'chase'; }
+      return;
+    }
+    if (state === 'charge') {
+      gz.vx = 0;
+      gz.chargeT -= dt;
+      if (gz.chargeT <= 0) fireBeam(g);
+      return;
+    }
+    if (state === 'beam') {
+      gz.vx = 0;
+      beamStep(g, dt);
+      return;
+    }
+    if (state === 'recover') {
+      gz.vx = 0;
+      gz.recoverT -= dt;
+      if (gz.recoverT <= 0) {
+        state = 'chase';
+        gz.mode = 'chase';
+        gz.attackT = 4.2 + Math.random() * 1.5;
+      }
+      return;
+    }
+    if (state !== 'chase') return;
+
+    // he turns toward the knight and closes the ground between them
+    const dx = p.x - gz.x;
+    const gap = Math.abs(dx);
+    const base = 100 + g.levelIndex * 2;
+    const hurry = clamp((gap - 300) * 0.35, 0, 155);
+    const speed = base + hurry;
+    const dir = dx === 0 ? 0 : (dx > 0 ? 1 : -1);
+    if (dir) gz.face = dir;
+    gz.vx = dir * speed;
+    gz.x = clamp(gz.x + gz.vx * dt, -40, g.level.width - 80);
+    gz.step += dt * (2.6 + speed / 90);
 
     // footfalls
     if (gz.step >= 1) {
@@ -369,11 +510,17 @@
     if (gap < 210) props.warn = Math.min(1, props.warn + dt * 2);
     else props.warn = Math.max(0, props.warn - dt * 1.4);
 
+    // the atomic breath: a clear charge, then a locked line
+    gz.attackT -= dt;
+    if (gz.attackT <= 0) {
+      if (gap < 900 && gap > 120) beginCharge(g);
+      else gz.attackT = 1.2;
+    }
+
     // caught
-    if (gap < 108 && !won) {
-      const pl = g.player;
-      pl.hp = 0;
-      pl.dead = false;
+    if (gap < 108 && p.y + p.h > GROUND - 70 && !won) {
+      p.hp = 0;
+      p.dead = false;
       g.shake = 20;
       banner('THE FOOT COMES DOWN', 'THE KING OF MONSTERS HAS YOU', '#ff3a2a');
       if (typeof playerDie === 'function') playerDie(g);
@@ -477,29 +624,29 @@
       return;
     }
 
-    // the roof
-    if (!won && p.x > lv.evac.x - 60) finishEscape(g);
+    // the roof: only a living knight who reaches it completes the event
+    if (!won && !failed && !p.dead && p.hp > 0 && p.x > lv.evac.x - 60) finishEscape(g);
   }
 
   // ---------------------------------------------------------------- art
   function drawGodzilla(g) {
-    const p = g.player;
-    const gap = Math.max(0, p.x - gz.x);
-    // he sits in the middle ground, further away the more ground the knight wins
-    const sx = clamp(555 - gap * 0.42, -230, 555);
-    const feet = 334;
+    // he lives in the same world as the knight, so his body and his beam agree
+    const sx = gz.x;
+    const feet = GROUND;
     const hide = '#46523c';
     const hideD = '#283024';
     const hideL = '#71835f';
     const plate = '#8fb6c8';
     const plateL = '#e0f6ff';
-    const eye = gz.mode === 'roar' ? '#ff5c2b' : '#ffe27a';
+    const charging = gz.mode === 'charge' || gz.mode === 'beam';
+    const eye = charging ? '#8fe8ff' : (gz.mode === 'roar' ? '#ff5c2b' : '#ffe27a');
     const walk = Math.sin(t * (2 + gz.vx / 140)) * 3;
     const roar = gz.mode === 'roar';
 
+    const face = gz.face || 1;
     ctx.save();
     ctx.translate(sx, feet);
-    ctx.scale(0.62, 0.62);
+    ctx.scale(0.62 * face, 0.62);
 
     // ---- tail: eight segments sweeping left along the ground
     for (let i = 0; i < 8; i++) {
@@ -566,6 +713,20 @@
       rect(96, -292, 34, 22, '#ff7a3d');
       ctx.globalAlpha = 1;
     }
+    // blue atomic charge: mouth, throat and dorsal plates
+    if (charging) {
+      const pulse = 0.55 + Math.sin(t * 18) * 0.25;
+      ctx.globalAlpha = pulse;
+      rect(112, -300, 34, 24, '#2f9fe0');
+      rect(120, -296, 20, 16, '#8fe8ff');
+      rect(126, -294, 10, 10, '#ffffff');
+      for (let i = 0; i < 7; i++) {
+        const py = -318 + i * 26;
+        rect(26 - i * 2, py, 12, 26 - i * 2, '#5fc8ff');
+      }
+      ctx.globalAlpha = 1;
+      try { hvGlow(78 * face, -182, 34, '#5fc8ff', 0.45); } catch (e) { /* no glow */ }
+    }
     ctx.restore();
 
     // embers drifting off him
@@ -574,6 +735,44 @@
       const ey = 300 - ((t * 30 + i * 53) % 220);
       rect(ex, ey, 2, 2, '#ff9a5c');
     }
+  }
+
+  function drawBeam() {
+    if (!beam) return;
+    const flicker = 0.82 + Math.sin(t * 42) * 0.18;
+    ctx.save();
+    ctx.globalAlpha = 0.22 * flicker;
+    ctx.strokeStyle = '#2f9fe0';
+    ctx.lineWidth = beam.width + 16;
+    ctx.beginPath(); ctx.moveTo(beam.x1, beam.y1); ctx.lineTo(beam.x2, beam.y2); ctx.stroke();
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = '#5fc8ff';
+    ctx.lineWidth = beam.width;
+    ctx.beginPath(); ctx.moveTo(beam.x1, beam.y1); ctx.lineTo(beam.x2, beam.y2); ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#e8ffff';
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(beam.x1, beam.y1); ctx.lineTo(beam.x2, beam.y2); ctx.stroke();
+    ctx.restore();
+    // impact bloom at the locked end of the beam
+    ctx.globalAlpha = 0.35 * flicker;
+    rect(beam.x2 - 22, beam.y2 - 22, 44, 44, '#2f9fe0');
+    ctx.globalAlpha = 0.8;
+    rect(beam.x2 - 10, beam.y2 - 10, 20, 20, '#8fe8ff');
+    ctx.globalAlpha = 1;
+    rect(beam.x2 - 4, beam.y2 - 4, 8, 8, '#ffffff');
+  }
+
+  function drawAim(g) {
+    if (!gz || !g.player) return;
+    const m = mouthPos();
+    const p = g.player;
+    ctx.save();
+    ctx.globalAlpha = 0.18 + Math.sin(t * 20) * 0.08;
+    ctx.strokeStyle = '#5fc8ff';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(m.x, m.y); ctx.lineTo(p.x + p.w / 2, p.y + p.h / 2); ctx.stroke();
+    ctx.restore();
   }
 
   function drawCourse(g) {
@@ -637,6 +836,8 @@
     for (const r of props.rubble) rect(r.x, r.y, 5, 5, '#6a5a4a');
     // and the reason for all of it
     if (gz) drawGodzilla(g);
+    if (gz && gz.mode === 'charge') drawAim(g);
+    if (beam) drawBeam();
     // the roof and the helicopter
     const ex = lv.evac.x;
     rect(ex - 60, GROUND - 96, 200, 10, '#3a3a44');
@@ -710,11 +911,11 @@
       ctx.globalAlpha = 1;
       text('TOO CLOSE', W / 2, 52, 10, '#ff5c4a', 'center');
     }
-    const gap = Math.round(Math.max(0, g.player.x - (gz ? gz.x : 0)) / 10);
+    const gap = Math.round(Math.abs(g.player.x - (gz ? gz.x : 0)) / 10);
     text('THE KING  ' + gap + 'm', 12, 44, 7, '#ffb03d');
     if (notice) {
       notice.t -= 1 / 60;
-      text(notice.text, W / 2, 70, 8, notice.color, 'center');
+      text(notice.text, W / 2, 120, 9, notice.color, 'center');
       if (notice.t <= 0) notice = null;
     }
   };
@@ -765,6 +966,11 @@
     props = null;
     cine = null;
     story = null;
+    beam = null;
+    state = 'idle';
+    won = false;
+    failed = false;
+    startT = 0;
     baseLoadLevel(i, fresh);
   };
 
@@ -775,6 +981,10 @@
     noHell: false,
     disabled: false,
     get active() { return active; },
+    get state() { return state; },
+    get failed() { return failed; },
+    get beam() { return beam ? { t: beam.t, dur: beam.dur, width: beam.width, x1: beam.x1, y1: beam.y1, x2: beam.x2, y2: beam.y2 } : null; },
+    get notice() { return notice ? { text: notice.text, t: notice.t } : null; },
     get boss() { return null; },
     get back() { return back ? { index: back.index, x: back.x, y: back.y } : null; },
     get level() { return GAME.level && GAME.level.def && GAME.level.def.name; },
@@ -783,7 +993,7 @@
     get story() { return story ? story.i : null; },
     get lines() { return story ? story.lines.map(l => l.speaker + ': ' + l.text).join(' | ') : null; },
     get storyActive() { return !!story; },
-    get monster() { return gz ? { x: Math.round(gz.x), gap: Math.round(GAME.player.x - gz.x), vx: Math.round(gz.vx) } : null; },
+    get monster() { return gz ? { x: Math.round(gz.x), gap: Math.round(Math.abs(GAME.player.x - gz.x)), vx: Math.round(gz.vx) } : null; },
     get props() { return props; },
     get scale() { return !!(GAME.run && GAME.run.inventory.some(it => it && it.godzilla)); },
     get done() { return !!(GAME.run && GAME.run.godzillaDone); },
@@ -792,10 +1002,15 @@
     catch() {
       if (!active || !gz) return false;
       const g = GAME;
+      state = 'chase';
+      gz.mode = 'chase';
+      startT = 0;
       gz.x = g.player.x - 40;
       gzStep(g, 1 / 60);
       return true;
     },
+    charge() { return beginCharge(GAME); },
+    fire() { return fireBeam(GAME); },
     skipCine() { if (cine) cine.t = 3.3; },
     setGap(n) {
       if (!active || !gz) return false;
@@ -804,6 +1019,6 @@
     },
     kill() { if (active) { GAME.player.hp = 0; playerDie(GAME); } },
     hurt(n) {},
-    reset() { active = false; back = null; gz = null; props = null; cine = null; story = null; won = false; rolled = false; }
+    reset() { active = false; back = null; gz = null; props = null; cine = null; story = null; beam = null; state = 'idle'; won = false; failed = false; startT = 0; rolled = false; }
   };
 })();

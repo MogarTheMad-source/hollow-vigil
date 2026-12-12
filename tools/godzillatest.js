@@ -134,7 +134,8 @@ scenario('he follows, and standing still is death', () => {
   page.run('window.__godzilla.start();');
   const stand = page.run(`(function () {
     const g = GAME;
-    g.player.x = 200; g.player.y = g.level.groundY - 30;
+    g.player.x = 300; g.player.y = g.level.groundY - 30;
+    window.__godzilla.setGap(300);
     const a = g.player.x - window.__godzilla.monster.x;
     for (let i = 0; i < 60; i++) __tick(1 / 60);
     const b = g.player.x - window.__godzilla.monster.x;
@@ -146,7 +147,8 @@ scenario('he follows, and standing still is death', () => {
   page2.run('window.__godzilla.start();');
   const runAway = page2.run(`(function () {
     const g = GAME;
-    g.player.x = 200; g.player.y = g.level.groundY - 30;
+    g.player.x = 300; g.player.y = g.level.groundY - 30;
+    window.__godzilla.setGap(300);
     const a = g.player.x - window.__godzilla.monster.x;
     for (let i = 0; i < 240; i++) { g.player.x += 3.2; g.player.y = g.level.groundY - 30; g.player.vy = 0; __tick(1 / 60); }
     const b = g.player.x - window.__godzilla.monster.x;
@@ -161,6 +163,144 @@ scenario('he follows, and standing still is death', () => {
   })()`);
   check('he catches the knight', caught.active === false || caught.mode === 'dead', caught);
   check('being caught is death', caught.dead === true || caught.mode === 'dead', caught);
+});
+
+// ---------------------------------------------------------------- atomic breath
+scenario('the blue breath charges, locks and can be dodged', () => {
+  const page = fresh();
+  page.run('window.__godzilla.start();');
+  const start = page.run(`(function () {
+    const g = GAME, p = g.player;
+    p.x = 300; p.y = g.level.groundY - 30; p.iframes = 0;
+    window.__godzilla.setGap(300);
+    for (let i = 0; i < 25; i++) __tick(1 / 60);
+    return { state: window.__godzilla.state, gap: window.__godzilla.monster.gap };
+  })()`);
+  check('the chase is active before the attack', start.state === 'chase', start);
+  check('the monster keeps pressure', start.gap > 200 && start.gap < 400, start);
+
+  const charge = page.run('window.__godzilla.charge(); ({ state: window.__godzilla.state, beam: window.__godzilla.beam })');
+  check('the breath starts with a charge', charge === true || (charge && charge.state === 'charge'), charge);
+  check('the charge shows a readable warning', page.run('window.__godzilla.notice && window.__godzilla.notice.text') === 'ATOMIC BREATH', page.run('window.__godzilla.notice'));
+  check('no beam exists during the charge', page.run('window.__godzilla.beam') === null);
+
+  page.run('for (let i = 0; i < 61; i++) __tick(1 / 60);');
+  const fired = page.run(`(function () {
+    const b = window.__godzilla.beam;
+    return { state: window.__godzilla.state, beam: b, hp: GAME.player.hp, maxHp: GAME.player.maxHp };
+  })()`);
+  check('the beam fires after the warning', fired.state === 'beam' && !!fired.beam, fired);
+  check('the beam has a real width', fired.beam && fired.beam.width >= 12, fired.beam);
+  check('the beam ends at the knight', fired.beam && Math.abs(fired.beam.x2 - 306) < 30, fired.beam);
+
+  page.run('for (let i = 0; i < 40; i++) __tick(1 / 60);');
+  const hit = page.run('({ hp: GAME.player.hp, maxHp: GAME.player.maxHp, state: window.__godzilla.state })');
+  check('standing in the beam hurts', hit.hp < hit.maxHp, hit);
+  check('the breath is devastating', hit.maxHp - hit.hp >= 30, hit);
+  check('the monster recovers after firing', hit.state === 'recover' || hit.state === 'chase', hit);
+  page.run('for (let i = 0; i < 80; i++) __tick(1 / 60);');
+  const resumed = page.run('({ state: window.__godzilla.state, gap: window.__godzilla.monster ? window.__godzilla.monster.gap : null })');
+  check('the chase resumes after recovery', resumed.state === 'chase', resumed);
+  check('the monster is still on the course', resumed.gap !== null, resumed);
+
+  // a second knight moves out of the locked line
+  const dodge = fresh();
+  dodge.run('window.__godzilla.start();');
+  dodge.run(`(function () {
+    const g = GAME, p = g.player;
+    p.x = 300; p.y = g.level.groundY - 30; p.iframes = 0;
+    window.__godzilla.setGap(300);
+    for (let i = 0; i < 25; i++) __tick(1 / 60);
+    window.__godzilla.charge();
+    for (let i = 0; i < 60; i++) __tick(1 / 60);
+    p.x = 80; p.y = g.level.groundY - 30; p.vy = 0;
+    for (let i = 0; i < 30; i++) { p.y = g.level.groundY - 30; p.vy = 0; __tick(1 / 60); }
+  })()`);
+  const safe = dodge.run('({ hp: GAME.player.hp, maxHp: GAME.player.maxHp, beam: window.__godzilla.beam })');
+  check('moving out of the line dodges the beam', safe.hp === safe.maxHp, safe);
+  check('the beam does not follow the knight', safe.beam === null || safe.beam.x2 < 400, safe.beam);
+});
+
+// ---------------------------------------------------------------- reward validation
+scenario('death gives no scale, and the next event starts clean', () => {
+  const page = fresh();
+  page.run('window.__godzilla.start();');
+  const dead = page.run(`(function () {
+    const g = GAME, p = g.player;
+    p.x = g.level.evac.x - 30; p.y = g.level.groundY - 30; p.iframes = 0;
+    window.__godzilla.catch();
+    return {
+      active: window.__godzilla.active, failed: window.__godzilla.failed, won: window.__godzilla.won,
+      state: window.__godzilla.state, mode: g.mode, dead: p.dead,
+      scale: g.run.inventory.filter(it => it && it.godzilla).length,
+      done: !!g.run.godzillaDone, monster: window.__godzilla.monster, beam: window.__godzilla.beam, props: window.__godzilla.props
+    };
+  })()`);
+  check('death ends the event', dead.active === false, dead);
+  check('death is marked as failure', dead.failed === true && dead.won === false, dead);
+  check('death grants no scale', dead.scale === 0, dead);
+  check('death does not mark the event done', dead.done === false, dead);
+  check('the monster is gone', dead.monster === null, dead);
+  check('the beam is gone', dead.beam === null, dead);
+  check('the temporary course is gone', dead.props === null, dead);
+  check('normal death still happens', dead.mode === 'dead' || dead.dead === true, dead);
+
+  const again = page.run(`(function () {
+    GAME.mode = 'play'; GAME.player.dead = false; GAME.player.hp = GAME.player.maxHp;
+    const ok = window.__godzilla.start();
+    return { ok: ok, active: window.__godzilla.active, state: window.__godzilla.state, failed: window.__godzilla.failed, monster: window.__godzilla.monster };
+  })()`);
+  check('a future event can start', again.ok === true && again.active === true, again);
+  check('the old failure is cleared', again.failed === false, again);
+  check('a fresh monster exists', !!again.monster, again);
+
+  const escape = page.run(`(function () {
+    const g = GAME, p = g.player;
+    p.x = g.level.evac.x - 30; p.y = g.level.groundY - 30; p.hp = p.maxHp; p.dead = false;
+    for (let i = 0; i < 4; i++) __tick(1 / 60);
+    window.__godzilla.skipCine();
+    for (let i = 0; i < 30; i++) __tick(1 / 60);
+    return { active: window.__godzilla.active, failed: window.__godzilla.failed, won: window.__godzilla.won, scale: g.run.inventory.filter(it => it && it.godzilla).length, done: !!g.run.godzillaDone };
+  })()`);
+  check('the next escape grants the scale once', escape.scale === 1, escape);
+  check('the next escape completes the event', escape.done === true && escape.active === false, escape);
+  check('success is not also a failure', escape.won === true && escape.failed === false, escape);
+});
+
+scenario('the starting state gives the knight a moment', () => {
+  const page = fresh();
+  page.run('window.__godzilla.start();');
+  const out = page.run(`(function () {
+    const g = GAME, p = g.player;
+    p.x = 300; p.y = g.level.groundY - 30;
+    window.__godzilla.setGap(40);
+    for (let i = 0; i < 10; i++) __tick(1 / 60);
+    return { active: window.__godzilla.active, state: window.__godzilla.state, dead: p.dead, hp: p.hp };
+  })()`);
+  check('the event starts in a readable state', out.state === 'starting', out);
+  check('the knight is not killed at startup', out.active === true && out.dead === false && out.hp > 0, out);
+});
+
+scenario('the chase turns both ways and cleanup grants nothing', () => {
+  const page = fresh();
+  page.run('window.__godzilla.start();');
+  const left = page.run(`(function () {
+    const g = GAME, p = g.player;
+    p.x = 300; p.y = g.level.groundY - 30;
+    window.__godzilla.setGap(-300);
+    const a = window.__godzilla.monster.x;
+    for (let i = 0; i < 60; i++) __tick(1 / 60);
+    return { a: a, b: window.__godzilla.monster ? window.__godzilla.monster.x : null };
+  })()`);
+  check('he turns around when the knight is behind him', left.b !== null && left.b < left.a, left);
+
+  const clean = page.run(`(function () {
+    window.__godzilla.leave();
+    return { active: window.__godzilla.active, monster: window.__godzilla.monster, beam: window.__godzilla.beam, scale: GAME.run.inventory.filter(it => it && it.godzilla).length, done: !!GAME.run.godzillaDone };
+  })()`);
+  check('leaving stops the chase', clean.active === false && clean.monster === null, clean);
+  check('leaving clears the beam', clean.beam === null, clean);
+  check('leaving grants no reward', clean.scale === 0 && clean.done === false, clean);
 });
 
 // ---------------------------------------------------------------- the street fights back
