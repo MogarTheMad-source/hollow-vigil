@@ -1,0 +1,33 @@
+name: Sync Gold Vault from Freebuff
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the live Freebuff build
+        run: |
+          BASE=https://hollow-vigil-236cmp.freebuff.site
+          for f in $(git ls-files 'js/*.js'); do
+            curl -fsSL "$BASE/$f" -o "$f"
+            cp "$f" "dist/$f"
+          done
+          curl -fsSL "$BASE/sw.js" -o sw.js
+          cp sw.js dist/sw.js
+      - name: Commit the synced files
+        run: |
+          git config user.name "MogarTheMad-source"
+          git config user.email "austinshamblin@gmail.com"
+          git add js dist/js sw.js dist/sw.js
+          if git diff --cached --quiet; then
+            echo "Already current"
+            exit 0
+          fi
+          git commit -m "Sync the Gold Vault build from Freebuff" -m "🤖 Generated with Codebuff\nCo-Authored-By: Codebuff <noreply@codebuff.com>"
+          git push
