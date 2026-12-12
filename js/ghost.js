@@ -176,6 +176,10 @@
       desc: '+15% healing from flasks', keepsake: true, ghost: true, permanent: true
     };
   }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'keepsake', kind: 'relic', name: 'The Forgotten Keepsake', source: 'THE LONELY GHOST',
+    desc: '+15% healing from flasks.', make: keepsakeItem
+  });
 
   function ensureKeepsake(g) {
     if (!g || !g.run || !g.run.inventory) return false;

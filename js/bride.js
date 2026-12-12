@@ -296,13 +296,21 @@
   }
 
   // ---------------------------------------------------------------- rewards
-  function giveKatana(g) {
-    if (!g || !g.run) return null;
-    for (const it of g.run.inventory) if (it && it.beatrix) return it;
-    const w = {
+  function brideKatanaItem() {
+    return {
       uid: 900002, kind: 'weapon', rarity: 4, base: 'katana',
       name: "Beatrix's Katana", dmg: 34, spd: 1.24, reach: 1.14, beatrix: true
     };
+  }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'beatrix', kind: 'weapon', name: "Beatrix's Katana", source: 'THE BRIDE QUEST',
+    desc: 'Sharp, light, and very rude to armour. The prize of the five vipers.', make: brideKatanaItem
+  });
+
+  function giveKatana(g) {
+    if (!g || !g.run) return null;
+    for (const it of g.run.inventory) if (it && it.beatrix) return it;
+    const w = brideKatanaItem();
     g.run.inventory.push(w);
     g.run.equipped.weapon = w;
     try { refreshStats(); } catch (e) { /* ignore */ }

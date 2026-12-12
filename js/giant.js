@@ -312,6 +312,26 @@
   }
 
   // ---------------------------------------------------------------- rewards
+  function stoneItem(a) {
+    return {
+      uid: ITEM_UID++, kind: 'armor', rarity: 4, base: a.base,
+      name: a.name, armor: a.armor, spd: a.spd, mana: a.mana || 0,
+      giant: true, permanent: true, piece: a.part,
+      desc: 'Ancient stone ' + a.part.toLowerCase() + '. It smells of rain and deep time.'
+    };
+  }
+  if (window.__itemDefs) {
+    for (const a of ARMOR) {
+      (function (piece) {
+        window.__itemDefs.register({
+          id: piece.base, kind: 'armor', name: piece.name, source: 'THE ANCIENT GIANT',
+          desc: 'Ancient stone ' + piece.part.toLowerCase() + '. It smells of rain and deep time.',
+          make: () => stoneItem(piece)
+        });
+      })(a);
+    }
+  }
+
   function giveArmor(g) {
     if (!remains || remains.opened || !g || !g.run) return false;
     remains.opened = true;
@@ -322,12 +342,7 @@
       let have = null;
       for (const it of g.run.inventory) if (it && it.base === a.base) have = it;
       if (have) continue;
-      g.run.inventory.push({
-        uid: ITEM_UID++, kind: 'armor', rarity: 4, base: a.base,
-        name: a.name, armor: a.armor, spd: a.spd, mana: a.mana || 0,
-        giant: true, permanent: true, piece: a.part,
-        desc: 'Ancient stone ' + a.part.toLowerCase() + '. It smells of rain and deep time.'
-      });
+      g.run.inventory.push(stoneItem(a));
       added++;
     }
     note('giant-armor');

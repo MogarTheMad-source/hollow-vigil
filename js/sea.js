@@ -162,6 +162,10 @@
       name: "Aquaman's Trident", dmg: 25, spd: 1.0, reach: 1.6
     };
   }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'trident', kind: 'weapon', name: "Aquaman's Trident", source: 'THE SUNKEN SEA',
+    desc: 'Three points, no mercy. The king under the sea gave it up.', make: tridentItem
+  });
 
   function giveTrident(g) {
     if (!g || !g.run) return;

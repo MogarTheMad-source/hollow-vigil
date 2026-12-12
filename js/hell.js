@@ -229,6 +229,10 @@
       name: 'Hellfire Blade', dmg: 26, spd: 0.92, reach: 1.05, keepsake: true
     };
   }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'hellfire', kind: 'weapon', name: 'Hellfire Blade', source: 'HELL GATE',
+    desc: 'The warden blade. It is warm to the touch and hums when it cuts.', make: hellBlade
+  });
 
   function giveReward(g) {
     const run = g && g.run;

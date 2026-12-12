@@ -395,6 +395,17 @@
       dmg: w.dmg, spd: w.spd, reach: w.reach, turtle: w.key, tint: w.band
     };
   }
+  if (window.__itemDefs) {
+    for (const w of WEAPONS) {
+      (function (wp) {
+        window.__itemDefs.register({
+          id: 'turtle-' + wp.key, kind: 'weapon', name: wp.name, source: 'PIZZA DELIVERY',
+          desc: wp.line + '. One of the four brothers gives it to you.',
+          make: () => makeWeapon(wp)
+        });
+      })(w);
+    }
+  }
 
   function choose(i) {
     const g = GAME;

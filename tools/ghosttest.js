@@ -325,7 +325,7 @@ scenario('the developer menu can reach it without moving the odds', () => {
   A.run('startNewGame(); loadLevel(3, true); GAME.mode = "play"; GAME.player.x = 690; GAME.player.y = GAME.level.groundY - 40; __tick(1/60);');
   A.run(QUIET_ROOMS + ' just.KeyE = true; __tick(1/60);');
   check('an ordinary door is still ordinary', A.run('__ghost.active') === false);
-  const ev = A.run('__dev.events.find(e => e.id === "lonelyghost")');
+  const ev = A.run('__dev.events.find(e => e.id === "ghost")');
   check('the event is in the menu', !!ev && ev.chance === '1% ROOM', ev && ev.chance);
   A.run('__ghost.start();');
   check('the trigger opens the room', A.run('__ghost.active') === true);

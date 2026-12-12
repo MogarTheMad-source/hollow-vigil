@@ -37,6 +37,16 @@
   let lastTap = 0;
   let kidnapTurn = 0;
 
+  // item testing screen (see "item testing" below)
+  let view = 'events';      // events | items
+  let icat = 'weapon';
+  let iq = '';
+  let isel = 0;
+  let irar = 2;
+  let iwho = 1;
+  let imsg = null;          // { text, color, t }
+  const icache = {};        // catalog rows, one list for each category and rarity
+
   function ls() {
     try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; }
   }
@@ -669,6 +679,296 @@
     return true;
   }
 
+  // ---------------------------------------------------------------- item testing
+  // The screen reads window.__itemDefs: every named find registers the factory
+  // the game uses, and the plain types come from the weapon, armour and relic
+  // tables. No item is written twice, and new content appears by itself.
+  const ITABS = [['weapon', 'WEAPONS'], ['armor', 'ARMOR'], ['relic', 'RELICS']];
+  const IROWS = 12;
+  let iscroll = 0;
+
+  function catRows(cat) {
+    const defs = window.__itemDefs;
+    if (!defs) return [];
+    const key = cat + '|' + irar + '|' + (GAME.levelIndex || 0);
+    if (!icache[key]) {
+      let rows = [];
+      try { rows = defs.catalog(cat, { rarity: irar, tier: GAME.levelIndex || 0 }); } catch (e) { rows = []; }
+      icache[key] = rows;
+    }
+    return icache[key];
+  }
+
+  function clearItemCache() {
+    for (const k of Object.keys(icache)) delete icache[k];
+  }
+
+  function rows() {
+    const list = catRows(icat);
+    const q = iq.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(r => (r.name + ' ' + r.id + ' ' + (r.source || '')).toLowerCase().indexOf(q) >= 0);
+  }
+
+  function noteMsg(t, c) {
+    imsg = { text: String(t), color: c || '#c3cad8', t: 4.5 };
+    return false;
+  }
+
+  function failMsg(t) { return noteMsg(t, '#ff8a7a'); }
+
+  function playerAt(who) {
+    const p = window.__party;
+    if (p && p.playerOf) return p.playerOf(GAME, who);
+    return who === 1 ? GAME.player : null;
+  }
+
+  function runAt(who) {
+    const p = playerAt(who);
+    const q = window.__party;
+    if (q && q.runOf) return q.runOf(GAME, p);
+    return GAME.run;
+  }
+
+  function party() {
+    const out = [];
+    for (const w of [1, 2, 3, 4]) if (playerAt(w)) out.push(w);
+    return out.length ? out : [1];
+  }
+
+  // one place that puts a real item into one real pack
+  function addToInventory(row, who) {
+    const w = who || iwho;
+    if (!row || !row.item) return failMsg('NO ITEM SELECTED');
+    if (!GAME.level || !GAME.player) {
+      try { startNewGame(); } catch (e) { /* no run */ }
+      if (!GAME.level || !GAME.player) return failMsg('START A RUN FIRST');
+    }
+    const p = playerAt(w);
+    if (!p) return failMsg('PLAYER ' + w + ' IS NOT IN THIS PARTY');
+    if (p.dead) return failMsg('PLAYER ' + w + ' IS DEAD');
+    const run = runAt(w);
+    if (!run || !Array.isArray(run.inventory)) return failMsg('PLAYER ' + w + ' HAS NO PACK');
+    const defs = window.__itemDefs;
+    if (!defs) return failMsg('THE ITEM REGISTRY IS NOT LOADED');
+
+    ensureBackup();
+    GAME.devTest = true;
+    const it = defs.make(row.id, { rarity: irar, tier: GAME.levelIndex || 0 });
+    if (!it) return failMsg('THAT ITEM COULD NOT BE BUILT');
+
+    // the game hands out one copy of a keepsake or a story item, never two
+    const unique = it.kind === 'special' || (typeof itemKeepsake === 'function' && itemKeepsake(it));
+    if (unique && run.inventory.some(x => x && x.base === it.base)) {
+      return failMsg('UNIQUE ITEM — PLAYER ' + w + ' ALREADY CARRIES IT');
+    }
+
+    it.devTest = true;                 // a test copy, never a reward
+    run.inventory.push(it);
+    try { if (typeof mergeItems === 'function') mergeItems(run); } catch (e) { /* pack optional */ }
+    try { refreshStats(); } catch (e) { /* older builds */ }
+    if (window.__party && window.__party.refresh) { try { window.__party.refresh(); } catch (e) { /* no party */ } }
+    noteMsg('ADDED ' + it.name.toUpperCase() + ' TO PLAYER ' + w, itemColor(it));
+    return true;
+  }
+
+  function addSelected() {
+    const list = rows();
+    const row = list[isel];
+    if (!row) return failMsg('NO ITEM SELECTED');
+    return addToInventory(row, iwho);
+  }
+
+  function cyclePlayer(n) {
+    const here = party();
+    let i = here.indexOf(iwho);
+    if (i < 0) i = 0;
+    i = (i + n + here.length) % here.length;
+    iwho = here[i];
+    noteMsg('ITEMS GO TO PLAYER ' + iwho, '#a8ecff');
+  }
+
+  function setRarity(r) {
+    irar = clamp(r, 0, RARITY.length - 1);
+    clearItemCache();
+    isel = 0;
+    iscroll = 0;
+    noteMsg('DROPS BUILT AT ' + RARITY[irar].name.toUpperCase(), RARITY[irar].color);
+  }
+
+  function setCat(kind) {
+    if (icat === kind) return;
+    icat = kind;
+    isel = 0;
+    iscroll = 0;
+  }
+
+  function filterAfter(typed) {
+    if (!typed) return;
+    isel = 0;
+    iscroll = 0;
+  }
+
+  function handleItems() {
+    if (skip > 0) { skip--; return; }
+    if (typeof just === 'undefined') return;
+    const list = rows();
+    if (isel > list.length - 1) isel = Math.max(0, list.length - 1);
+    if (isel < 0) isel = 0;
+
+    let typed = false;
+    for (let c = 65; c <= 90; c++) {
+      if (just['Key' + String.fromCharCode(c)]) {
+        iq += String.fromCharCode(c).toLowerCase();
+        typed = true;
+      }
+    }
+    if (just.Space && iq) { iq += ' '; typed = true; }
+    if (just.Backspace && iq) { iq = iq.slice(0, -1); typed = true; }
+    filterAfter(typed);
+
+    if (just.ArrowUp) { isel = (isel - 1 + list.length) % Math.max(1, list.length); }
+    if (just.ArrowDown) { isel = (isel + 1) % Math.max(1, list.length); }
+    if (just.ArrowLeft) setCat(ITABS[(ITABS.findIndex(t => t[0] === icat) + ITABS.length - 1) % ITABS.length][0]);
+    if (just.ArrowRight) setCat(ITABS[(ITABS.findIndex(t => t[0] === icat) + 1) % ITABS.length][0]);
+    if (just.Tab) cyclePlayer(1);
+    for (let d = 1; d <= 4; d++) if (just['Digit' + d] && playerAt(d)) { iwho = d; noteMsg('ITEMS GO TO PLAYER ' + d, '#a8ecff'); }
+    if (just.BracketLeft) setRarity(irar - 1);
+    if (just.BracketRight) setRarity(irar + 1);
+    if (just.Enter || just.KeyJ) addSelected();
+    if (just.Escape) {
+      if (iq) { iq = ''; isel = 0; iscroll = 0; }
+      else { view = 'events'; }
+    }
+
+    if (typeof mouse !== 'undefined' && mouse.justDown) {
+      if (mouse.y >= 34 && mouse.y <= 52 && mouse.x <= 300) {
+        for (let i = 0; i < ITABS.length; i++) {
+          const x = 10 + i * 100;
+          if (mouse.x >= x && mouse.x <= x + 96) { setCat(ITABS[i][0]); break; }
+        }
+      } else if (mouse.y >= 84 && mouse.y <= 84 + IROWS * 19 && mouse.x >= 10 && mouse.x <= 300) {
+        const r = Math.floor((mouse.y - 84) / 19) + iscroll;
+        if (r >= 0 && r < list.length) isel = r;
+      } else if (mouse.x >= 310) {
+        // the buttons on the detail panel
+        if (mouse.y >= 190 && mouse.y <= 208) {
+          for (let i = 0; i < 4; i++) {
+            const x = 316 + i * 76;
+            if (mouse.x >= x && mouse.x <= x + 70 && playerAt(i + 1)) { iwho = i + 1; break; }
+          }
+        } else if (mouse.y >= 222 && mouse.y <= 240) {
+          if (mouse.x >= 316 && mouse.x <= 342) setRarity(irar - 1);
+          else if (mouse.x >= 476 && mouse.x <= 502) setRarity(irar + 1);
+        } else if (mouse.y >= 248 && mouse.y <= 274) {
+          addSelected();
+        }
+      }
+    }
+  }
+
+  function drawItems() {
+    const list = rows();
+    const row = list[isel] || null;
+    const it = row ? row.item : null;
+    rect(0, 0, W, H, 'rgba(4,6,10,0.96)');
+    text('DEV MENU — ITEM TESTING', 14, 8, 11, '#e8bd63');
+    text('TEST MODE', W - 14, 8, 9, '#ff6a6a', 'right');
+    text('NOT FOR PLAYERS · DROPS, UNLOCKS AND PROGRESS UNCHANGED', 14, 22, 6, '#8b93a6');
+
+    // category tabs
+    for (let i = 0; i < ITABS.length; i++) {
+      const x = 10 + i * 100;
+      const on = ITABS[i][0] === icat;
+      const n = catRows(ITABS[i][0]).length;
+      rect(x, 34, 96, 18, on ? 'rgba(232,189,99,0.2)' : 'rgba(255,255,255,0.04)');
+      rect(x, 34, 96, 1, on ? '#e8bd63' : 'rgba(255,255,255,0.1)');
+      text(ITABS[i][1], x + 7, 38, 7, on ? '#ffe6a8' : '#9aa3b2');
+      text(String(n), x + 89, 38, 7, on ? '#e8bd63' : '#5f6879', 'right');
+    }
+
+    // search
+    rect(10, 58, 290, 18, 'rgba(255,255,255,0.05)');
+    rect(10, 58, 290, 1, iq ? 'rgba(232,189,99,0.6)' : 'rgba(255,255,255,0.1)');
+    text('SEARCH', 16, 62, 6, '#5f6879');
+    text(iq ? iq.toUpperCase() : 'TYPE A NAME', 58, 62, 7, iq ? '#fff2c8' : '#4a5266');
+    if (Math.floor(Date.now() / 500) % 2 === 0) {
+      const cx = 58 + Math.round(textWidth(iq.toUpperCase(), 7));
+      rect(cx + 1, 61, 1, 9, '#e8bd63');
+    }
+
+    // list
+    rect(10, 82, 290, IROWS * 19 + 4, 'rgba(255,255,255,0.03)');
+    if (!list.length) {
+      text(iq ? 'NOTHING MATCHES THAT NAME' : 'NO ITEMS IN THIS CATEGORY', 155, 140, 7, '#5f6879', 'center');
+    }
+    if (isel < iscroll) iscroll = isel;
+    if (isel >= iscroll + IROWS) iscroll = isel - IROWS + 1;
+    for (let i = 0; i < IROWS; i++) {
+      const idx = iscroll + i;
+      if (idx >= list.length) break;
+      const r = list[idx];
+      const y = 84 + i * 19;
+      if (idx === isel) {
+        rect(10, y - 1, 290, 18, 'rgba(232,189,99,0.16)');
+        rect(10, y - 1, 2, 18, '#e8bd63');
+      }
+      try { itemIcon(r.item, 15, y + 1, 14); } catch (e) { /* icon optional */ }
+      text(r.name.toUpperCase(), 33, y + 2, 7, idx === isel ? '#fff2c8' : itemColor(r.item));
+      text(r.cat === 'weapon' ? 'W' : r.cat === 'armor' ? 'A' : 'R', 294, y + 2, 6, '#5f6879', 'right');
+    }
+    text(list.length + ' ITEM' + (list.length === 1 ? '' : 'S'), 14, 322, 6, '#5f6879');
+
+    // detail panel
+    rect(310, 34, 320, 288, 'rgba(255,255,255,0.03)');
+    rect(310, 34, 1, 288, 'rgba(232,189,99,0.25)');
+    if (it) {
+      text(it.name.toUpperCase(), 320, 42, 10, itemColor(it));
+      const slot = itemSlotName(it.kind);
+      const rar = RARITY[it.rarity].name.toUpperCase();
+      text(row.id + '  ·  ' + slot + (rar === slot ? '' : '  ·  ' + rar), 320, 58, 6, '#8b93a6');
+      try { itemIcon(it, 582, 40, 40); } catch (e) { /* icon optional */ }
+      const stats = String(itemDesc(it)).toUpperCase();
+      text(stats, 320, 74, 7, '#e8edf7');
+      const blurb = String(it.desc || '').trim() === String(row.source || '').trim() ? '' : String(it.desc || '').trim();
+      const lines = wrap(blurb, 50);
+      for (let i = 0; i < lines.length && i < 3; i++) text(lines[i], 320, 90 + i * 10, 6, '#9aa3b2');
+      if (it.effect) text('EFFECT ' + String(it.effect).toUpperCase() + '  ·  ' + it.v, 320, 126, 6, '#7fd2a0');
+      text('SOURCE  ' + String(row.source || 'NAMED FIND'), 320, 142, 6, '#7fd2a0');
+      text('PACK  ' + (runAt(iwho) && runAt(iwho).inventory ? runAt(iwho).inventory.length : 0) + ' ITEMS IN PLAYER ' + iwho + ' PACK', 320, 156, 6, '#8b93a6');
+
+      text('SEND TO', 320, 178, 6, '#6f7a90');
+      for (let i = 1; i <= 4; i++) {
+        const x = 316 + (i - 1) * 76;
+        const here = !!playerAt(i);
+        const on = iwho === i;
+        rect(x, 190, 70, 18, on ? 'rgba(168,236,255,0.22)' : 'rgba(255,255,255,0.04)');
+        rect(x, 190, 70, 1, on ? '#a8ecff' : 'rgba(255,255,255,0.08)');
+        text('PLAYER ' + i, x + 35, 194, 6, !here ? '#3b4152' : on ? '#e8fbff' : '#8b93a6', 'center');
+      }
+
+      text('RARITY', 320, 214, 6, '#6f7a90');
+      rect(316, 222, 26, 18, 'rgba(255,255,255,0.05)');
+      text('<', 329, 225, 9, '#c3cad8', 'center');
+      rect(476, 222, 26, 18, 'rgba(255,255,255,0.05)');
+      text('>', 489, 225, 9, '#c3cad8', 'center');
+      text(RARITY[irar].name.toUpperCase(), 452, 226, 7, RARITY[irar].color, 'right');
+
+      const ok = !!playerAt(iwho) && !playerAt(iwho).dead;
+      rect(316, 248, 308, 26, ok ? 'rgba(127,210,160,0.18)' : 'rgba(255,255,255,0.04)');
+      rect(316, 248, 308, 1, ok ? '#7fd2a0' : 'rgba(255,255,255,0.08)');
+      text('ADD TO PLAYER ' + iwho + ' PACK', 470, 255, 8, ok ? '#dfffee' : '#5f6879', 'center');
+
+      if (imsg) text(imsg.text, 320, 282, 6, imsg.color);
+      text('TEST COPIES ARE MARKED DEV. NO DROP OR UNLOCK CHANGES.', 320, 296, 5, '#8b93a6');
+      text('AUTOSAVE USES THE TEST SAVE. RESET RESTORES THE SAVE.', 320, 306, 5, '#ff9a6a');
+    } else {
+      text('SELECT AN ITEM', 470, 140, 8, '#5f6879', 'center');
+    }
+
+    text('LEFT/RIGHT TAB · UP/DOWN PICK · TYPE SEARCH · 1-4 PLAYER · [ ] RARITY · ENTER ADD · ESC BACK', W / 2, 344, 5, '#5f6879', 'center');
+  }
+
   // ---------------------------------------------------------------- menu
   function openMenu() {
     if (open) return;
@@ -681,6 +981,10 @@
     act = 0;
     scroll = 0;
     skip = 1;
+    view = 'events';
+    imsg = null;
+    clearItemCache();
+    if (party().indexOf(iwho) < 0) iwho = party()[0];
   }
 
   function closeMenu() {
@@ -716,6 +1020,18 @@
     const right = just.ArrowRight || just.KeyD;
     const run = just.Enter || just.KeyJ;
     const back = just.Escape || just.KeyK;
+
+    // I opens the item testing screen; the event list stays as it was
+    if (just.KeyI) {
+      view = 'items';
+      clearItemCache();
+      isel = 0;
+      iscroll = 0;
+      imsg = null;
+      const here = party();
+      if (here.indexOf(iwho) < 0) iwho = here[0];
+      return;
+    }
 
     if (up) sel = (sel - 1 + REG.length) % REG.length;
     if (down) sel = (sel + 1) % REG.length;
@@ -797,14 +1113,15 @@
       if (on) rect(x, 286, 66, 1, '#e8bd63');
       text(ACTIONS[i], x + 33, 292, 6, on ? '#fff2c8' : '#8b93a6', 'center');
     }
-    text('UP/DOWN PICK · LEFT/RIGHT ACTION · ENTER RUN · ESC CLOSE · CTRL+SHIFT+D  ·  EVENT LOG CTRL+SHIFT+E', W / 2, 344, 5, '#5f6879', 'center');
+    text('UP/DOWN PICK · LEFT/RIGHT ACTION · ENTER RUN · I ITEM TESTING · ESC CLOSE · CTRL+SHIFT+D', W / 2, 344, 5, '#5f6879', 'center');
   }
 
   // ---------------------------------------------------------------- hooks
   const baseUpdate = update;
   update = function (dt) {
     if (open) {
-      handleInput();
+      if (view === 'items') handleItems(); else handleInput();
+      if (imsg) { imsg.t -= dt; if (imsg.t <= 0) imsg = null; }
       // the base update clears the key edges; the menu replaces it, so clear them here
       if (typeof just !== 'undefined') for (const k of Object.keys(just)) just[k] = false;
       if (typeof mouse !== 'undefined') mouse.justDown = false;
@@ -828,7 +1145,7 @@
   const baseRender = render;
   render = function () {
     baseRender();
-    if (open) drawMenu();
+    if (open) { if (view === 'items') drawItems(); else drawMenu(); }
     else if (GAME.devTest && GAME.level) text('TEST MODE', W / 2, H - 12, 7, '#ff6a6a', 'center');
   };
 
@@ -900,6 +1217,65 @@
     journal: (id) => journal(typeof id === 'string' ? REG.find(x => x.id === id) : id),
     companion: (id) => companion(typeof id === 'string' ? REG.find(x => x.id === id) : id),
     save: saveTest, load: loadTest, reset: resetTest,
+    get view() { return view; },
+    openItems: () => {
+      if (!open) openMenu();
+      view = 'items';
+      GAME.mode = 'dev';
+      clearItemCache();
+      isel = 0;
+      iscroll = 0;
+      imsg = null;
+    },
+    closeItems: () => { view = 'events'; },
+    itemCats: () => ITABS.map(t => t[0]),
+    get itemWho() { return iwho; },
+    get itemQuery() { return iq; },
+    get itemRarity() { return irar; },
+    get itemCat() { return icat; },
+    get itemMsg() { return imsg ? imsg.text : null; },
+    itemSetCat: kind => { setCat(kind); return icat; },
+    itemSetRarity: r => { setRarity(r); return irar; },
+    itemSetPlayer: w => { if (!playerAt(w)) return false; iwho = w; return true; },
+    itemSearch: q => { iq = String(q || ''); isel = 0; iscroll = 0; return rows().length; },
+    itemList: () => rows().map(r => ({ id: r.id, name: r.name, cat: r.cat, kind: r.kind, source: r.source })),
+    itemCatalog: (cat, rarity) => {
+      const was = irar;
+      if (typeof rarity === 'number') irar = clamp(rarity, 0, RARITY.length - 1);
+      clearItemCache();
+      const out = catRows(cat || icat).map(r => ({
+        id: r.id, name: r.name, cat: r.cat, kind: r.kind, source: r.source,
+        stats: itemDesc(r.item), desc: String(r.item.desc || '')
+      }));
+      irar = was;
+      clearItemCache();
+      return out;
+    },
+    itemSelect: id => {
+      const l = rows();
+      const i = l.findIndex(r => r.id === id);
+      if (i < 0) return false;
+      isel = i;
+      if (isel < iscroll) iscroll = isel;
+      if (isel >= iscroll + IROWS) iscroll = isel - IROWS + 1;
+      return true;
+    },
+    itemAdd: (id, who) => {
+      let row = null;
+      for (const t of ITABS) {
+        row = catRows(t[0]).find(r => r.id === id) || row;
+        if (row) break;
+      }
+      if (!row) return noteMsg('NO ITEM WITH THAT ID', '#ff8a7a');
+      const was = iwho;
+      if (typeof who === 'number') {
+        if (!playerAt(who)) return failMsg('PLAYER ' + who + ' IS NOT IN THIS PARTY');
+        iwho = who;
+      }
+      const ok = addToInventory(row, iwho);
+      iwho = was;
+      return ok;
+    },
     journalIds: (id) => { const e = REG.find(x => x.id === id); return e ? journalIds(e) : []; }
   };
 })();

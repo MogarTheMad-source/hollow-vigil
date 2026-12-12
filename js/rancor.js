@@ -402,6 +402,10 @@
       name: "Rancor's Claw", dmg: 34, spd: 0.85, reach: 1.15, rancor: true
     };
   }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'claw', kind: 'weapon', name: "Rancor's Claw", source: 'THE RANCOR',
+    desc: 'A claw the length of an arm. Slow to lift, quick to end a fight.', make: clawItem
+  });
 
   function giveClaw(g) {
     if (!g || !g.run) return false;

@@ -302,6 +302,10 @@
       desc: 'A golden tooth. It does nothing but shine.'
     };
   }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'mimictooth', kind: 'relic', name: "The King's Tooth", source: 'THE MIMIC KING',
+    desc: 'A golden tooth. It does nothing but shine.', make: trophy
+  });
 
   function openHoard(g) {
     if (!hoard || hoard.opened || !g || !g.run) return false;

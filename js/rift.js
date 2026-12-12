@@ -77,6 +77,17 @@
     rift = null;
   }
 
+  function shotgunItem() {
+    return {
+      uid: ITEM_UID++, kind: 'weapon', rarity: 4, base: 'shotgun',
+      name: 'Hollow Shotgun', dmg: 24, spd: 0.62, reach: 1.0
+    };
+  }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'shotgun', kind: 'weapon', name: 'Hollow Shotgun', source: 'THE RIFT',
+    desc: 'Six pellets. Click or J to fire. The prize of the rift.', make: shotgunItem
+  });
+
   function giveShotgun(g) {
     const run = g.run;
     if (!run) return;
@@ -87,10 +98,7 @@
       say('pickup');
       return;
     }
-    const gun = {
-      uid: ITEM_UID++, kind: 'weapon', rarity: 4, base: 'shotgun',
-      name: 'Hollow Shotgun', dmg: 24, spd: 0.62, reach: 1.0
-    };
+    const gun = shotgunItem();
     run.inventory.push(gun);
     run.equipped.weapon = gun;
     refreshStats();

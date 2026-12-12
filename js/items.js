@@ -81,11 +81,7 @@ function makeItem(kind, tier, luck) {
   }
   if (kind === 'relic') {
     const b = pick(RELIC_BASE);
-    return {
-      uid: ITEM_UID++, kind: 'relic', rarity: r, base: b.id,
-      name: RARITY[r].name + ' ' + b.name,
-      effect: b.effect, v: b.v * (1 + r * 0.14), desc: b.desc
-    };
+    return makeRelicOf(b.id, r);
   }
   const b = pick(WEAPON_BASE);
   return makeWeaponOf(b.id, r, tier);
@@ -141,6 +137,18 @@ function makeArmorOf(baseId, rarity, tier) {
     mana: Math.round((b.mana || 0) * (1 + (tier || 0) * 0.12)),
     hp: RARITY[r].hp,
     spd: b.spd, type: b.type
+  };
+}
+
+function makeRelicOf(baseId, rarity) {
+  let b = null;
+  for (const r of RELIC_BASE) if (r.id === baseId) b = r;
+  if (!b) return null;
+  const r = clamp(rarity | 0, 0, RARITY.length - 1);
+  return {
+    uid: ITEM_UID++, kind: 'relic', rarity: r, base: b.id,
+    name: RARITY[r].name + ' ' + b.name,
+    effect: b.effect, v: b.v * (1 + r * 0.14), desc: b.desc
   };
 }
 
@@ -236,6 +244,100 @@ function itemDesc(it) {
   }
   return it.special ? 'SPECIAL  ·  ' + it.desc : it.desc;
 }
+
+// ---------------------------------------------------------------- item registry
+// One registry for the named finds. Each event module registers the factory it
+// already uses to hand its prize out, so the developer item menu reads the same
+// definition the game reads. The plain types are generated from the tables at
+// the top of this file, so a new weapon, armour piece or relic type appears in
+// the registry with no second list to keep in step.
+const NAMED_ITEMS = [];
+
+function registerItem(def) {
+  if (!def || !def.id || typeof def.make !== 'function') return null;
+  const cat = def.cat || (def.kind === 'armor' ? 'armor' : (def.kind === 'relic' || def.kind === 'special') ? 'relic' : 'weapon');
+  const entry = {
+    id: String(def.id), cat, kind: def.kind || 'weapon',
+    name: String(def.name || def.id), desc: String(def.desc || ''),
+    source: String(def.source || ''), make: def.make
+  };
+  for (let i = 0; i < NAMED_ITEMS.length; i++) {
+    if (NAMED_ITEMS[i].id === entry.id) { NAMED_ITEMS[i] = entry; return entry; }
+  }
+  NAMED_ITEMS.push(entry);
+  return entry;
+}
+
+function namedItemDef(id) {
+  for (const n of NAMED_ITEMS) if (n.id === id) return n;
+  return null;
+}
+
+function baseItemDef(id) {
+  if (typeof id !== 'string' || id.length < 3 || id.charAt(1) !== ':') return null;
+  const tag = id.charAt(0);
+  const key = id.slice(2);
+  const tables = tag === 'w' ? WEAPON_BASE : tag === 'a' ? ARMOR_BASE : tag === 'r' ? RELIC_BASE : null;
+  if (!tables) return null;
+  for (const b of tables) if (b.id === key) return b;
+  return null;
+}
+
+// A fresh copy of a registered item. The uid is always new, so a test copy can
+// never collide with the copy that normal play already handed out.
+function makeRegisteredItem(id, opts) {
+  const o = opts || {};
+  const named = namedItemDef(id);
+  let it = null;
+  if (named) {
+    try { it = named.make(); } catch (e) { it = null; }
+  } else {
+    const b = baseItemDef(id);
+    if (b) {
+      const r = clamp((typeof o.rarity === 'number' ? o.rarity : 2) | 0, 0, RARITY.length - 1);
+      const tier = typeof o.tier === 'number' ? o.tier : 0;
+      if (id.charAt(0) === 'w') it = makeWeaponOf(b.id, r, tier);
+      else if (id.charAt(0) === 'a') it = makeArmorOf(b.id, r, tier);
+      else it = makeRelicOf(b.id, r);
+    }
+  }
+  if (!it) return null;
+  it.uid = ITEM_UID++;
+  it.n = 1;
+  return it;
+}
+
+// every registered item of one category, with a real instance of each
+function catalogItems(cat, opts) {
+  const o = opts || {};
+  const out = [];
+  const tables = cat === 'armor' ? ARMOR_BASE : cat === 'relic' ? RELIC_BASE : WEAPON_BASE;
+  const tag = cat === 'armor' ? 'a' : cat === 'relic' ? 'r' : 'w';
+  for (const b of tables) {
+    const id = tag + ':' + b.id;
+    const it = makeRegisteredItem(id, o);
+    if (!it) continue;
+    out.push({ id, cat, kind: it.kind, name: it.name, source: 'DROP · ' + RARITY[clamp((o.rarity | 0) || 0, 0, RARITY.length - 1)].name.toUpperCase(), item: it });
+  }
+  for (const n of NAMED_ITEMS) {
+    if (n.cat !== cat) continue;
+    const it = makeRegisteredItem(n.id, o);
+    if (!it) continue;
+    out.push({ id: n.id, cat, kind: n.kind, name: n.name, source: n.source || 'NAMED FIND', item: it });
+  }
+  return out;
+}
+
+window.itemRegistry = {
+  register: registerItem,
+  named: () => NAMED_ITEMS.map(n => ({ id: n.id, cat: n.cat, kind: n.kind, name: n.name, desc: n.desc, source: n.source })),
+  has: id => !!(namedItemDef(id) || baseItemDef(id)),
+  def: id => namedItemDef(id),
+  make: makeRegisteredItem,
+  catalog: catalogItems
+};
+// the developer menu reads this name
+window.__itemDefs = window.itemRegistry;
 
 // value used to auto-highlight upgrades in the build menu
 function itemScore(it) {

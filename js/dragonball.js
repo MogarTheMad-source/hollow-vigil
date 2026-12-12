@@ -498,6 +498,10 @@
       lore: LORE.slice()
     };
   }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'dragonball', kind: 'special', name: 'Dragon Ball', source: 'THE SAIYAN CRATER',
+    desc: "A dragon's what? Four stars. A story item.", make: ballItem
+  });
 
   function carried(run) {
     const list = (run && run.inventory) ? run.inventory : [];

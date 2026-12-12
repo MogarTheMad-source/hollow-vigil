@@ -215,15 +215,23 @@
   }
 
   // ---------------------------------------------------------------- rewards
+  function mjolnirItem() {
+    return {
+      uid: 900001, kind: 'weapon', rarity: 4, base: 'hammer',
+      name: 'Mjolnir', dmg: 46, spd: 0.66, reach: 1.16, mjolnir: true
+    };
+  }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'mjolnir', kind: 'weapon', name: 'Mjolnir', source: 'VALHALLA',
+    desc: 'The thunder god carried it. He can come and ask for it back.', make: mjolnirItem
+  });
+
   function giveMjolnir(g) {
     if (!g.run) return null;
     for (const it of g.run.inventory) {
       if (it && it.mjolnir) return it;
     }
-    const w = {
-      uid: 900001, kind: 'weapon', rarity: 4, base: 'hammer',
-      name: 'Mjolnir', dmg: 46, spd: 0.66, reach: 1.16, mjolnir: true
-    };
+    const w = mjolnirItem();
     g.run.inventory.push(w);
     g.run.equipped.weapon = w;
     try { refreshStats(); } catch (e) { /* ignore */ }

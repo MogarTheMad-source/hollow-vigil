@@ -73,6 +73,10 @@
       desc: 'peaceful passage', keepsake: true, permanent: true
     };
   }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'diplomaticfish', kind: 'relic', name: 'The Diplomatic Fish', source: 'THE DIPLOMATIC FISH',
+    desc: 'Peaceful passage. One fish, ever.', make: fishItem
+  });
 
   function carried(g) {
     const run = g && g.run;

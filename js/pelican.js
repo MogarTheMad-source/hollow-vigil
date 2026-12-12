@@ -237,6 +237,10 @@
       pelican: true, desc: 'UNSC issue. Thirty-two rounds. The green soldier did not say goodbye.'
     };
   }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'ma5', kind: 'weapon', name: 'MA5 Assault Rifle', source: 'THE PELICAN',
+    desc: 'UNSC issue. Thirty-two rounds. The green soldier did not say goodbye.', make: ma5Item
+  });
 
   function giveReward(g) {
     if (!g || !g.run || rewardGiven) return false;

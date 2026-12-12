@@ -762,6 +762,10 @@
       desc: 'Blessed by the heavens. Once per journey, divine protection may intervene when death comes knocking.'
     };
   }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'divinefavor', kind: 'relic', name: 'Divine Favor', source: 'HEAVEN',
+    desc: 'Once per journey, divine protection may intervene when death comes knocking.', make: favorItem
+  });
 
   function carriedFavor(g) {
     const run = g && g.run;

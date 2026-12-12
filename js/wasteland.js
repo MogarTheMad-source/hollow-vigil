@@ -58,6 +58,10 @@
       keepsake: true, permanent: true
     };
   }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 't45', kind: 'armor', name: 'T-45 Power Armor', source: 'THE WASTELAND',
+    desc: 'A walking tank. +25% damage and +25% armor while worn.', make: armorItem
+  });
 
   function carried(g) {
     const run = g && g.run;

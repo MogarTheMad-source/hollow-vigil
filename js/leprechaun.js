@@ -277,6 +277,17 @@
   }
 
   // ---------------------------------------------------------------- rewards
+  function crookedGoldItem() {
+    return {
+      uid: 900003, kind: 'weapon', rarity: 4, base: 'sword',
+      name: 'Crooked Gold', dmg: 30, spd: 1.1, reach: 1.12, clover: true
+    };
+  }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'clover', kind: 'weapon', name: 'Crooked Gold', source: 'THE CLOVER KING',
+    desc: 'A golden sword with a crooked edge. It feels like stolen money, because it is.', make: crookedGoldItem
+  });
+
   function giveRewards(g) {
     if (!g || !g.run) return;
     if (g.run.cloverDone) return;
@@ -284,10 +295,7 @@
     let owned = null;
     for (const it of g.run.inventory) if (it && it.clover) owned = it;
     if (!owned) {
-      owned = {
-        uid: 900003, kind: 'weapon', rarity: 4, base: 'sword',
-        name: 'Crooked Gold', dmg: 30, spd: 1.1, reach: 1.12, clover: true
-      };
+      owned = crookedGoldItem();
       g.run.inventory.push(owned);
       const cur = g.run.equipped.weapon;
       // take it in hand only when it is better than what the knight carries

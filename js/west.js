@@ -111,6 +111,10 @@
       firearm: true, name: 'Revolver', dmg: 16, spd: 0.9, reach: 1.0
     };
   }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'revolver', kind: 'weapon', name: 'Revolver', source: 'THE OLD WEST',
+    desc: 'Six shots, one hand, no manners.', make: revolverItem
+  });
 
   function giveRevolver(g) {
     const run = g.run;

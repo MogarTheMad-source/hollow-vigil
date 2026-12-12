@@ -3185,6 +3185,10 @@
       desc: 'EQUIP TO ENTER  ·  YOUR CREATURES WAIT INSIDE'
     };
   }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'gameboy', kind: 'relic', name: 'Game Boy', source: 'THE GAME BOY',
+    desc: 'EQUIP TO ENTER  ·  YOUR CREATURES WAIT INSIDE', make: gameboyItem
+  });
 
   function syncRelic(g) {
     if (!g || !g.run || !g.run.inventory) return;

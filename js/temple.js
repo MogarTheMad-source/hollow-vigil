@@ -80,6 +80,10 @@
         "Apparently, it works on you too. Don't ask questions."
     };
   }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: CARD, kind: 'special', name: 'Monster Reborn', source: 'THE TEMPLE TRAP',
+    desc: 'A forbidden card that returns the dead to the living. It works on you too.', make: cardItem
+  });
 
   // a second copy is a legitimate reward; a second copy for one escape is not
   function giveCard(g) {

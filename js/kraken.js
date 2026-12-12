@@ -226,6 +226,10 @@
       kraken: true, desc: 'Black brine and old teeth. It still remembers the deep.'
     };
   }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'krakenmaw', kind: 'weapon', name: "Kraken's Maw", source: 'THE KRAKEN',
+    desc: 'Black brine and old teeth. It still remembers the deep.', make: mawItem
+  });
 
   function giveMaw(g) {
     if (!g || !g.run || loot && loot.opened === 'taken') return false;

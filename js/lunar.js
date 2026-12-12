@@ -654,6 +654,11 @@
     };
   }
 
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'moonwheel', kind: 'relic', name: 'Lunar Cheese Wheel', source: 'LUNAR CHEESE CRISIS',
+    desc: 'Triple jump. Two extra jumps in the air.', make: () => wheel()
+  });
+
   function wheelCopy(it) {
     return {
       uid: (typeof ITEM_UID === 'number' ? ITEM_UID++ : it.uid + ((Math.random() * 9000) | 0)),

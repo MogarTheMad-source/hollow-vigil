@@ -156,6 +156,10 @@
       mythic: true, permanent: true
     };
   }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'godsbane', kind: 'weapon', name: 'Godsbane', source: 'THE HOLLOW KEEP FORGE',
+    desc: 'The smith forged it to kill a god, and it worked.', make: godsbaneItem
+  });
 
   function noteBlade() {
     try { if (window.__journal && window.__journal.record) window.__journal.record('godsbane', true); } catch (e) { /* no book */ }

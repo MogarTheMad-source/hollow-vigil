@@ -268,6 +268,19 @@
     };
   }
 
+  if (window.__itemDefs) {
+    for (const who of ROSTER) {
+      (function (r) {
+        const rew = REWARDS[r.reward];
+        if (!rew) return;
+        window.__itemDefs.register({
+          id: 'fnaf-' + r.id, kind: 'relic', name: rew.name, source: 'THE OLD PIZZERIA',
+          desc: rew.desc, make: () => rewardFor(r.id)
+        });
+      })(who);
+    }
+  }
+
   function grant(g, it) {
     const packs = [];
     if (window.__party) {

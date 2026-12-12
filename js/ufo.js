@@ -159,6 +159,10 @@
       name: 'Laser Sword', dmg: 24, spd: 1.2, reach: 1.45
     };
   }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'laserblade', kind: 'weapon', name: 'Laser Sword', source: 'UFO CRASH',
+    desc: 'It hums. It cuts. Taken from the alien queen.', make: laserSword
+  });
 
   function giveSword(g) {
     if (!g || !g.run) return;

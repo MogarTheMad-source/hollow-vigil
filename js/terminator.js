@@ -51,14 +51,22 @@
     say('boss');
   }
 
+  function sawedoffItem() {
+    return {
+      uid: ITEM_UID++, kind: 'weapon', rarity: 4, base: 'sawedoff',
+      name: 'Sawed-Off', dmg: 34, spd: 0.55, reach: 1.0
+    };
+  }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'sawedoff', kind: 'weapon', name: 'Sawed-Off', source: 'THE HUNTER',
+    desc: 'The prize of the hunter. Cast now shoots.', make: sawedoffItem
+  });
+
   function hunterDie(g, e) {
     hunter = null;
     const run = g.run;
     if (!run) return;
-    const gun = {
-      uid: ITEM_UID++, kind: 'weapon', rarity: 4, base: 'sawedoff',
-      name: 'Sawed-Off', dmg: 34, spd: 0.55, reach: 1.0
-    };
+    const gun = sawedoffItem();
     run.inventory.push(gun);
     run.equipped.weapon = gun;
     refreshStats();

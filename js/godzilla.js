@@ -233,6 +233,10 @@
       name: "Godzilla's Scale", armor: 15, mana: 8, legend: true, godzilla: true
     };
   }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'scale', kind: 'armor', name: "Godzilla's Scale", source: 'THE KING OF MONSTERS',
+    desc: 'A plate of the king of monsters. Heavy, warm, and hard to dent.', make: scaleItem
+  });
 
   function giveScale(g) {
     if (!g || !g.run) return false;
