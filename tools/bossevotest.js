@@ -365,7 +365,16 @@ scenario('the host cycle picks the tier, not the guest character', () => {
   check('host NG+20 gives twenty evolved moves', b.ngTier === 20 && b.ngMoves.length === 20, [b.ngTier, b.ngMoves.length]);
   check('host NG+0 gives original moves only', c.ngTier === 0 && c.ngMoves.length === 0, [c.ngTier, c.ngMoves.length]);
   check('the guest personal cycle did not change', run('__ng.level()') === 0);
-  run('__coop.setHostWorld(null)');
+  // A guest at NG+10 in a host at NG+0, then in a host at NG+20, keeps its
+  // own relic/character cycle in both fights.
+  run('__ng.setLevel(10); __coop.setHostWorld(0)');
+  const guestLow = run('createBoss(getLevel(0).boss, 0)');
+  run('__coop.setHostWorld(20)');
+  const guestHigh = run('createBoss(getLevel(0).boss, 0)');
+  check('guest NG+10 in host NG+0 gets original moves', guestLow.ngTier === 0 && guestLow.ngMoves.length === 0, [guestLow.ngTier, guestLow.ngMoves.length]);
+  check('the same guest in host NG+20 gets twenty moves', guestHigh.ngTier === 20 && guestHigh.ngMoves.length === 20, [guestHigh.ngTier, guestHigh.ngMoves.length]);
+  check('the guest character stays NG+10', run('__ng.level()') === 10);
+  run('__ng.setLevel(0); __coop.setHostWorld(null)');
 });
 
 scenario('local co-op keeps two knights in the host world', () => {
