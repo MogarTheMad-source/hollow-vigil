@@ -21,7 +21,7 @@
   };
   // Modules that are systems, not events: the Keep is the campaign hub and
   // NG+ is a run modifier. scan() must never list either as an event.
-  const NOT_EVENTS = { __keep: 1, __ng: 1 };
+  const NOT_EVENTS = { __keep: 1, __ng: 1, __ngrewards: 1, __gatheringhall: 1 };
 
   const REG = [];
   let open = false;
@@ -204,6 +204,21 @@
       companion: () => api('__gb').summon()
     },
     {
+      id: 'hawaiian', name: 'The Hawaiian Shirt Job', kind: 'EVENT', api: '__hawaiian',
+      desc: 'A man in a loud shirt asks for a stolen car and a clean getaway. The job starts with his offer.',
+      enter: () => api('__hawaiian').spawn(),
+      exit: () => api('__hawaiian').leave(false),
+      status: () => {
+        const h = api('__hawaiian');
+        if (!h) return '—';
+        if (h.active) return 'IN THE CITY';
+        if (h.offer) return 'OFFER OPEN';
+        return h.stage === 'waiting' ? 'MAN WAITING' : 'idle';
+      },
+      chance: 0.01,
+      reward: () => api('__hawaiian').giveRewards(true)
+    },
+    {
       id: 'secret', name: 'Secret Room', kind: 'WORLD', api: '__secret',
       desc: 'A hidden door and a merchant. Buy the chest, take the advice.',
       enter: () => api('__secret').enterKind('ordinary'), exit: () => api('__secret').leave(),
@@ -247,35 +262,35 @@
     {
       id: 'poker', name: 'The Skeleton Poker Game', kind: 'EVENT', api: '__poker', enable: '__secret',
       desc: 'A hidden room with four dead gamblers. One free hand of five-card draw.',
-      enter: () => api('__poker').start(), exit: () => api('__poker').stop(),
+      enter: () => api('__secret').enterKind('poker'), exit: () => api('__secret').leave(),
       status: () => (api('__poker') && api('__poker').active) ? 'AT THE TABLE' : 'idle',
       chance: '1% ROOM'
     },
     {
       id: 'devroom', name: "The Developer's Room", kind: 'EVENT', api: '__devroom', enable: '__secret',
       desc: 'The back stage of the world. Floating objects, unfinished creatures and a fish.',
-      enter: () => api('__devroom').start(), exit: () => api('__devroom').stop(),
+      enter: () => api('__secret').enterKind('devroom'), exit: () => api('__secret').leave(),
       status: () => (api('__devroom') && api('__devroom').active) ? 'IN THE BACK STAGE' : 'idle',
       chance: '0.1% ROOM'
     },
     {
       id: 'fortune', name: 'The Fortune Teller', kind: 'EVENT', api: '__fortune', enable: '__secret',
       desc: 'A round chamber, a crystal ball and a hooded figure. Past, present, future.',
-      enter: () => api('__fortune').start(), exit: () => api('__fortune').stop(),
+      enter: () => api('__secret').enterKind('fortune'), exit: () => api('__secret').leave(),
       status: () => (api('__fortune') && api('__fortune').active) ? 'AT THE TABLE' : 'idle',
       chance: '1% ROOM'
     },
     {
       id: 'disco', name: 'The Undead Disco', kind: 'EVENT', api: '__disco', enable: '__secret',
       desc: 'A cellar nightclub full of dancing skeletons. Dance, talk, take the crown.',
-      enter: () => api('__disco').start(), exit: () => api('__disco').stop(),
+      enter: () => api('__secret').enterKind('disco'), exit: () => api('__secret').leave(),
       status: () => (api('__disco') && api('__disco').active) ? 'IN THE DISCO' : 'idle',
       chance: '0.5% ROOM'
     },
     {
       id: 'aquarium', name: 'The Underground Aquarium', kind: 'EVENT', api: '__aquarium', enable: '__secret',
       desc: 'A hidden hall of tanks and strange fish. One of them can come along.',
-      enter: () => api('__aquarium').start(), exit: () => api('__aquarium').stop(),
+      enter: () => api('__secret').enterKind('aquarium'), exit: () => api('__secret').leave(),
       status: () => (api('__aquarium') && api('__aquarium').active) ? 'IN THE TANKS' : 'idle',
       chance: '1% ROOM',
       reward: () => api('__aquarium').unlock()
@@ -317,6 +332,17 @@
       enter: () => api('__kraken').enter(), exit: () => api('__kraken').leave(),
       status: () => api('__kraken').active ? 'ACTIVE' : 'idle', chance: 0.01,
       reward: () => api('__kraken').take()
+    },
+    {
+      id: 'godzilla', name: 'The King of Monsters', kind: 'EVENT', api: '__godzilla',
+      desc: 'The street shakes, then the monster comes. Run from the chase, survive the atomic breath and reach the end.',
+      enter: () => api('__godzilla').start(), exit: () => api('__godzilla').leave(),
+      status: () => {
+        const z = api('__godzilla');
+        if (!z) return '—';
+        return z.active ? String(z.state || 'ACTIVE').toUpperCase() : (z.won ? 'DONE' : 'idle');
+      },
+      chance: 0.01
     },
     {
       id: 'pelican', name: 'The Pelican', kind: 'EVENT', api: '__pelican',
@@ -364,7 +390,18 @@
     {
       id: 'bard', name: 'The Skeleton Bard', kind: 'EVENT', api: '__bard',
       desc: 'A skeleton with a lute joins a boss fight. He plays for the fight, and for the death.',
-      enter: () => api('__bard').start(), exit: () => api('__bard').stop(),
+      enter: () => {
+        const g = GAME;
+        if (!g.boss && g.level && g.level.boss) {
+          g.boss = createBoss(g.level.boss, g.levelIndex);
+          g.bossIntro = 1.8;
+          g.fogActive = true;
+        }
+        if (!g.boss) return false;
+        toArena();
+        return api('__bard').start();
+      },
+      exit: () => api('__bard').stop(),
       status: () => {
         const b = api('__bard');
         if (!b) return '—';
@@ -448,8 +485,7 @@
     { id: 'billy', name: 'Billy the Kid', api: '__west', desc: 'The fastest gun in the old world.', enter: () => { api('__west').start(); toArena(); } },
     { id: 'alienqueen', name: 'The Alien Queen', api: '__ufo', desc: 'The queen in the crashed ship.', enter: () => { api('__ufo').enter(); toArena(); } },
     { id: 'aquaman', name: 'Aquaman', api: '__sea', desc: 'The king under the sea.', enter: () => { api('__sea').enter(); toArena(); } },
-    { id: 'rancor', name: 'The Rancor', api: '__rancor', desc: 'Devourer of the pit.', enter: () => { api('__rancor').start(); toArena(); } },
-    { id: 'godzilla', name: 'The King of Monsters', api: '__godzilla', desc: 'Run. Do not fight it.', enter: () => { api('__godzilla').start(); toArena(); } },
+    { id: 'rancor', name: 'The Rancor', api: '__rancor', desc: 'Devourer of the pit.', enter: () => api('__rancor').start() },
     { id: 'mimicking', name: 'The Mimic King', api: '__mimic', desc: 'The chest that bites back.', enter: () => api('__mimic').fight() },
     { id: 'ancientgiant', name: 'The Ancient Giant (Fight)', api: '__giant', desc: 'The mountain that stands up.', enter: () => { api('__giant').place(); api('__giant').disturb(); } },
     { id: 'krakenboss', name: 'The Kraken', api: '__kraken', desc: 'The sea itself, with a beak.', enter: () => { api('__kraken').enter(); toArena(); } },
@@ -507,7 +543,8 @@
       const enter = a.enter || a.start;
       if (typeof enter !== 'function') continue;
       register({
-        id, name: id.toUpperCase(), kind: 'EVENT', api: k,
+        id, kind: 'EVENT', api: k,
+        name: (typeof a.name === 'string' && a.name) ? a.name : (typeof a.title === 'string' && a.title ? a.title : id.toUpperCase()),
         desc: 'Auto-registered event module.',
         enter: () => enter.call(a),
         exit: () => {
