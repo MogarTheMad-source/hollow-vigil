@@ -930,7 +930,9 @@
       try { itemIcon(it, 582, 40, 40); } catch (e) { /* icon optional */ }
       const stats = String(itemDesc(it)).toUpperCase();
       text(stats, 320, 74, 7, '#e8edf7');
-      const blurb = String(it.desc || '').trim() === String(row.source || '').trim() ? '' : String(it.desc || '').trim();
+      // the short relic line is already the stats line: do not say it twice
+      const raw = String(it.desc || '').trim();
+      const blurb = (raw && stats.indexOf(raw.toUpperCase()) < 0 && raw !== String(row.source || '').trim()) ? raw : '';
       const lines = wrap(blurb, 50);
       for (let i = 0; i < lines.length && i < 3; i++) text(lines[i], 320, 90 + i * 10, 6, '#9aa3b2');
       if (it.effect) text('EFFECT ' + String(it.effect).toUpperCase() + '  ·  ' + it.v, 320, 126, 6, '#7fd2a0');
