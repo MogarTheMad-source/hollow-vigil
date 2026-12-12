@@ -335,6 +335,7 @@
     const btn = i => !!(gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.5));
     const edge = i => btn(i) && !prevB[i];
     const ax = gp.axes[0] || 0;
+    const ay = gp.axes[1] || 0;
     const mag = Math.abs(ax);
     padB.axisX = mag <= DEAD ? 0 : (ax < 0 ? -1 : 1) * Math.min(1, (mag - DEAD) / (1 - DEAD));
     padB.axisY = ay <= DEAD && ay >= -DEAD ? 0 : (ay < 0 ? -1 : 1) * Math.min(1, (Math.abs(ay) - DEAD) / (1 - DEAD));
