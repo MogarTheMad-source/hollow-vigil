@@ -28,6 +28,10 @@
   }
 
   function toTitle(g) {
+    // The Keep reloads the last written run. Before this point the live level
+    // only existed in memory, so leaving to the title silently threw away the
+    // gold and pack earned since the last autosave. Write the run first.
+    try { if (window.__save && window.__save.saveQuiet) window.__save.saveQuiet(); } catch (e) { /* no save available */ }
     g.mode = 'title';
     g.level = null;
     g.boss = null;

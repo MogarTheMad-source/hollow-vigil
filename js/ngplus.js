@@ -102,12 +102,21 @@
   function start() {
     const next = st.level + 1;
     if (st.unlocked < next) return false;
+    // A new cycle is a new run record, but the purse and the vault are the
+    // knight's, not the cycle's. Carry both across the reset exactly once.
+    const oldRun = GAME && GAME.run;
+    const keptGold = Math.max(0, Math.floor(Number(oldRun && oldRun.gold) || 0));
+    const keptVault = Math.max(0, Math.floor(Number(oldRun && oldRun.vaultGold) || 0));
     st.level = next;
     st.cycleBosses = [];
     world = null;
     persist();
     window.__ngStart = true;
     startNewGame();
+    if (GAME.run) {
+      GAME.run.gold = keptGold;
+      GAME.run.vaultGold = keptVault;
+    }
     GAME._ngFinishedAt = null;
     const g = GAME;
     g.mode = 'play';
@@ -118,6 +127,8 @@
       t: 4.2,
       color: '#ffd76a'
     };
+    // lock the carried purse and vault into the slot before the first frame
+    try { if (window.__save && window.__save.saveQuiet) window.__save.saveQuiet(); } catch (e) { /* no save */ }
     try {
       if (window.__evd && window.__evd.note) {
         window.__evd.note('NG+ ' + next + ' started — boss multiplier ' + mult().toFixed(4) +

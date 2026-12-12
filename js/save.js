@@ -422,6 +422,10 @@
       if (!g.run.inventory) g.run.inventory = [];
       if (!g.run.equipped) g.run.equipped = { weapon: null, armor: null, relic: null, relics: [] };
       if (!Array.isArray(g.run.equipped.relics)) g.run.equipped.relics = [];
+      // an older save has no vault: it starts empty, and a damaged value can
+      // never become a negative balance or a fractional coin
+      g.run.vaultGold = Math.max(0, Math.floor(Number(g.run.vaultGold) || 0));
+      g.run.gold = Math.max(0, Math.floor(Number(g.run.gold) || 0));
       // Old saves may carry a fish as a relic: reclassify it before the pack
       // reads the inventory, and take it out of the relic slots.
       if (typeof normalizeKeyItems === 'function') normalizeKeyItems(g.run);

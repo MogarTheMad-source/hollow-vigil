@@ -108,6 +108,7 @@
       inventory: kit.inventory,
       equipped: kit.equipped,
       gold: 0,
+      vaultGold: 0,
       flasks: g.run.maxFlasks || 3,
       maxFlasks: g.run.maxFlasks || 3,
       spells: g.run.spells || 1

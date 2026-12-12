@@ -49,6 +49,7 @@ function startNewGame() {
     inventory: kit.inventory,
     equipped: kit.equipped,
     gold: 0,
+    vaultGold: 0,
     flasks: 3,
     maxFlasks: 3,
     spells: 1

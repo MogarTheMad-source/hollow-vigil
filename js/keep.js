@@ -10,6 +10,7 @@
      TROPHY ROOM      a walkable hall of every New Game+ deed
      COMPANION HALL   the friends, and which one answers the call
      MERCHANT         the wayfarer's wares, bought with the run's gold
+     GOLD VAULT       protected storage, safe from death and the road
      TRAINING GROUNDS a post to strike, to test a weapon without a reward
 
    The Keep works on the active save slot's run: its gold, its pack, its
@@ -38,19 +39,21 @@
     { id: 'trophy', label: 'TROPHY ROOM', sub: 'THE LONG HALL', x: 1260 },
     { id: 'gathering', label: 'GATHERING HALL', sub: 'FRIENDS \u00b7 PETS \u00b7 PC', x: 1600 },
     { id: 'merchant', label: 'MERCHANT', sub: 'WARES', x: 1940 },
-    { id: 'training', label: 'TRAINING GROUNDS', sub: 'THE DRILL', x: 2280 }
+    { id: 'vault', label: 'GOLD VAULT', sub: 'PROTECTED GOLD', x: 2280 },
+    { id: 'training', label: 'TRAINING GROUNDS', sub: 'THE DRILL', x: 2620 }
   ];
 
   const ACCENT = {
     gate: '#ffb35c', smith: '#ff8a4d', journal: '#8fd8ff', trophy: '#e8bd63',
-    gathering: '#7fd2a0', friends: '#7fd2a0', merchant: '#c8a03a', training: '#c88f8f'
+    gathering: '#7fd2a0', friends: '#7fd2a0', merchant: '#c8a03a',
+    vault: '#ffd76a', training: '#c88f8f'
   };
 
   // hall layout: one long room the knight walks from end to end
-  const HALL_W = 2600;
+  const HALL_W = 2940;
   const FLOOR_Y = 300;
   const ARCH = { w: 96, h: 176, y: 104 };
-  const EXIT_X = 2546;          // the door out, and the way back to the road
+  const EXIT_X = 2886;          // the door out, and the way back to the road
   const REACH = 54;             // how near a keeper the knight must stand
 
   // panel layout
@@ -85,6 +88,13 @@
 
   // companions
   let friendSel = 0;
+
+  // gold vault
+  let vaultWho = 1;             // 1..4: the knight whose vault is open
+  let vaultMode = 'deposit';    // 'deposit' or 'withdraw'
+  let vaultAmount = '';
+  let vaultMsg = '';
+  let vaultMsgT = 0;
 
   // training
   let postHp = POST_HP;
@@ -183,8 +193,44 @@
       boons: { hp: 0, mana: 0, dmg: 0 },
       inventory: kit.inventory,
       equipped: kit.equipped,
-      gold: 0, flasks: 3, maxFlasks: 3, spells: 1
+      gold: 0, vaultGold: 0, flasks: 3, maxFlasks: 3, spells: 1
     };
+  }
+
+  // The vault lives on the same run record as the purse. A purse can be lost
+  // on death; this number is never touched by the road. Older saves have no
+  // field, so a missing vault simply starts empty.
+  function vaultOf(run) {
+    const n = Number(run && run.vaultGold);
+    return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+  }
+
+  function walletOf(run) {
+    const n = Number(run && run.gold);
+    return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+  }
+
+  function vaultKnights() {
+    const out = [];
+    const party = window.__party;
+    for (let who = 1; who <= 4; who++) {
+      const p = (party && party.playerOf) ? party.playerOf(GAME, who) : (who === 1 ? GAME.player : null);
+      // An old second knight may have gear but no pack of its own. Never lend
+      // that knight Player 1's purse: the vault tab simply does not appear.
+      const run = who === 1 ? GAME.run : (p && p.run ? p.run : null);
+      if (p && run) out.push({ who, name: p.name || ('PLAYER ' + who), run });
+    }
+    if (!out.length && GAME.run) out.push({ who: 1, name: 'PLAYER 1', run: GAME.run });
+    return out;
+  }
+
+  function vaultRun() {
+    const list = vaultKnights();
+    let pick = list.find(k => k.who === vaultWho);
+    if (!pick) pick = list[0];
+    if (!pick) return null;
+    vaultWho = pick.who;
+    return pick.run;
   }
 
   // the hall is a real level: same floors, same collision, same player code
@@ -207,7 +253,7 @@
         { x: 1060, y: 248, w: 120, h: 12, oneway: true },
         { x: 1810, y: 256, w: 100, h: 12, oneway: true },
         // the door frame is solid: the knight stops at the threshold
-        { x: 2582, y: -400, w: 40, h: H + 800, wall: true },
+        { x: EXIT_X + 36, y: -400, w: 40, h: H + 800, wall: true },
         { x: HALL_W + 40, y: -400, w: 80, h: H + 800, wall: true }
       ],
       grounds: [floor], deco: [],
@@ -246,6 +292,7 @@
     if (!GAME.run.boons) GAME.run.boons = { hp: 0, mana: 0, dmg: 0 };
     if (!GAME.run.inventory) GAME.run.inventory = [];
     if (!GAME.run.equipped) GAME.run.equipped = { weapon: null, armor: null, relic: null };
+    GAME.run.vaultGold = vaultOf(GAME.run);
 
     // a home has no foes, no fog and nothing to fall from
     GAME.level = hallLevel();
@@ -281,6 +328,10 @@
     talk = null;
     quests = false;
     friendSel = 0;
+    vaultWho = 1;
+    vaultMode = 'deposit';
+    vaultAmount = '';
+    vaultMsg = '';
     smithMsg = '';
     saleStep = -1;
     try { if (window.__journal && window.__journal.record) window.__journal.record('hollow-keep', true); } catch (e) { /* no book */ }
@@ -563,6 +614,131 @@
     return true;
   }
 
+  // ---------------------------------------------------------------- gold vault
+  function vaultMsgShow(text) {
+    vaultMsg = text || '';
+    vaultMsgT = 3;
+  }
+
+  function openVault() {
+    vaultMode = 'deposit';
+    vaultAmount = '';
+    vaultMsg = '';
+    vaultWho = 1;
+    const list = vaultKnights();
+    const mine = (window.__party && (window.__party.menuWho | 0)) || 1;
+    if (list.some(k => k.who === mine)) vaultWho = mine;
+    say('cast');
+    return true;
+  }
+
+  function vaultSelect(who) {
+    const list = vaultKnights();
+    if (!list.some(k => k.who === who)) return false;
+    vaultWho = who;
+    vaultAmount = '';
+    vaultMsg = '';
+    say('swing');
+    return true;
+  }
+
+  function vaultSetAmount(text) {
+    const raw = String(text == null ? '' : text).replace(/[^0-9]/g, '').slice(0, 9);
+    vaultAmount = raw;
+    vaultMsg = '';
+    return vaultAmount;
+  }
+
+  function vaultNumber() {
+    const n = parseInt(vaultAmount, 10);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  }
+
+  function vaultTransfer(kind, amount) {
+    const run = vaultRun();
+    if (!run) { vaultMsgShow('NO KNIGHT OWNS THIS VAULT'); return false; }
+    const n = Math.floor(Number(amount));
+    if (!Number.isFinite(n) || n <= 0) { vaultMsgShow('TYPE AN AMOUNT FIRST'); say('miss'); return false; }
+    const wallet = walletOf(run);
+    const stored = vaultOf(run);
+    if (kind === 'withdraw') {
+      if (n > stored) { vaultMsgShow('THE VAULT HOLDS ONLY ' + stored + ' GOLD'); say('miss'); return false; }
+      run.vaultGold = stored - n;
+      run.gold = wallet + n;
+    } else {
+      if (n > wallet) { vaultMsgShow('THE PURSE HOLDS ONLY ' + wallet + ' GOLD'); say('miss'); return false; }
+      run.gold = wallet - n;
+      run.vaultGold = stored + n;
+    }
+    vaultAmount = '';
+    vaultMsgShow((kind === 'withdraw' ? 'WITHDREW ' : 'STORED ') + n + ' GOLD');
+    say('pickup');
+    saveHere();
+    return true;
+  }
+
+  function vaultDeposit(n) { vaultMode = 'deposit'; return vaultTransfer('deposit', n); }
+  function vaultWithdraw(n) { vaultMode = 'withdraw'; return vaultTransfer('withdraw', n); }
+
+  function vaultKeyInput() {
+    for (let i = 0; i <= 9; i++) {
+      if (just['Digit' + i] || just['Numpad' + i]) {
+        vaultSetAmount(vaultAmount + String(i));
+        say('swing');
+        return true;
+      }
+    }
+    if (just.Backspace) {
+      vaultSetAmount(vaultAmount.slice(0, -1));
+      say('swing');
+      return true;
+    }
+    return false;
+  }
+
+  function updateVault() {
+    if (vaultMsgT > 0) vaultMsgT = Math.max(0, vaultMsgT - (1 / 60));
+
+    // mouse and touch: every control on the panel is a real target
+    if (mouse.justDown) {
+      const L = vaultLayout();
+      for (const tab of L.tabs) {
+        if (inRect(mouse.x, mouse.y, tab)) { vaultSelect(tab.who); return; }
+      }
+      if (inRect(mouse.x, mouse.y, L.deposit)) { vaultMode = 'deposit'; say('swing'); return; }
+      if (inRect(mouse.x, mouse.y, L.withdraw)) { vaultMode = 'withdraw'; say('swing'); return; }
+      if (inRect(mouse.x, mouse.y, L.all)) {
+        const run = vaultRun();
+        if (run) vaultSetAmount(String(vaultMode === 'withdraw' ? vaultOf(run) : walletOf(run)));
+        say('swing');
+        return;
+      }
+      if (inRect(mouse.x, mouse.y, L.confirm)) { vaultTransfer(vaultMode, vaultNumber()); return; }
+      for (const k of vaultKeys()) {
+        if (!inRect(mouse.x, mouse.y, k)) continue;
+        if (k.value === 'clear') vaultSetAmount('');
+        else if (k.value === 'all') {
+          const run = vaultRun();
+          if (run) vaultSetAmount(String(vaultMode === 'withdraw' ? vaultOf(run) : walletOf(run)));
+        } else vaultSetAmount(vaultAmount + String(k.value));
+        say('swing');
+        return;
+      }
+    }
+
+    if (just.KeyD) { vaultMode = 'deposit'; say('swing'); return; }
+    if (just.KeyW) { vaultMode = 'withdraw'; say('swing'); return; }
+    if (just.BracketLeft) { vaultSelect(vaultWho > 1 ? vaultWho - 1 : 4); return; }
+    if (just.BracketRight) { vaultSelect(vaultWho < 4 ? vaultWho + 1 : 1); return; }
+    if (vaultKeyInput()) return;
+    if (just.KeyA) {
+      const run = vaultRun();
+      if (run) vaultSetAmount(String(vaultMode === 'withdraw' ? vaultOf(run) : walletOf(run)));
+      return;
+    }
+    if (just.Enter || just.Space) { vaultTransfer(vaultMode, vaultNumber()); return; }
+  }
+
   // ---------------------------------------------------------------- friends
   const FRIEND_NAME = {
     dragon: 'THE DRAGON', beatrix: 'BEATRIX', doc: 'DOC HOLLIDAY', chief: 'MASTER CHIEF'
@@ -777,6 +953,11 @@
       return;
     }
 
+    if (id === 'vault') {
+      updateVault();
+      return;
+    }
+
     if (id === 'merchant') {
       const stock = shopStock();
       if (!stock.length) return;
@@ -816,6 +997,7 @@
     if (id === 'merchant') openShop();
     if (id === 'smith') { smithMsg = ''; saleStep = -1; smithIdx = 0; }
     if (id === 'friends') friendSel = 0;
+    if (id === 'vault') openVault();
     if (id === 'training') { postFlash = 0; }
     panel = id;
     say('cast');
@@ -955,6 +1137,10 @@
     } else if (id === 'merchant') {
       p(-10, -4, 10, 10, '#c8a03a'); p(-7, -1, 4, 4, '#6b4a1e');
       p(2, -10, 9, 16, '#6b4a2f'); p(3, -12, 7, 3, '#8a6a3a'); p(5, -9, 1, 12, '#8a6a3a');
+    } else if (id === 'vault') {
+      p(-12, -10, 24, 20, '#4a3a22'); p(-9, -7, 18, 14, '#2a2418');
+      p(-4, -3, 8, 8, c); p(-1, -1, 2, 2, '#fff2c0');
+      p(-14, 8, 28, 3, '#8a6a1e'); p(-10, 3, 2, 6, '#8a8a98'); p(8, 3, 2, 6, '#8a8a98');
     } else if (id === 'training') {
       p(-1, -14, 3, 20, '#c8d0e0'); p(-5, 5, 11, 2, '#8a6a3a'); p(-2, 7, 5, 5, '#4a3018');
       p(6, -2, 3, 14, '#6b4a2f'); p(4, -6, 7, 5, '#8a6a3a');
@@ -1054,6 +1240,18 @@
       }
       rect(x + 8, y + h - 26, 24, 20, 'rgba(90,70,44,' + (0.7 * dim) + ')');
       rect(x + 34, y + h - 20, 18, 14, 'rgba(70,56,36,' + (0.7 * dim) + ')');
+    } else if (id === 'vault') {
+      rect(x, y, w, h, 'rgba(18,14,8,' + (0.95 * dim) + ')');
+      // a round iron door with gold light under it
+      const cx = x + w / 2, cy = y + h / 2 + 8;
+      rect(cx - 24, cy - 28, 48, 52, 'rgba(58,46,28,' + (0.95 * dim) + ')');
+      rect(cx - 18, cy - 22, 36, 40, 'rgba(24,20,14,' + (0.95 * dim) + ')');
+      rect(cx - 12, cy - 16, 24, 28, 'rgba(74,58,30,' + (0.8 * dim) + ')');
+      rect(cx - 5, cy - 8, 10, 10, 'rgba(255,215,106,' + (0.8 * dim) + ')');
+      rect(cx - 2, cy - 5, 4, 4, 'rgba(255,242,192,' + (0.9 * dim) + ')');
+      rect(cx - 22, cy + 26, 44, 5, 'rgba(138,106,30,' + (0.7 * dim) + ')');
+      for (let i = 0; i < 5; i++) rect(cx - 18 + i * 9, cy + 21, 5, 4, 'rgba(232,189,99,' + (0.7 * dim) + ')');
+      try { hvGlow(cx, cy, 60, '#ffd76a', 0.18 * dim); } catch (e) { /* ignore */ }
     } else if (id === 'training') {
       rect(x, y, w, h, 'rgba(14,16,18,' + (0.9 * dim) + ')');
       rect(x + 8, y + h - 34, w - 16, 2, 'rgba(120,110,90,' + (0.45 * dim) + ')');
@@ -1199,6 +1397,13 @@
         { who: 'THE WAYFARER', text: 'The stall is open. Everything here was carried a long way.' }
       ]
     },
+    vault: {
+      name: 'THE VAULT KEEPER',
+      lines: [
+        { who: 'THE VAULT KEEPER', text: 'The road takes a purse. It has never taken this door.' },
+        { who: 'THE VAULT KEEPER', text: 'Put the heavy gold inside. Come back for it when the road is kinder.' }
+      ]
+    },
     training: {
       name: 'THE MASTER-AT-ARMS',
       lines: [
@@ -1216,6 +1421,7 @@
     gathering: { body: '#3a2c20', trim: '#ffb35c', helm: false, prop: 'lantern' },
     friends: { body: '#243428', trim: '#7fd2a0', helm: false, prop: 'lantern' },
     merchant: { body: '#2f5a3a', trim: '#c8a03a', helm: false, prop: 'pack' },
+    vault: { body: '#3a3222', trim: '#ffd76a', helm: true, prop: 'key' },
     training: { body: '#3a3030', trim: '#c88f8f', helm: true, prop: 'sword' }
   };
 
@@ -1265,6 +1471,11 @@
     } else if (look.prop === 'sword') {
       rect(x + 12, y + 6, 2, 30, '#c8d0e0');
       rect(x + 10, y + 34, 6, 2, '#8a6a3a');
+    } else if (look.prop === 'key') {
+      rect(x + 12, y + 18, 2, 18, '#c8a03a');
+      rect(x + 10, y + 14, 6, 6, '#ffd76a');
+      rect(x + 16, y + 31, 5, 2, '#c8a03a');
+      rect(x + 16, y + 26, 3, 2, '#c8a03a');
     }
     if (lit) { try { hvGlow(x, feet - 6, 34, look.trim, 0.10); } catch (e) { /* ignore */ } }
   }
@@ -1724,6 +1935,106 @@
     text('UP / DOWN PICK   ENTER BUY   \u00b7   SOLD ITEMS STAY SOLD TONIGHT', P.x + 18, P.y + P.h - 34, 6, '#5f6879');
   }
 
+  function vaultKeys() {
+    const x = P.x + 318, y = P.y + 116, w = 48, h = 21, gap = 3;
+    const defs = [
+      ['1', 1], ['2', 2], ['3', 3],
+      ['4', 4], ['5', 5], ['6', 6],
+      ['7', 7], ['8', 8], ['9', 9],
+      ['CLEAR', 'clear'], ['0', 0], ['ALL', 'all']
+    ];
+    return defs.map((d, i) => ({
+      label: d[0], value: d[1],
+      x: x + (i % 3) * (w + gap), y: y + Math.floor(i / 3) * (h + gap), w, h
+    }));
+  }
+
+  function vaultLayout() {
+    const x = P.x + 18;
+    return {
+      wallet: { x, y: P.y + 62, w: 138, h: 40 },
+      stored: { x: x + 146, y: P.y + 62, w: 146, h: 40 },
+      deposit: { x, y: P.y + 110, w: 138, h: 18 },
+      withdraw: { x: x + 146, y: P.y + 110, w: 146, h: 18 },
+      amount: { x, y: P.y + 134, w: 292, h: 28 },
+      all: { x, y: P.y + 168, w: 70, h: 18 },
+      confirm: { x: P.x + 318, y: P.y + 212, w: 150, h: 20 },
+      tabs: []
+    };
+  }
+
+  function drawVault() {
+    panelHead('THE GOLD VAULT', 'SAFE FROM DEATH, THE ROAD AND EVERY KING');
+    const run = vaultRun();
+    if (!run) { text('NO KNIGHT OWNS THIS VAULT', P.x + 18, P.y + 70, 9, '#8b93a6'); return; }
+    const L = vaultLayout();
+    const list = vaultKnights();
+    const wallet = walletOf(run);
+    const stored = vaultOf(run);
+    const max = vaultMode === 'withdraw' ? stored : wallet;
+
+    // one tab for each knight in the party, each with its own purse and vault
+    if (list.length > 1) {
+      for (let i = 0; i < list.length; i++) {
+        const k = list[i];
+        const tx = P.x + 18 + i * 70;
+        L.tabs.push({ who: k.who, x: tx, y: P.y + 44, w: 66, h: 14 });
+        const on = k.who === vaultWho;
+        rect(tx, P.y + 44, 66, 14, on ? 'rgba(232,189,99,0.22)' : 'rgba(255,255,255,0.04)');
+        if (on) rect(tx, P.y + 44, 2, 14, '#e8bd63');
+        text(k.name.toUpperCase().slice(0, 10), tx + 33, P.y + 48, 6, on ? '#ffe6a8' : '#8b93a6', 'center');
+      }
+    }
+
+    // both balances, always visible and always current
+    rect(L.wallet.x, L.wallet.y, L.wallet.w, L.wallet.h, 'rgba(255,255,255,0.04)');
+    rect(L.wallet.x, L.wallet.y, 2, L.wallet.h, '#e8bd63');
+    text('IN THE PURSE', L.wallet.x + 9, L.wallet.y + 5, 6, '#8b93a6');
+    text(String(wallet), L.wallet.x + 9, L.wallet.y + 15, 16, '#ffe6a8');
+    rect(L.stored.x, L.stored.y, L.stored.w, L.stored.h, 'rgba(255,215,106,0.09)');
+    rect(L.stored.x, L.stored.y, 2, L.stored.h, '#ffd76a');
+    text('IN THE VAULT', L.stored.x + 9, L.stored.y + 5, 6, '#8b93a6');
+    text(String(stored), L.stored.x + 9, L.stored.y + 15, 16, '#ffd76a');
+    text('+', L.wallet.x + L.wallet.w - 12, L.wallet.y + 23, 9, '#5f6879');
+
+    // mode
+    const dep = vaultMode !== 'withdraw';
+    rect(L.deposit.x, L.deposit.y, L.deposit.w, L.deposit.h, dep ? 'rgba(127,210,160,0.18)' : 'rgba(255,255,255,0.03)');
+    rect(L.withdraw.x, L.withdraw.y, L.withdraw.w, L.withdraw.h, !dep ? 'rgba(232,189,99,0.18)' : 'rgba(255,255,255,0.03)');
+    if (dep) rect(L.deposit.x, L.deposit.y + L.deposit.h - 2, L.deposit.w, 2, '#7fd2a0');
+    else rect(L.withdraw.x, L.withdraw.y + L.withdraw.h - 2, L.withdraw.w, 2, '#e8bd63');
+    text('D  ·  DEPOSIT', L.deposit.x + L.deposit.w / 2, L.deposit.y + 5, 6, dep ? '#b6ff9a' : '#6f7a90', 'center');
+    text('W  ·  WITHDRAW', L.withdraw.x + L.withdraw.w / 2, L.withdraw.y + 5, 6, !dep ? '#ffe6a8' : '#6f7a90', 'center');
+
+    // amount entry
+    rect(L.amount.x, L.amount.y, L.amount.w, L.amount.h, 'rgba(0,0,0,0.45)');
+    rect(L.amount.x, L.amount.y, L.amount.w, 1, 'rgba(232,189,99,0.35)');
+    text('AMOUNT', L.amount.x + 8, L.amount.y + 5, 6, '#8b93a6');
+    const shown = vaultAmount || '0';
+    text(shown, L.amount.x + 8, L.amount.y + 13, 11, vaultAmount ? '#ffe6a8' : '#4a5266');
+    if (Math.floor(t * 2) % 2 === 0) text('_', L.amount.x + 10 + (typeof textWidth === 'function' ? textWidth(shown, 11) : shown.length * 7), L.amount.y + 13, 11, '#e8bd63');
+    text('MAX ' + max, L.amount.x + L.amount.w - 8, L.amount.y + 6, 6, '#8b93a6', 'right');
+
+    rect(L.all.x, L.all.y, L.all.w, L.all.h, 'rgba(255,255,255,0.05)');
+    text('A  ·  ALL ' + max, L.all.x + L.all.w / 2, L.all.y + 5, 6, max > 0 ? '#e8bd63' : '#4a5266', 'center');
+    text('\u00b7  ' + (dep ? 'THE PURSE KEEPS WHAT YOU DO NOT STORE.' : 'THE VAULT KEEPS WHAT YOU DO NOT TAKE.'),
+      L.all.x + 92, L.all.y + 5, 6, '#5f6879');
+
+    // the keypad is the whole input on a phone: no keyboard needed
+    for (const k of vaultKeys()) {
+      rect(k.x, k.y, k.w, k.h, k.value === 'all' ? 'rgba(255,215,106,0.10)' : 'rgba(255,255,255,0.045)');
+      text(k.label, k.x + k.w / 2, k.y + 6, 6, k.value === 'all' ? '#ffd76a' : '#c8d0e0', 'center');
+    }
+    rect(L.confirm.x, L.confirm.y, L.confirm.w, L.confirm.h, 'rgba(232,189,99,0.16)');
+    rect(L.confirm.x, L.confirm.y, L.confirm.w, 1, 'rgba(232,189,99,0.55)');
+    text((dep ? 'DEPOSIT ' : 'WITHDRAW ') + (vaultNumber() || 'GOLD'), L.confirm.x + L.confirm.w / 2, L.confirm.y + 6, 7, '#ffe6a8', 'center');
+
+    if (vaultMsgT > 0 && vaultMsg) text(vaultMsg, P.x + P.w / 2, P.y + 240, 7, '#ffd76a', 'center');
+    else text('TYPE A NUMBER, THEN CONFIRM. NOTHING LEAVES WITHOUT YOUR WORD.', P.x + 18, P.y + 240, 6, '#5f6879');
+    text('ENTER  ·  CONFIRM     D / W  ·  MODE     [ ]  ·  KNIGHT', P.x + 18, P.y + 254, 6, '#8b93a6');
+    text('GOLD IN THE VAULT IS NEVER LOST TO DEATH OR NG+.', P.x + 18, P.y + 266, 6, '#7fd2a0');
+  }
+
   function drawTraining() {
     panelHead('TRAINING GROUNDS', 'A POST, A SWORD, AND NO ONE TO IMPRESS');
     const run = GAME.run;
@@ -1770,6 +2081,7 @@
     else if (panel === 'trophy') drawTrophy();
     else if (panel === 'friends') drawFriends();
     else if (panel === 'merchant') drawMerchant();
+    else if (panel === 'vault') drawVault();
     else if (panel === 'training') drawTraining();
     else panel = null;
   }
@@ -1851,6 +2163,21 @@
     folkAt: id => { const s = STATIONS.find(x => x.id === id); return s ? folkX(s) : 0; },
     get panel() { return panel; },
     openPanel,
+    get vault() {
+      const run = vaultRun();
+      return { who: vaultWho, wallet: walletOf(run), stored: vaultOf(run) };
+    },
+    get vaultWho() { return vaultWho; },
+    set vaultWho(v) { vaultSelect(v | 0); },
+    get vaultMode() { return vaultMode; },
+    set vaultMode(v) { vaultMode = v === 'withdraw' ? 'withdraw' : 'deposit'; },
+    get vaultAmount() { return vaultAmount; },
+    set vaultAmount(v) { vaultSetAmount(v); },
+    vaultSelect: who => vaultSelect(who),
+    vaultKnights: () => vaultKnights().map(k => ({ who: k.who, name: k.name })),
+    vaultDeposit: n => vaultDeposit(n),
+    vaultWithdraw: n => vaultWithdraw(n),
+    get vaultMsg() { return vaultMsg; },
     back: panelBack,
     enter: enterCampaign,
     buy: buyGodsbane,
