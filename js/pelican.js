@@ -9,6 +9,9 @@
 
   const CHANCE = 0.01;
   const ZDMG = 1.10;      // the Zealot's blows are ten percent heavier
+  const ZEALOT_HP = 468;  // the shipped baseline, before the event upgrade
+  const ZEALOT_DMG = 20;  // the shipped baseline, before the event upgrade
+  const ZEALOT_BUFF = 1.30; // one permanent 30% step, never stacked
   const BATTLE_NAME = 'Reach: The Last Line';
   const ARRIVE_TIME = 1.7;
   const ABDUCT_TIME = 2.4;
@@ -276,17 +279,40 @@
     { type: 'brute', name: 'ELITE', color: '#5a4a8a', accent: '#2a1a4a', hp: 1.3, dmg: 1.1 }
   ];
 
+  // The old waves held 4, 4, 5, 5 and 5 soldiers. Each one now holds four
+  // more. The mixes stay inside the old three ranks, but each wave has its
+  // own shape: a Grunt line, a Jackal screen, then Elites in growing numbers.
+  const WAVE_MIX = [
+    { grunt: 4, jackal: 4, elite: 0 },
+    { grunt: 5, jackal: 3, elite: 0 },
+    { grunt: 3, jackal: 3, elite: 3 },
+    { grunt: 2, jackal: 3, elite: 4 },
+    { grunt: 1, jackal: 3, elite: 5 }
+  ];
+
+  function waveKinds(w) {
+    const mix = WAVE_MIX[w] || WAVE_MIX[WAVE_MIX.length - 1];
+    const out = [];
+    for (const name of ['GRUNT', 'JACKAL', 'ELITE']) {
+      const n = mix[name.toLowerCase()] || 0;
+      for (let i = 0; i < n; i++) out.push(COVENANT.find(k => k.name === name));
+    }
+    return out;
+  }
+
   function spawnWave(g) {
-    const n = wave < 2 ? 4 : 5;
+    const kinds = waveKinds(wave);
     const lv = g.levelIndex || 0;
     const squad = [];
-    for (let i = 0; i < n; i++) {
-      const kind = wave < 2 ? COVENANT[i % 2] : COVENANT[i % 3];
-      const x = 980 + i * 90 + rand(-20, 20);
+    for (let i = 0; i < kinds.length; i++) {
+      const kind = kinds[i];
+      // five columns and two ranks, all inside the deck and away from the gate
+      const x = clamp(920 + (i % 5) * 130 + Math.floor(i / 5) * 70 + rand(-18, 18), 120, g.level.width - 100);
       const e = createEnemy(kind.type, x, g.level.groundY, lv);
       e.covenant = true;
       e.covName = kind.name;
       e.covType = kind.name === 'GRUNT' ? 'grunt' : (kind.name === 'JACKAL' ? 'jackal' : 'elite');
+      e.covWave = wave + 1;
       e.color = kind.color;
       e.accent = kind.accent;
       e.hp = Math.round(e.hp * kind.hp * (1 + wave * 0.12));
@@ -444,8 +470,8 @@
     introT = INTRO_TIME;
     const def = {
       name: 'Elite Zealot', ai: 'zealot', color: '#8a5aff',
-      hp: Math.round(468 * (1 + (g.levelIndex || 0) * 0.05)),
-      dmg: 20 + Math.floor((g.levelIndex || 0) * 1.2),
+      hp: Math.round(ZEALOT_HP * ZEALOT_BUFF * (1 + (g.levelIndex || 0) * 0.05)),
+      dmg: Math.round((ZEALOT_DMG + Math.floor((g.levelIndex || 0) * 1.2)) * ZEALOT_BUFF),
       w: 54, h: 92, x: g.level.width - 360, y: g.level.groundY - 92
     };
     const b = createBoss(def, g.levelIndex);
@@ -460,6 +486,12 @@
     b.rollSeen = 0;
     b.lastAttack = '';
     b.prevAttack = '';
+    b.history = [];
+    b.attackRead = 0;
+    b.punishT = 0;
+    b.lastFlasks = null;
+    b.parryT = 0;
+    b.hookHit = false;
     b.moveT = 0;
     b.strafe = 1;
     b.walkT = 0;
@@ -494,7 +526,10 @@
       charge: 0.72, plasma: 0.50, grenade: 0.55, recharge: 0.70,
       // the wider deck: quick closers, a late heavy blow, and sword chains
       dash: 0.26, thrust: 0.30, combo: 0.36, feint: 0.85,
-      spin: 0.56, leap: 0.60, flurry: 0.30, guard: 0.34, reposition: 0.20
+      spin: 0.56, leap: 0.60, flurry: 0.30, guard: 0.34, reposition: 0.20,
+      // the six new tools: pull, ground break, blink, mines, beam, counter
+      hook: 0.52, quake: 0.68, blink: 0.42, mines: 0.62, beam: 0.72,
+      parry: 0.24, riposte: 0.10
     }[a] || 0.5;
     return fast ? base * 0.78 : base;
   }
@@ -508,6 +543,8 @@
     const near = d < 105, mid = d < 260;
     const rolled = (b.rollSeen || 0) > 0;
     const lowShield = b.shield < b.maxShield * 0.4;
+    const read = (b.attackRead || 0) > 0;
+    const punish = (b.punishT || 0) > 0;
     const deck = [];
     const add = (a, w) => {
       if (!w || w <= 0 || b.lastAttack === a) return;
@@ -519,19 +556,26 @@
       add('sword', 2.2); add('backhand', 2.4); add('combo', 2.8);
       add('thrust', 1.8); add('sweep', 1.8); add('spin', 1.2);
       add('guard', lowShield ? 1.8 : 0.6); add('reposition', 0.5);
-      if (b.enraged) { add('flurry', 3.4); add('spin', 1.6); add('leap', 0.8); }
-      if (rolled) { add('spin', 2.5); add('sweep', 2.2); add('feint', 1.2); }
+      add('quake', 1.7); add('parry', read ? 2.8 : 0.35);
+      add('blink', 0.9);
+      if (b.enraged) { add('flurry', 3.4); add('spin', 1.6); add('leap', 0.8); add('quake', 1.2); }
+      if (rolled) { add('spin', 2.5); add('sweep', 2.2); add('feint', 1.2); add('quake', 1.4); }
+      if (punish) { add('hook', 2.4); add('quake', 1.8); add('blink', 1.6); }
     } else if (mid) {
       add('lunge', 2.4); add('dash', 2.2); add('sword', 1.2);
       add('plasma', 2.0); add('feint', 1.9); add('leap', 1.5);
       add('sweep', 1.0); add('grenade', 0.8); add('guard', 0.8);
-      if (b.enraged) { add('dash', 1.6); add('plasma', 1.4); add('flurry', 1.0); }
-      if (rolled) { add('feint', 2.8); add('dash', 1.6); add('leap', 1.5); }
+      add('hook', 2.8); add('blink', 2.0); add('mines', 2.2); add('beam', 2.2); add('quake', 1.4);
+      if (b.enraged) { add('dash', 1.6); add('plasma', 1.4); add('flurry', 1.0); add('hook', 1.2); }
+      if (rolled) { add('feint', 2.8); add('dash', 1.6); add('leap', 1.5); add('mines', 1.4); }
+      if (punish) { add('hook', 2.4); add('beam', 2.0); add('blink', 1.6); }
     } else {
       add('charge', 2.2); add('dash', 3.0); add('leap', 2.0);
       add('plasma', 2.2); add('grenade', 1.2); add('feint', 1.2);
-      if (b.enraged) { add('dash', 2.2); add('plasma', 1.2); add('charge', 1.0); }
-      if (rolled) { add('feint', 2.2); add('dash', 1.2); }
+      add('beam', 3.0); add('hook', 2.2); add('blink', 2.4);
+      if (b.enraged) { add('dash', 2.2); add('plasma', 1.2); add('charge', 1.0); add('beam', 1.4); }
+      if (rolled) { add('feint', 2.2); add('dash', 1.2); add('blink', 1.6); }
+      if (punish) { add('beam', 2.4); add('hook', 2.0); add('blink', 1.8); }
     }
     let total = 0;
     for (const e of deck) total += e.w;
@@ -553,6 +597,10 @@
     b.leapAir = false;
     b.leapT = 0;
     b.hit2 = false;
+    b.parryT = 0;
+    b.parryCounter = false;
+    b.hookHit = false;
+    b.blinkFrom = null;
     b.lastHit = null;
     setBoss(b, 'tell');
     say('cast');
@@ -570,10 +618,10 @@
       b.moveT = rand(0.45, 0.95);
       b.strafe = Math.random() < 0.72 ? (Math.sign(d) || 1) : -(Math.sign(d) || 1);
     }
-    const speed = (b.enraged ? 158 : 124) * (rate === undefined ? 1 : rate);
+    const speed = (b.enraged ? 178 : 142) * (rate === undefined ? 1 : rate);
     let vx = 0;
-    if (ad > 132) vx = (Math.sign(d) || 1) * speed;
-    else if (ad < 50) vx = (Math.sign(d) || 1) * -speed * 0.75;
+    if (ad > 126) vx = (Math.sign(d) || 1) * speed;
+    else if (ad < 42) vx = (Math.sign(d) || 1) * -speed * 0.55;
     else vx = b.strafe * speed * 0.5;
     if (Math.sign(vx) === Math.sign(d) && ad < 44) vx = 0;
     b.x = clamp(b.x + vx * dt, 80, g.level.width - 140);
@@ -583,6 +631,16 @@
 
   function pelicanParty(g) {
     return (window.__party && window.__party.alive) ? window.__party.alive(g) : [g.player, g.p2].filter(Boolean);
+  }
+
+  // A flask is a promise to stand still for a moment. The Zealot reads it.
+  function partyFlasks(g) {
+    let n = 0;
+    for (const p of pelicanParty(g)) {
+      const run = (p && p.run) || g.run;
+      if (run) n += Math.max(0, Number(run.flasks) || 0);
+    }
+    return n;
   }
 
   function zealotAI(g, b, dt) {
@@ -625,6 +683,18 @@
       const away = Math.sign((p.x + p.w / 2) - (b.x + b.w / 2)) !== Math.sign(p.vx);
       if (away) b.rollSeen = Math.max(b.rollSeen, 0.35);
     }
+    // a raised blade is a warning to the counter stance
+    if (p.state === 'attack' && nowGap < 150) b.attackRead = 0.55;
+    else b.attackRead = Math.max(0, (b.attackRead || 0) - dt);
+    // a flask going down is the clearest opening in the fight
+    const flasks = partyFlasks(g);
+    if (b.lastFlasks === null || b.lastFlasks === undefined) b.lastFlasks = flasks;
+    else if (flasks < b.lastFlasks) {
+      b.punishT = 1.5;
+      b.cool = Math.min(b.cool, 0.05);
+    }
+    b.lastFlasks = flasks;
+    if (b.punishT > 0) b.punishT = Math.max(0, b.punishT - dt);
     if (b.state === 'idle') {
       zealotStep(g, b, p, dt, 1);          // he never waits where the player left him
       b.cool -= dt;
@@ -635,7 +705,7 @@
           b.did = false;
           b.fired = 0;
           setBoss(b, 'tell');
-        } else if (Math.random() < 0.10) {
+        } else if (Math.random() < 0.06) {
           // sometimes he resets his feet instead of swinging
           b.attack = 'reposition';
           b.dur = zealotTell('reposition', b.enraged);
@@ -647,15 +717,17 @@
     } else if (b.state === 'tell') {
       const melee = ['sword', 'sweep', 'backhand', 'combo', 'spin', 'thrust', 'flurry'].indexOf(b.attack) >= 0;
       if (b.attack === 'charge' || b.attack === 'dash') zealotStep(g, b, p, dt, 0.12);
+      else if (b.attack === 'blink' || b.attack === 'parry') { /* hold the stance */ }
+      else if (b.attack === 'hook' || b.attack === 'beam' || b.attack === 'mines' || b.attack === 'quake') zealotStep(g, b, p, dt, 0.25);
       else if (melee) zealotStep(g, b, p, dt, b.enraged ? 0.55 : 0.45);
       if (b.t >= (b.dur || 0.55)) { b.vx = 0; setBoss(b, 'act'); }
     } else if (b.state === 'act') {
       runZealotAttack(g, b, dt);
     } else if (b.state === 'rec') {
-      zealotStep(g, b, p, dt, 0.7);       // he repositions while he recovers
+      zealotStep(g, b, p, dt, 0.8);       // he repositions while he recovers
       if (b.t > (b.dur || 0.5)) {
         setBoss(b, 'idle');
-        b.cool = b.enraged ? rand(0.10, 0.26) : rand(0.30, 0.62);
+        b.cool = b.enraged ? rand(0.04, 0.14) : rand(0.14, 0.30);
       }
     }
     // a committed attack can never hold him forever
@@ -675,6 +747,9 @@
     const p = (typeof nearestPlayer === 'function' ? nearestPlayer(g, b.x) : g.player) || g.player;
     const fast = b.enraged;
     const step = dt === undefined ? 1 / 60 : dt;
+    // casting does not root him: he keeps walking while the tool is in the air
+    if (b.attack === 'hook' || b.attack === 'beam' || b.attack === 'mines') zealotStep(g, b, p, step, 0.35);
+    else if (b.attack === 'quake' || b.attack === 'parry' || b.attack === 'riposte') zealotStep(g, b, p, step, 0.18);
 
     function smite(range, mult) {
       const cx = b.x + b.w / 2;
@@ -927,11 +1002,137 @@
         say('throw');
       }
       if (b.t > 0.9) { setBoss(b, 'rec'); b.dur = 0.45; }
+    } else if (b.attack === 'hook') {
+      // a long plasma hook: it drags a retreating knight back into sword range
+      if (!b.did && b.t > 0.24) {
+        b.did = true;
+        b.hookHit = false;
+        const sx = b.x + b.w / 2, sy = b.y + 34;
+        const who = p || g.player;
+        const tx = who ? who.x + who.w / 2 : b.x - 300;
+        const ty = who ? who.y + who.h * 0.5 : b.y + 40;
+        const a = Math.atan2(ty - sy, tx - sx);
+        proj(g, {
+          x: sx, y: sy, vx: Math.cos(a) * 760, vy: Math.sin(a) * 760,
+          r: 5, dmg: 0, color: '#c8a0ff',
+          team: 'enemy', life: 0.8, solid: false, kind: 'hook', owner: b
+        });
+        spark(g, sx, sy, 10, '#c8a0ff', 150, 0.3);
+        say('cast');
+      }
+      if (b.hookHit && !b.hit2 && b.t > 0.50) {
+        b.hit2 = true;
+        g.shake = Math.max(g.shake, 11);
+        smite(88, 1.05);
+        spark(g, b.x + b.w / 2, b.y + 50, 16, '#d8c8ff', 180, 0.4);
+        say('hit');
+      }
+      if (b.t > (fast ? 0.78 : 0.92)) { setBoss(b, 'rec'); b.dur = fast ? 0.34 : 0.48; }
+    } else if (b.attack === 'quake') {
+      // a ground break: two low waves run out from the sword, so jump or roll
+      if (!b.did && b.t > 0.34) {
+        b.did = true;
+        g.shake = Math.max(g.shake, 14);
+        const cx = b.x + b.w / 2, gy = g.level.groundY;
+        proj(g, {
+          x: cx, y: gy - 10, vx: 430, vx2: -430, r: 10,
+          dmg: Math.round(b.dmg * 0.85), color: '#ff9a6a', team: 'enemy',
+          life: 1.2, solid: false, kind: 'shockwave', hitSet: new Set()
+        });
+        spark(g, cx, gy - 8, 26, '#ff9a6a', 220, 0.55);
+        say('boss');
+      }
+      if (b.t > (fast ? 0.78 : 0.95)) { setBoss(b, 'rec'); b.dur = fast ? 0.42 : 0.60; }
+    } else if (b.attack === 'blink') {
+      // a short phase behind the knight, then a backstab
+      if (!b.did && b.t > 0.22) {
+        b.did = true;
+        const who = p || g.player;
+        const oldX = b.x;
+        const side = who && (who.x + who.w / 2) < (b.x + b.w / 2) ? -1 : 1;
+        const tx = who ? who.x + who.w / 2 + side * 64 : b.x;
+        b.x = clamp(tx - b.w / 2, 80, g.level.width - 140);
+        b.y = g.level.groundY - b.h;
+        b.vx = 0; b.vy = 0; b.onGround = true;
+        b.face = who && (who.x + who.w / 2) < (b.x + b.w / 2) ? -1 : 1;
+        b.blinkFrom = oldX;
+        spark(g, oldX + b.w / 2, b.y + b.h / 2, 18, '#8a5aff', 190, 0.4);
+        spark(g, b.x + b.w / 2, b.y + b.h / 2, 18, '#d8c8ff', 190, 0.4);
+        say('dodge');
+      }
+      if (!b.hit2 && b.t > 0.42) {
+        b.hit2 = true;
+        g.shake = Math.max(g.shake, 10);
+        smite(78, 1.0);
+        spark(g, b.x + b.w / 2, b.y + 46, 14, '#d8c8ff', 170, 0.35);
+        say('hit');
+      }
+      if (b.t > (fast ? 0.62 : 0.78)) { setBoss(b, 'rec'); b.dur = fast ? 0.30 : 0.44; }
+    } else if (b.attack === 'mines') {
+      // three delayed plasma mines on the ground: standing still is a mistake
+      if (!b.did && b.t > 0.28) {
+        b.did = true;
+        const who = p || g.player;
+        const cx = who ? who.x + who.w / 2 : b.x;
+        const gy = g.level.groundY;
+        for (const off of [-100, 0, 100]) {
+          proj(g, {
+            x: clamp(cx + off, 80, g.level.width - 80), y: gy - 6,
+            vx: 0, vy: 0, r: 7, dmg: 0, blast: Math.round(b.dmg * 0.8),
+            color: '#c8a0ff', team: 'enemy', life: 1.5, solid: false,
+            kind: 'plasmamine', fuse: 0.75
+          });
+        }
+        spark(g, cx, gy - 6, 14, '#c8a0ff', 150, 0.4);
+        say('cast');
+      }
+      if (b.t > (fast ? 0.72 : 0.90)) { setBoss(b, 'rec'); b.dur = fast ? 0.38 : 0.52; }
+    } else if (b.attack === 'beam') {
+      // a charged sword beam: a precise, fast answer at long range
+      if (!b.did && b.t > 0.42) {
+        b.did = true;
+        const sx = b.x + b.w / 2, sy = b.y + 38;
+        const who = p || g.player;
+        const tx = who ? who.x + who.w / 2 : b.x - 500;
+        const ty = who ? who.y + who.h * 0.45 : b.y + 40;
+        const a = Math.atan2(ty - sy, tx - sx);
+        proj(g, {
+          x: sx, y: sy, vx: Math.cos(a) * 900, vy: Math.sin(a) * 900,
+          r: 6, dmg: Math.round(b.dmg * 1.15), color: '#ff8ad8',
+          team: 'enemy', life: 1.4, solid: false, kind: 'swordbeam'
+        });
+        spark(g, sx, sy, 16, '#ff8ad8', 190, 0.4);
+        say('cast');
+      }
+      if (b.t > (fast ? 0.72 : 0.90)) { setBoss(b, 'rec'); b.dur = fast ? 0.38 : 0.54; }
+    } else if (b.attack === 'parry') {
+      // a counter stance: a predictable close swing is turned into a riposte
+      if (!b.did && b.t > 0.06) {
+        b.did = true;
+        b.parryT = fast ? 0.30 : 0.38;
+        b.guardT = b.parryT;
+        b.shieldFlash = 0.2;
+        spark(g, b.x + b.w / 2, b.y + b.h / 2, 12, '#8fe8ff', 130, 0.3);
+        say('dodge');
+      }
+      if (b.parryT > 0) b.parryT = Math.max(0, b.parryT - step);
+      if (b.t > (fast ? 0.46 : 0.58)) { b.parryT = 0; setBoss(b, 'rec'); b.dur = fast ? 0.26 : 0.38; }
+    } else if (b.attack === 'riposte') {
+      // the answer to a parried swing
+      if (!b.did && b.t > 0.08) {
+        b.did = true;
+        g.shake = Math.max(g.shake, 11);
+        smite(92, 1.25);
+        spark(g, b.x + b.w / 2, b.y + 44, 18, '#ffffff', 200, 0.4);
+        say('hit');
+      }
+      if (b.t > (fast ? 0.30 : 0.40)) { setBoss(b, 'rec'); b.dur = fast ? 0.22 : 0.32; }
     } else if (b.attack === 'recharge') {
       if (!b.did && b.t > 0.5) {
         b.did = true;
         b.shield = Math.min(b.maxShield, b.shield + 120);
         b.shieldT = 4;
+        b.recharged = true;
         spark(g, b.x + b.w / 2, b.y + 40, 24, '#8fe8ff', 180, 0.7);
         floatText(g, b.x + b.w / 2, b.y - 10, 'SHIELDS', '#8fe8ff', 8);
         say('cast');
@@ -1046,9 +1247,78 @@
     baseUpdateEnemy(g, e, dt);
   };
 
+  // The new tools need their own timing: a mine waits, a ground wave runs
+  // both ways, and a hook pulls only when it reaches a knight.
+  function updateMine(g, pr, dt) {
+    pr.t += dt;
+    pr.life -= dt;
+    pr.fuse -= dt;
+    if (pr.fuse <= 0) {
+      pr.dead = true;
+      const box = { x: pr.x - 52, y: pr.y - 52, w: 104, h: 104 };
+      for (const p of [g.player, g.p2, g.p3, g.p4]) {
+        if (p && !p.dead && overlap(box, p)) damagePlayer(g, pr.blast, pr.x, p);
+      }
+      spark(g, pr.x, pr.y, 22, '#c8a0ff', 220, 0.5);
+      g.shake = Math.max(g.shake, 8);
+      say('boss');
+    }
+    if (pr.life <= 0) pr.dead = true;
+  }
+
+  function updateShockwave(g, pr, dt) {
+    pr.t += dt;
+    pr.life -= dt;
+    const set = pr.hitSet || (pr.hitSet = new Set());
+    for (const vx of [pr.vx, pr.vx2]) {
+      const x = pr.x + vx * pr.t;
+      const box = { x: x - pr.r, y: pr.y - pr.r, w: pr.r * 2, h: pr.r * 2 };
+      for (const p of [g.player, g.p2, g.p3, g.p4]) {
+        if (!p || p.dead || set.has(p) || !overlap(box, p)) continue;
+        set.add(p);
+        damagePlayer(g, pr.dmg, x, p);
+      }
+    }
+    if (pr.life <= 0) pr.dead = true;
+  }
+
+  function hookPull(g, pr) {
+    const q = nearestPlayer(g, pr.x);
+    if (!q) return false;
+    if (Math.abs((q.x + q.w / 2) - pr.x) > 70 || Math.abs((q.y + q.h / 2) - pr.y) > 90) return false;
+    const owner = pr.owner;
+    const dir = owner ? (Math.sign((owner.x + owner.w / 2) - (q.x + q.w / 2)) || 1) : 1;
+    if (owner) q.x = clamp(owner.x + owner.w / 2 - dir * 60 - q.w / 2, 60, g.level.width - 80);
+    else q.x = clamp(q.x + dir * 90, 60, g.level.width - 80);
+    q.y = Math.max(g.level.groundY - q.h, q.y - 30);
+    q.vy = -120;
+    q.onGround = false;
+    if (owner) owner.hookHit = true;
+    pr.pulled = true;
+    spark(g, q.x + q.w / 2, q.y + q.h / 2, 12, '#c8a0ff', 150, 0.35);
+    return true;
+  }
+
+  function updateHook(g, pr, dt) {
+    pr.t += dt;
+    pr.life -= dt;
+    pr.x += pr.vx * dt;
+    pr.y += pr.vy * dt;
+    const box = { x: pr.x - pr.r, y: pr.y - pr.r, w: pr.r * 2, h: pr.r * 2 };
+    const q = nearestPlayer(g, pr.x);
+    if (q && !q.dead && overlap(box, q)) {
+      hookPull(g, pr);
+      pr.dead = true;
+    }
+    if (pr.life <= 0) pr.dead = true;
+  }
+
   // A plasma pistol bolt can also catch Master Chief.
   const baseUpdateProjectile = updateProjectile;
   updateProjectile = function (g, pr, dt) {
+    if (pr && pr.kind === 'plasmamine') { updateMine(g, pr, dt); return; }
+    if (pr && pr.kind === 'shockwave') { updateShockwave(g, pr, dt); return; }
+    if (pr && pr.kind === 'hook') { updateHook(g, pr, dt); return; }
     baseUpdateProjectile(g, pr, dt);
     if (!pr || pr.dead || !pr.cov || pr.team !== 'enemy' || !chief || chief.dead) return;
     const box = { x: pr.x - pr.r, y: pr.y - pr.r, w: pr.r * 2, h: pr.r * 2 };
@@ -1065,9 +1335,30 @@
   };
 
   const baseDamageBoss = damageBoss;
-  damageBoss = function (g, b, dmg, srcX, crit) {
+  damageBoss = function (g, b, dmg, srcX, crit, src) {
+    // Older event wrappers drop the sixth argument; hitcontext keeps it here.
+    const source = src || (typeof window !== 'undefined' ? window.__hitSource : null);
     if (b && b.zealot) {
       if (b.rise > 0 || b.dead || b.state === 'intro') return;
+      // Only a close melee swing is parried. A shot or a spell is not.
+      const melee = !!(source && (source.attackType === 'light' || source.attackType === 'heavy'));
+      if (b.parryT > 0 && melee && b.state === 'act' && b.attack === 'parry' &&
+          Math.abs(srcX - (b.x + b.w / 2)) < 130) {
+        b.parryT = 0;
+        b.parryCounter = true;
+        b.attack = 'riposte';
+        b.dur = zealotTell('riposte', b.enraged);
+        b.t = 0;
+        b.did = false;
+        b.fired = 0;
+        b.hit2 = false;
+        b.lastHit = null;
+        setBoss(b, 'tell');
+        spark(g, b.x + b.w / 2, b.y + 42, 18, '#ffffff', 200, 0.35);
+        floatText(g, b.x + b.w / 2, b.y - 8, 'PARRY', '#8fe8ff', 8);
+        say('dodge');
+        return;
+      }
       if (b.shield > 0) {
         b.shield = Math.max(0, b.shield - dmg);
         b.shieldFlash = 0.16;
@@ -1080,7 +1371,7 @@
       }
       b.shieldT = 4;
     }
-    baseDamageBoss(g, b, dmg, srcX, crit);
+    baseDamageBoss(g, b, dmg, srcX, crit, source);
   };
 
   const baseBossDie = bossDie;
@@ -1153,7 +1444,7 @@
       if (g.enemies.length === 0) {
         waveGap -= dt;
         if (waveGap <= 0) {
-          if (wave < 4) { spawnWave(g); waveGap = 1.6; }
+          if (wave < 5) { spawnWave(g); waveGap = 1.6; }
           else startZealot(g);
         }
       }
@@ -1480,10 +1771,14 @@
     // the wind-up: the ground shows where the coming blow will land
     if (b.state === 'tell' && !b.dead) {
       const k = clamp(b.t / (b.dur || 0.5), 0, 1);
-      const col = b.attack === 'charge' || b.attack === 'dash' || b.attack === 'thrust' || b.attack === 'leap' ? '#ff9a6a'
-        : b.attack === 'plasma' || b.attack === 'guard' || b.attack === 'reposition' ? '#8fe8ff'
-          : b.attack === 'grenade' ? '#c8a0ff'
-            : b.attack === 'feint' ? '#ff8ad8' : '#d8c8ff';
+      const target = (typeof nearestPlayer === 'function' ? nearestPlayer(g, b.x) : g.player) || g.player;
+      const tx = target ? target.x + target.w / 2 : x;
+      const ty = target ? target.y + target.h * 0.45 : y + 40;
+      const col = b.attack === 'charge' || b.attack === 'dash' || b.attack === 'thrust' || b.attack === 'leap' || b.attack === 'quake' ? '#ff9a6a'
+        : b.attack === 'plasma' || b.attack === 'guard' || b.attack === 'reposition' || b.attack === 'parry' ? '#8fe8ff'
+          : b.attack === 'grenade' || b.attack === 'hook' || b.attack === 'mines' ? '#c8a0ff'
+            : b.attack === 'feint' || b.attack === 'beam' ? '#ff8ad8'
+              : b.attack === 'blink' ? '#8a5aff' : '#d8c8ff';
       const pulse = 0.22 + 0.5 * k;
       ctx.globalAlpha = pulse;
       if (b.attack === 'sweep' || b.attack === 'spin') rect(x - 100, y + 74, b.w + 200, 3, col);
@@ -1493,6 +1788,24 @@
       else if (b.attack === 'leap') {
         rect(x - 56, y + 74, b.w + 112, 3, col);
         rect(x + b.w / 2 - 1, y + 20, 2, 54, col);
+      } else if (b.attack === 'quake') {
+        rect(x - 180, y + 74, b.w + 360, 3, col);
+        rect(x + b.w / 2 - 1, y + 20, 2, 54, col);
+      } else if (b.attack === 'hook' || b.attack === 'beam') {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = b.attack === 'beam' ? 2 : 1;
+        ctx.beginPath();
+        ctx.moveTo(x + b.w / 2, y + 38);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+      } else if (b.attack === 'mines') {
+        for (const off of [-100, 0, 100]) rect(tx + off - 9, g.level.groundY - 4, 18, 3, col);
+      } else if (b.attack === 'blink') {
+        rect(x - 8, y + 8, b.w + 16, b.h - 16, col);
+        rect(tx - 10, y + 8, 20, b.h - 16, col);
+      } else if (b.attack === 'parry') {
+        rect(x - 8, y + 8, b.w + 16, b.h - 16, col);
+        rect(x - 2, y + 2, b.w + 4, 2, '#ffffff');
       } else if (b.attack === 'plasma' || b.attack === 'grenade') rect(x + b.w / 2 - 3, y + 28, 6, 6, col);
       else if (b.attack === 'guard' || b.attack === 'reposition') rect(x - 4, y + b.h - 18, b.w + 8, 2, col);
       else rect(x - 6, y + 2, b.w + 12, b.h - 4, col);
@@ -1705,6 +2018,43 @@
       ctx.globalAlpha = 1;
       rect(x - 1, y - 4, 2, 8, '#ffffff');
     }
+    for (const pr of g.projectiles || []) {
+      if (!pr || pr.dead) continue;
+      if (pr.kind === 'hook') {
+        const ox = pr.owner ? pr.owner.x + pr.owner.w / 2 : pr.x;
+        const oy = pr.owner ? pr.owner.y + 34 : pr.y;
+        ctx.globalAlpha = 0.7;
+        ctx.strokeStyle = '#c8a0ff';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(pr.x, pr.y); ctx.stroke();
+        ctx.globalAlpha = 1;
+        rect(pr.x - 4, pr.y - 4, 8, 8, '#d8c8ff');
+      } else if (pr.kind === 'shockwave') {
+        for (const vx of [pr.vx, pr.vx2]) {
+          const x = Math.round(pr.x + vx * pr.t);
+          ctx.globalAlpha = 0.55;
+          rect(x - 10, pr.y - 4, 20, 8, '#ff9a6a');
+          rect(x - 5, pr.y - 9, 10, 4, '#ffd0a0');
+          ctx.globalAlpha = 1;
+        }
+      } else if (pr.kind === 'plasmamine') {
+        const f = clamp(pr.fuse / 0.75, 0, 1);
+        ctx.globalAlpha = 0.35 + (1 - f) * 0.45;
+        rect(pr.x - 8, pr.y - 8, 16, 16, '#c8a0ff');
+        rect(pr.x - 3, pr.y - 3, 6, 6, '#ffffff');
+        ctx.globalAlpha = 1;
+      } else if (pr.kind === 'swordbeam') {
+        const a = Math.atan2(pr.vy, pr.vx);
+        ctx.save();
+        ctx.translate(pr.x, pr.y);
+        ctx.rotate(a);
+        ctx.globalAlpha = 0.8;
+        rect(-18, -3, 36, 6, '#ff8ad8');
+        rect(-10, -1, 20, 2, '#ffffff');
+        ctx.globalAlpha = 1;
+        ctx.restore();
+      }
+    }
     drawGrenade(g);
   };
 
@@ -1887,6 +2237,13 @@
       return true;
     },
     get wave() { return wave; },
+    get wavePlan() { return WAVE_MIX.map(w => w.grunt + w.jackal + w.elite); },
+    get waveMix() { return WAVE_MIX.map(w => ({ grunt: w.grunt, jackal: w.jackal, elite: w.elite })); },
+    get newMoves() { return ['hook', 'quake', 'blink', 'mines', 'beam', 'parry']; },
+    get zealotBaseHp() { return ZEALOT_HP; },
+    get zealotBaseDmg() { return ZEALOT_DMG; },
+    get zealotBuff() { return ZEALOT_BUFF; },
+    get parryCounter() { const b = GAME && GAME.boss; return !!(b && b.zealot && b.parryCounter); },
     get boss() { return !!(GAME && GAME.boss && GAME.boss.zealot && !GAME.boss.dead); },
     get shield() { return GAME && GAME.boss && GAME.boss.zealot ? GAME.boss.shield : 0; },
     get zealotMaxHp() { return GAME && GAME.boss && GAME.boss.zealot ? GAME.boss.maxHp : 0; },

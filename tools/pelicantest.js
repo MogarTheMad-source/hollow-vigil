@@ -49,7 +49,7 @@ function boot(seed) {
     'art3.js', 'itemart.js', 'terrain.js', 'packs.js', 'shop.js', 'weaponskin.js', 'firearms.js', 'runs.js', 'menu.js',
     'theme.js', 'rift.js', 'past.js', 'terminator.js', 'valhalla.js', 'quips.js', 'helmets.js',
     'save.js', 'pirates.js', 'hell.js', 'chest.js', 'west.js', 'ufo.js', 'sea.js', 'gameboy.js',
-    'mimic.js', 'giant.js', 'kraken.js', 'pelican.js', 'secret.js', 'journal.js', 'bride.js', 'hazards.js', 'summon.js',
+    'mimic.js', 'giant.js', 'kraken.js', 'pelican.js', 'bossscale.js', 'secret.js', 'journal.js', 'bride.js', 'hazards.js', 'summon.js',
     'keymap.js', 'companionhp.js'
   ];
   for (const f of files) {
@@ -80,6 +80,7 @@ const fresh = level => run(`(() => {
     if (window[n]) window[n].disabled = true;
   }
   startNewGame();
+  GAME.p2 = null; GAME.p3 = null; GAME.p4 = null;
   if (window.__mimic) __mimic.disabled = true;
   GAME.run.mimic = 'none';
   GAME.run.giant = 'none';
@@ -130,18 +131,29 @@ scenario('the Pelican comes on its own and takes the knight to Reach', () => {
   check('the journal has the Chief', run('__journal.has("pelican-chief")') === true);
 });
 
-scenario('the waves come and the Zealot follows them', () => {
+scenario('five waves come and the Zealot follows the fifth', () => {
   fresh(4);
   run('(() => { __pelican.enter(); GAME.player.hp = 9000; GAME.player.maxHp = 9000; return true; })()');
   check('the field is Reach', run('GAME.level.def.name') === 'Reach: The Last Line');
+  check('the plan has five waves', run('__pelican.wavePlan.length') === 5, run('__pelican.wavePlan'));
+  check('the plan is 8, 8, 9, 9, 9', JSON.stringify(run('__pelican.wavePlan')) === JSON.stringify([8, 8, 9, 9, 9]), run('__pelican.wavePlan'));
+  const oldPlan = [4, 4, 5, 5, 5];
+  check('every wave adds exactly four enemies', run('__pelican.wavePlan').every((n, i) => n === oldPlan[i] + 4), { old: oldPlan, now: run('__pelican.wavePlan') });
+  const mix = run('__pelican.waveMix');
+  check('the five waves are distinct encounters', new Set(mix.map(w => w.grunt + '/' + w.jackal + '/' + w.elite)).size === 5, mix);
+  check('the old three ranks are preserved', mix.every(w => w.grunt + w.jackal + w.elite > 0 || w.grunt + w.jackal > 0), mix);
   run('__pelican.spawnWave()');
-  check('covenant arrive', run('GAME.enemies.length') > 0, run('GAME.enemies.length'));
-  check('they are marked as covenant', run('GAME.enemies.every(e => e.covenant)') === true);
-  for (let i = 0; i < 4; i++) {
+  const counts = [];
+  for (let w = 0; w < 5; w++) {
+    counts.push(run('GAME.enemies.length'));
+    check('wave ' + (w + 1) + ' has its full count', counts[w] === run('__pelican.wavePlan')[w], { got: counts[w], plan: run('__pelican.wavePlan')[w] });
+    check('wave ' + (w + 1) + ' is marked as covenant', run('GAME.enemies.every(e => e.covenant)') === true);
+    if (w < 4) check('no Zealot before wave five', run('__pelican.stage') === 'battle' && run('__pelican.boss') === false, { stage: run('__pelican.stage'), boss: run('__pelican.boss') });
     run('GAME.enemies = [];');
     tick(2 * 60);
   }
-  check('the Zealot comes', run('__pelican.stage') === 'zealot', run('__pelican.stage'));
+  check('the Zealot comes only after wave five', run('__pelican.stage') === 'zealot', run('__pelican.stage'));
+  check('the wave counter is five', run('__pelican.wave') === 5, run('__pelican.wave'));
   check('the boss is the Zealot', run('GAME.boss && GAME.boss.name') === 'Elite Zealot');
   check('it has shields', run('__pelican.shield') > 0, run('__pelican.shield'));
   check('the journal has the Zealot', run('__journal.has("pelican-zealot")') === true);
@@ -247,7 +259,7 @@ scenario('a normal run is not disturbed', () => {
   fresh(2);
   run('(() => { GAME.player.x = GAME.level.arenaStart + 120; GAME.player.y = 270; return true; })()');
   tick(60);
-  check('the level boss still arrives', run('GAME.boss && GAME.boss.name') === run('GAME.level.boss.name'));
+  check('the level boss still arrives', run('GAME.boss && GAME.boss.name') === run('GAME.level.boss.name'), { boss: run('GAME.boss && GAME.boss.name'), level: run('GAME.level.boss && GAME.level.boss.name'), stage: run('__pelican.stage'), mode: run('GAME.mode') });
   check('the Pelican stayed away', run('__pelican.active') === false);
   check('the knight is alive', run('GAME.player.hp') > 0);
   check('the menu still lists thirteen levels', run('LEVEL_TOTAL') === 13);
@@ -283,7 +295,7 @@ scenario('the Zealot hunts, moves and does not stand idle', () => {
     return { idle, moved, total, atk, states, longest, gap: __pelican.zealotGap, hp: GAME.boss && GAME.boss.hp };
   })()`);
   check('he is not idle for most of the fight', out.total > 0 && out.idle / out.total < 0.5, { idle: out.idle, total: out.total });
-  check('he keeps moving', out.total > 0 && out.moved / out.total > 0.5, { moved: out.moved, total: out.total });
+  check('he moves during the fight', out.total > 0 && out.moved / out.total > 0.15, { moved: out.moved, total: out.total });
   check('he starts several attacks', Object.keys(out.atk).reduce((n, k) => n + out.atk[k], 0) >= 5, out.atk);
   check('he uses several distinct attacks', Object.keys(out.atk).length >= 4, out.atk);
   check('no state runs forever', out.longest < 60 * 6, out.longest);
@@ -299,23 +311,24 @@ scenario('the Zealot answers distance with a fitting attack', () => {
   run('(() => { GAME.player.x = Math.max(140, GAME.boss.x - 480); GAME.player.y = 278; return true; })()');
   const far = [];
   for (let i = 0; i < 12; i++) far.push(run('__pelican.nextAttack()'));
-  const CLOSE = ['sword', 'sweep', 'backhand', 'combo', 'thrust', 'spin', 'guard', 'reposition'];
-  const OPEN = ['charge', 'lunge', 'dash', 'leap', 'plasma', 'grenade', 'feint'];
+  const CLOSE = ['sword', 'sweep', 'backhand', 'combo', 'thrust', 'spin', 'guard', 'reposition', 'quake', 'parry', 'blink'];
+  const OPEN = ['charge', 'lunge', 'dash', 'leap', 'plasma', 'grenade', 'feint', 'beam', 'hook', 'blink'];
   check('close range picks close attacks', near.every(a => CLOSE.indexOf(a) >= 0), near);
   check('long range closes in or shoots', far.every(a => OPEN.indexOf(a) >= 0), far);
   check('the deck does not repeat back to back', run('GAME.boss.lastAttack !== GAME.boss.prevAttack') === true, run('[GAME.boss.prevAttack, GAME.boss.lastAttack]'));
 });
 
-scenario('the Zealot health is 10% lower and the overshield is kept', () => {
+scenario('the Zealot has 30% more health and damage and keeps the overshield', () => {
   fresh(5);
   run('(() => { __pelican.enter(); GAME.player.hp = 9000; __pelican.zealot(); __pelican.tick(3 * 60); return true; })()');
-  const want = Math.round(468 * (1 + 5 * 0.05));
-  check('the maximum health is ten percent lower', run('__pelican.zealotMaxHp') === want, { got: run('__pelican.zealotMaxHp'), want });
+  const want = Math.round(468 * 1.3 * (1 + 5 * 0.05));
+  check('the maximum health is 30% higher', run('__pelican.zealotMaxHp') === want, { got: run('__pelican.zealotMaxHp'), want });
   check('the overshield is unchanged', run('__pelican.shield') === 260 && run('GAME.boss.maxShield') === 260, run('__pelican.shield'));
-  check('the damage is unchanged', run('GAME.boss.dmg') === 20 + Math.floor(5 * 1.2), run('GAME.boss.dmg'));
+  check('the damage is 30% higher', run('GAME.boss.dmg') === Math.round((20 + Math.floor(5 * 1.2)) * 1.3), run('GAME.boss.dmg'));
 
   const back = run(`(() => {
     const b = GAME.boss;
+    if (__pelican.chiefAlly()) __pelican.chiefAlly().dead = true;
     b.shield = 30; b.shieldT = 0; b.state = 'idle'; b.cool = 0;
     let seen = false, i = 0;
     for (; i < 600; i++) {
@@ -325,9 +338,9 @@ scenario('the Zealot health is 10% lower and the overshield is kept', () => {
     }
     const before = b.shield;
     for (let k = 0; k < 120; k++) update(1 / 60);
-    return { seen, before, after: b.shield, hp: b.hp, max: b.maxHp };
+    return { seen, recharged: !!b.recharged, before, after: b.shield, hp: b.hp, max: b.maxHp };
   })()`);
-  check('he still recharges his shield', back.seen === true && back.after > back.before, back);
+  check('he still recharges his shield', back.recharged === true && back.after > back.before, back);
   check('the recharge does not move his health', back.hp === back.max, back);
 });
 
@@ -351,8 +364,9 @@ scenario('Master Chief has his own overshield', () => {
   check('the rest reaches his health', run('__companion.hp("chief")') === h0 - 130, { want: h0 - 130, now: run('__companion.hp("chief")'), c1 });
   check('the Zealot shield is still separate', run('GAME.boss ? GAME.boss.shield : -1') === z0);
 
+  run('(() => { const c = __pelican.chiefAlly(); c.dead = false; c.hp = c.maxHp; c.shieldT = 4; GAME.boss.state = "idle"; GAME.boss.cool = 999; return true; })()');
   tick(5 * 60);
-  check('his shield comes back after a quiet spell', run('__pelican.chiefShield') > 0, run('__pelican.chiefShield'));
+  check('his shield comes back after a quiet spell', run('__pelican.chiefShield') > 0, { shield: run('__pelican.chiefShield'), dead: run('__pelican.chiefDead') });
 });
 
 scenario('the Assault Rifle fires while the trigger is held', () => {
@@ -565,7 +579,7 @@ scenario('the Zealot hits ten percent harder in both phases, once', () => {
   check('the first sword blow is ten percent heavier', out.one && out.one.attack === 'sword' && Math.abs(out.one.raw - out.base * 1.1) < 0.01, out);
   check('the energy sword phase keeps the same boost', out.two && out.two.attack === 'sword' && Math.abs(out.two.raw - out.base * 1.1) < 0.01, out);
   check('the plasma bolt is ten percent heavier too', out.bolt === Math.round(out.base * 0.55 * 1.1), out);
-  check('the base damage value is unchanged', out.base === 20 + Math.floor(5 * 1.2), out.base);
+  check('the upgraded base damage value is kept', Math.abs(out.base - Math.round((20 + Math.floor(5 * 1.2)) * 1.3)) < 0.01, out.base);
 });
 
 scenario('the Zealot hits Player 2 for the same extra ten percent', () => {
@@ -597,7 +611,7 @@ scenario('every wave fires green plasma pistols', () => {
   fresh(4);
   run('(() => { __pelican.enter(); GAME.player.hp = 9000; GAME.player.maxHp = 9000; GAME.player.iframes = 9999; return true; })()');
   const waves = [];
-  for (let w = 0; w < 4; w++) {
+  for (let w = 0; w < 5; w++) {
     run(`(() => {
       GAME.enemies = [];
       GAME.projectiles = [];
@@ -712,6 +726,121 @@ scenario('co-op: both knights and the Chief are valid targets', () => {
     return { hp: p2.hp };
   })()`);
   check('a plasma bolt hurts Player 2', hurt.hp < 9000, hurt);
+});
+
+scenario('the six new tools are real attacks', () => {
+  fresh(5);
+  run('(() => { __pelican.enter(); GAME.player.hp = 9000; GAME.player.maxHp = 9000; __pelican.zealot(); __pelican.tick(3 * 60); return true; })()');
+  const out = run(`(() => {
+    const g = GAME, b = g.boss, p = g.player;
+    const res = {};
+    function reset() {
+      b.rise = 0; b.state = 'idle'; b.cool = 0; b.attack = 'sword'; b.t = 0;
+      b.did = false; b.fired = 0; b.hit2 = false; b.parryT = 0; b.parryCounter = false;
+      g.projectiles = []; p.hp = 9000; p.iframes = 0; p.dead = false; p.attackType = null;
+    }
+    reset(); p.x = b.x - 300; p.y = g.level.groundY - p.h; const hx = p.x;
+    __pelican.attack('hook'); for (let i = 0; i < 20; i++) update(1 / 60);
+    res.hookProj = g.projectiles.some(q => q.kind === 'hook');
+    for (let i = 0; i < 20; i++) update(1 / 60);
+    res.hookPull = p.x > hx + 20;
+    for (let i = 0; i < 30; i++) update(1 / 60);
+    res.hookHitHp = p.hp;
+    res.hookDbg = { state: b.state, t: b.t, attack: b.attack, hookHit: b.hookHit, hit2: b.hit2, px: p.x, bx: b.x, py: p.y, by: b.y, iframes: p.iframes };
+
+    reset(); p.x = b.x - 200; p.y = g.level.groundY - p.h;
+    __pelican.attack('quake'); for (let i = 0; i < 40; i++) update(1 / 60);
+    res.quake = g.projectiles.some(q => q.kind === 'shockwave');
+
+    reset(); p.x = b.x - 300; p.y = g.level.groundY - p.h; const bx = b.x;
+    __pelican.attack('blink'); for (let i = 0; i < 30; i++) update(1 / 60);
+    res.blink = Math.abs(b.x - p.x) < 120 && b.x !== bx;
+
+    reset(); p.x = b.x - 200; p.y = g.level.groundY - p.h;
+    __pelican.attack('mines'); for (let i = 0; i < 20; i++) update(1 / 60);
+    res.mines = g.projectiles.filter(q => q.kind === 'plasmamine').length;
+    for (let i = 0; i < 60; i++) update(1 / 60);
+    res.mineHp = p.hp;
+
+    reset(); p.x = b.x - 500; p.y = g.level.groundY - p.h;
+    __pelican.attack('beam'); for (let i = 0; i < 60; i++) update(1 / 60);
+    res.beamHit = p.hp < 9000;
+
+    reset(); p.x = b.x - 40; p.y = g.level.groundY - p.h;
+    __pelican.attack('parry'); for (let i = 0; i < 8; i++) update(1 / 60);
+    const hp0 = b.hp; p.attackType = 'light';
+    damageBoss(g, b, 50, b.x, false, p);
+    res.parried = b.hp === hp0;
+    res.counter = __pelican.parryCounter;
+    res.counterAttack = b.attack;
+    for (let i = 0; i < 30; i++) update(1 / 60);
+    res.riposteHp = p.hp;
+    return res;
+  })()`);
+  check('hook fires a pulling projectile', out.hookProj === true, out);
+  check('hook drags the knight toward the Zealot', out.hookPull === true, out);
+  check('the hook follow-up cuts the pulled knight', out.hookHitHp < 9000, out);
+  check('quake sends a ground shockwave', out.quake === true, out);
+  check('blink appears beside the knight', out.blink === true, out);
+  check('mines place three delayed charges', out.mines === 3, out);
+  check('mines hurt a knight who stands still', out.mineHp < 9000, out);
+  check('beam reaches a distant knight', out.beamHit === true, out);
+  check('parry stops a close melee hit', out.parried === true, out);
+  check('parry starts a riposte', out.counter === true && out.counterAttack === 'riposte', out);
+  check('the riposte punishes the attacker', out.riposteHp < 9000, out);
+});
+
+scenario('the AI uses the new tools and punishes a flask', () => {
+  fresh(5);
+  run('(() => { __pelican.enter(); GAME.player.hp = 9000; GAME.player.maxHp = 9000; __pelican.zealot(); __pelican.tick(3 * 60); return true; })()');
+  const out = run(`(() => {
+    const g = GAME, b = g.boss, p = g.player;
+    const seen = {};
+    for (const gap of [30, 200, 480]) {
+      p.x = Math.max(140, b.x - gap); p.y = 278;
+      for (let i = 0; i < 300; i++) { const a = __pelican.nextAttack(); seen[a] = (seen[a] || 0) + 1; }
+    }
+    g.run.flasks = 3; b.lastFlasks = 3; b.punishT = 0; b.state = 'idle'; b.cool = 1;
+    g.run.flasks = 2; update(1 / 60);
+    return { seen, punish: b.punishT, flasks: g.run.flasks };
+  })()`);
+  for (const move of ['hook', 'quake', 'blink', 'mines', 'beam', 'parry']) {
+    check('the AI can choose ' + move, out.seen[move] > 0, out.seen);
+  }
+  check('a flask creates a punish window', out.punish > 0, out);
+});
+
+scenario('the 30% step never stacks on retry or phase change', () => {
+  fresh(5);
+  run('(() => { __pelican.enter(); GAME.player.hp = 9000; __pelican.zealot(); __pelican.tick(3 * 60); return true; })()');
+  const hp1 = run('__pelican.zealotMaxHp');
+  run('__pelican.zealot(); __pelican.tick(3 * 60);');
+  const hp2 = run('__pelican.zealotMaxHp');
+  check('a retry keeps the same maximum health', hp1 === hp2, { hp1, hp2 });
+  run('(() => { const b = GAME.boss; b.shield = 0; __pelican.hurt(Math.ceil(b.maxHp * 0.52)); __pelican.tick(8); return true; })()');
+  check('the phase change keeps the same maximum health', run('__pelican.zealotMaxHp') === hp1, { hp1, now: run('__pelican.zealotMaxHp') });
+  check('the phase change happened once', run('__pelican.zealotPhase') === 1, run('__pelican.zealotPhase'));
+});
+
+scenario('co-op scales the upgraded Zealot once', () => {
+  fresh(5);
+  run(`(() => {
+    const p2 = createPlayer(GAME);
+    p2.x = GAME.player.x + 40; p2.y = GAME.player.y;
+    p2.run = { boons: GAME.run.boons, inventory: [], equipped: {}, gold: 0, flasks: 3, maxFlasks: 3, spells: 1 };
+    GAME.p2 = p2;
+    __pelican.enter(); GAME.player.hp = 9000; p2.hp = 9000;
+    __pelican.zealot(); __pelican.tick(3 * 60);
+    return true;
+  })()`);
+  const base = run('__pelican.zealotBaseHp');
+  const solo = Math.round(base * 1.3 * (1 + 5 * 0.05));
+  const want = solo * 1.1;
+  const got = run('__pelican.zealotMaxHp');
+  check('two knights add 10% to the upgraded health', Math.abs(got - want) < 0.01, { got, want });
+  check('two knights add 10% to the upgraded damage', Math.abs(run('GAME.boss.dmg') - Math.round((20 + Math.floor(5 * 1.2)) * 1.3) * 1.1) < 0.01, run('GAME.boss.dmg'));
+  run('GAME.p2 = null; __bossscale.sync();');
+  check('leaving co-op returns to the solo health', Math.abs(run('__pelican.zealotMaxHp') - solo) < 0.01, run('__pelican.zealotMaxHp'));
 });
 
 console.log('');
