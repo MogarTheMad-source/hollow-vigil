@@ -1,5 +1,5 @@
 /* Hollow Vigil service worker: makes the game installable and playable offline. */
-const VERSION = 'hv-v182';
+const VERSION = 'hv-v183';
 const CACHE = 'hollow-vigil-' + VERSION;
 
 const ASSETS = [
@@ -69,6 +69,7 @@ const ASSETS = [
   './js/dragonball.js',
   './js/kidnap.js',
   './js/ngplus.js',
+  './js/bossevolution.js',
   './js/bossscale.js',
   './js/hitcontext.js',
   './js/journal.js',

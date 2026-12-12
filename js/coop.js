@@ -565,7 +565,15 @@
       x: Math.round(g.boss.x), y: Math.round(g.boss.y), s: g.boss.state,
       hp: Math.round(g.boss.hp), mh: g.boss.maxHp, f: g.boss.face,
       a: +(g.boss.anim || 0).toFixed(2), e: g.boss.enraged ? 1 : 0,
-      nt: g.boss.ngTier | 0
+      nt: g.boss.ngTier | 0,
+      na: g.boss.ngMove ? g.boss.ngMove.id : '',
+      nk: g.boss.ngTell ? g.boss.ngTell.shape : '',
+      nx: g.boss.ngTell ? Math.round(g.boss.ngTell.x) : 0,
+      ny: g.boss.ngTell ? Math.round(g.boss.ngTell.y) : 0,
+      nr: g.boss.ngTell ? Math.round(g.boss.ngTell.r || 0) : 0,
+      nang: g.boss.ngTell ? +(g.boss.ngTell.ang || 0).toFixed(2) : 0,
+      nlen: g.boss.ngTell ? Math.round(g.boss.ngTell.len || 0) : 0,
+      np: g.boss.ngTell && g.boss.ngTell.points ? g.boss.ngTell.points.map(p => ({ x: Math.round(p.x || 0), y: Math.round(p.y || 0), a: +(p.a || 0).toFixed(2) })) : null
     } : null;
     conn.send({
       t: 'state', lv: g.levelIndex, cam: Math.round(g.cam.x), ng: worldNg(),
@@ -724,6 +732,13 @@
       b.anim = s.b.a;
       b.enraged = !!s.b.e;
       b.ngTier = s.b.nt | 0;
+      // The guest does not run the boss AI. It gets enough of the host's new
+      // attack state to draw the same readable mark before the hit lands.
+      b.ngMove = s.b.na ? { id: s.b.na } : null;
+      b.ngTell = s.b.nk ? {
+        shape: s.b.nk, x: s.b.nx, y: s.b.ny, r: s.b.nr,
+        ang: s.b.nang, len: s.b.nlen, points: s.b.np || []
+      } : null;
       b.dead = false;
     } else {
       g.boss = null;

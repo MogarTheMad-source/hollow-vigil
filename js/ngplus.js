@@ -172,7 +172,9 @@
     const baseUpdateBoss = updateBoss;
     updateBoss = function (g, b, dt) {
       const out = baseUpdateBoss.apply(this, arguments);
-      if (!b || b.dead || !b.ngMoves || !b.ngMoves.length || b.state === 'intro') return out;
+      // The thirteen campaign bosses use js/bossevolution.js instead. Their
+      // ngMoves list holds evolved attack ids, not the old generic volley/rain.
+      if (!b || b.dead || b.campaign || !b.ngMoves || !b.ngMoves.length || b.state === 'intro') return out;
       b.ngMoveT = (b.ngMoveT || 0) + dt;
       if (b.ngMoveT < 9) return out;
       b.ngMoveT = 0;
