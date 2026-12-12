@@ -944,9 +944,12 @@
       text('THEY WILL FIND YOU ON THE ROAD.', x + 18, top + 26, 5, '#5f5040');
     }
     panelAt = Math.max(0, Math.min(panelAt, list.length - 1));
-    for (let i = 0; i < Math.min(list.length, 7); i++) {
+    // a large collection scrolls through the same seven rows
+    const first = Math.max(0, Math.min(panelAt - 3, list.length - 7));
+    for (let row = 0; row < Math.min(list.length - first, 7); row++) {
+      const i = first + row;
       const e = list[i];
-      const ry = top + i * 24;
+      const ry = top + row * 24;
       const on = i === panelAt;
       const chosen = panel === 'companions' && lineup().indexOf(e.id) >= 0;
       rect(x + 14, ry - 4, pw - 28, 22, on ? 'rgba(255,179,92,0.12)' : 'rgba(255,255,255,0.025)');
@@ -961,6 +964,10 @@
         text(petPlace(e.id) === 'hall' ? 'STAYS' : 'TRAVELS', x + pw - 24, ry + 2, 5,
           petPlace(e.id) === 'hall' ? '#9fe86a' : '#8fd8ff', 'right');
       }
+    }
+    if (list.length > 7) {
+      text((first + 1) + '-' + Math.min(list.length, first + 7) + ' OF ' + list.length,
+        x + pw - 20, y + ph - 32, 5, '#a8886a', 'right');
     }
     text(panel === 'pets' ? 'ENTER  ·  TOGGLE STAY / TRAVEL' : 'ENTER  ·  ADD OR REMOVE FROM THE FOUR',
       x + 16, y + ph - 32, 6, '#ffd76a');
