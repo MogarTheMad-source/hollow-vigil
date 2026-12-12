@@ -63,16 +63,19 @@
   }
 
   // Keep the gun's shipped base damage as an integer. The lifetime bonus is
-  // added in tenths, so 20 bosses add exactly 6.0 and never 5.999999.
-  function shotDamage(g, p, coefficient) {
+  // added to the whole shot, so a six-pellet shotgun and a one-round rifle
+  // both gain the same +6 at 20 bosses. Tenths keep every step exact.
+  function shotDamage(g, p, coefficient, pellets) {
+    const count = Math.max(1, Math.floor(Number(pellets) || 1));
     const base = Math.round(baseDamageFor(g, p) * (coefficient || 1));
-    return Math.max(0.1, Math.round((base + bossesFor(p) * BOSS_STEP) * 10) / 10);
+    const bonus = bossesFor(p) * BOSS_STEP / count;
+    return Math.max(0.1, Math.round((base + bonus) * 100) / 100);
   }
 
   window.__firearmDamage = {
     bossesFor: p => bossesFor(p),
     baseFor: p => baseDamageFor(GAME, p),
-    shot: (p, coefficient) => shotDamage(GAME, p, coefficient),
+    shot: (p, coefficient, pellets) => shotDamage(GAME, p, coefficient, pellets),
     step: BOSS_STEP
   };
 
@@ -151,7 +154,7 @@
 
     const cx = p.x + p.w / 2 + p.face * 12;
     const cy = p.y + p.h * 0.45;
-    const dmg = shotDamage(g, p, spec.dmg);
+    const dmg = shotDamage(g, p, spec.dmg, spec.pellets);
     const mid = (spec.pellets - 1) / 2;
     for (let k = 0; k < spec.pellets; k++) {
       const a = (k - mid) * spec.spread + rand(-spec.jitter, spec.jitter);
@@ -259,7 +262,7 @@
 
   window.__guns = {
     isFirearm: isFirearm,
-    damageFor: (p, coefficient) => shotDamage(GAME, p || GAME.player, coefficient),
+    damageFor: (p, coefficient, pellets) => shotDamage(GAME, p || GAME.player, coefficient, pellets),
     bossesFor: p => bossesFor(p || GAME.player),
     step: BOSS_STEP,
     equipped: () => firearmEquipped(GAME),

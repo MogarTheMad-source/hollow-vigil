@@ -121,8 +121,11 @@ function shootOnce(p2) {
     ${p2 ? '' : '__guns.shoot(); return GAME.projectiles.length ? GAME.projectiles[GAME.projectiles.length - 1] : null;'}
   })()`);
 }
-function firearmDamage(p2, coefficient) {
-  return run(`__guns.damageFor(${p2 ? 'GAME.p2' : 'GAME.player'}, ${coefficient})`);
+function firearmDamage(p2, coefficient, pellets) {
+  return run(`__guns.damageFor(${p2 ? 'GAME.p2' : 'GAME.player'}, ${coefficient}, ${pellets || 1})`);
+}
+function firearmTotal(p2, coefficient, pellets) {
+  return firearmDamage(p2, coefficient, pellets) * (pellets || 1);
 }
 function meleeDamage() {
   return run('playerDamage(GAME, false, GAME.player).dmg');
@@ -166,23 +169,23 @@ scenario('melee keeps its old boss bonus and firearms add exactly 0.3 per boss',
 scenario('the same +6 reaches all gun types and all rarities', () => {
   fresh(0);
   const guns = [
-    { base: 'ma5', dmg: 18, rarity: 4, coef: 0.62 },
-    { base: 'shotgun', dmg: 24, rarity: 4, coef: 0.52 },
-    { base: 'sawedoff', dmg: 34, rarity: 4, coef: 0.62 },
-    { base: 'smg', dmg: 20, rarity: 0, coef: 0.52 },
-    { base: 'pistol', dmg: 20, rarity: 2, coef: 0.52 },
-    { base: 'sniper', dmg: 20, rarity: 3, coef: 0.52 }
+    { base: 'ma5', dmg: 18, rarity: 4, coef: 0.62, pellets: 1 },
+    { base: 'shotgun', dmg: 24, rarity: 4, coef: 0.52, pellets: 6 },
+    { base: 'sawedoff', dmg: 34, rarity: 4, coef: 0.62, pellets: 10 },
+    { base: 'smg', dmg: 20, rarity: 0, coef: 0.52, pellets: 6 },
+    { base: 'pistol', dmg: 20, rarity: 2, coef: 0.52, pellets: 6 },
+    { base: 'sniper', dmg: 20, rarity: 3, coef: 0.52, pellets: 6 }
   ];
   const base = {};
   for (const g of guns) {
     equip(g.base, g.dmg, g.rarity, true);
-    base[g.base] = firearmDamage(false, g.coef);
+    base[g.base] = firearmTotal(false, g.coef, g.pellets);
   }
   killBosses(20);
   for (const g of guns) {
     equip(g.base, g.dmg, g.rarity, true);
-    const now = firearmDamage(false, g.coef);
-    check(g.base + ' / rarity ' + g.rarity + ' gets +6', near(now, base[g.base] + 6), { before: base[g.base], now });
+    const now = firearmTotal(false, g.coef, g.pellets);
+    check(g.base + ' / rarity ' + g.rarity + ' gets +6 on the whole shot', near(now, base[g.base] + 6), { before: base[g.base], now });
   }
 });
 
@@ -193,8 +196,8 @@ scenario('a gun found after the wins receives the whole history at once', () => 
   const found = firearmDamage(false, 0.62);
   check('late MA5 already has +6', near(found, 19), { found });
   equip('shotgun', 24, 4, true);
-  const shotgun = firearmDamage(false, 0.52);
-  check('late shotgun already has +6', near(shotgun, 20), { shotgun });
+  const shotgun = firearmTotal(false, 0.52, 6);
+  check('late shotgun already has +6 on the whole shot', near(shotgun, 90), { shotgun });
   check('no stored bonus was written into the gun', run('GAME.run.equipped.weapon.bonus === undefined && GAME.run.equipped.weapon.firearmBosses === undefined'));
 });
 
