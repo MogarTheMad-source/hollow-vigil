@@ -258,7 +258,17 @@
     g.projectiles = [];
     g.particles = [];
     g.boss = friend ? null : createBoss(dragonDef(g, false), g.levelIndex);
-    if (g.boss) g.boss.dragon = true;
+    if (g.boss) {
+      g.boss.dragon = true;
+      // The fish can end this staged fight too. The usual throw-out is the
+      // dragon's normal completion, so it leaves with the friend and the gold.
+      g.boss.fishResolve = (game, boss) => {
+        if (!inHoard || boss !== g.boss) return false;
+        boss.dead = true;
+        boss.hp = 0;
+        return leaveHoard(game || g, 'eject');
+      };
+    }
     g.bossDefeated = false;
     g.fogActive = false;
     g.bossIntro = friend ? 0 : 1.6;

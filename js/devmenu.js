@@ -362,7 +362,7 @@
     },
     {
       id: 'fish', name: 'The Diplomatic Fish', kind: 'EVENT', api: '__fish',
-      desc: 'A calm stranger on the road and a fish that opens a talk with a campaign boss.',
+      desc: 'A calm stranger on the road and a fish that can negotiate with any boss.',
       enter: () => api('__fish').start(), exit: () => api('__fish').leave(),
       status: () => {
         const f = api('__fish');

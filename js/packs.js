@@ -83,6 +83,7 @@
   };
 
   function setTab(g, kind) {
+    if (g) g.buildKeyConfirm = 0;
     if (activeTab(g) === kind) return;
     g.buildTab = kind;
     try { sfx('swing'); } catch (e) { /* no audio */ }
@@ -124,14 +125,20 @@
   function selectKey(g, it) {
     if (!g || !it) return false;
     g.buildKeySel = it.uid || 0;
+    g.buildKeyConfirm = 0;            // a new choice cancels an old confirmation
     try { sfx('swing'); } catch (e) { /* no audio */ }
     return true;
+  }
+
+  function keyArmed(g, it) {
+    return !!(g && it && g.buildKeyConfirm === it.uid);
   }
 
   function keyUseBox() { return { x: 542, y: 304, w: 48, h: 14 }; }
 
   function tryUseKey(g, it) {
     if (!g || !it) return false;
+    g.buildKeyConfirm = 0;
     const run = uiRun(g);
     const p = uiP(g);
     const who = p && p.who;
@@ -141,15 +148,34 @@
     return false;
   }
 
+  // First press asks. The second press spends. Selecting another row, changing
+  // tab or closing the pack drops the question without spending anything.
+  function pressUseKey(g, it) {
+    if (!g || !it) return false;
+    const run = uiRun(g);
+    if (typeof keyItemCanUse === 'function' && !keyItemCanUse(g, it, run)) {
+      g.buildKeyConfirm = 0;
+      if (typeof msg === 'function') msg(g, keyItemStatus(g, it, run), '#ff9a6a');
+      return false;
+    }
+    if (!keyArmed(g, it)) {
+      g.buildKeyConfirm = it.uid;
+      if (typeof msg === 'function') msg(g, 'USE ' + String(it.shortName || it.name).toUpperCase() + '?  PRESS USE AGAIN', '#a8ecff');
+      return false;
+    }
+    return tryUseKey(g, it);
+  }
+
   function useSelectedKey(g) {
     if (!g || activeTab(g) !== 'key') return false;
-    return tryUseKey(g, selectedKey(g));
+    return pressUseKey(g, selectedKey(g));
   }
 
   // the screen opens on the weapons tab the first time and keeps the last one after
   const baseUpdate = update;
   update = function (dt) {
     if (GAME && !GAME.buildTab) GAME.buildTab = 'weapon';
+    if (GAME && GAME.mode !== 'build' && GAME.buildKeyConfirm) GAME.buildKeyConfirm = 0;
     baseUpdate(dt);
   };
 
@@ -179,7 +205,8 @@
     if (cur === 'key' && mouse.justDown) {
       const b = keyUseBox();
       if (mouse.x >= b.x && mouse.x <= b.x + b.w && mouse.y >= b.y && mouse.y <= b.y + b.h) {
-        if (useSelectedKey(g)) return;
+        useSelectedKey(g);
+        return;
       }
     }
 
@@ -412,6 +439,7 @@
         const rule = keyItemRule(it);
         const status = keyItemStatus(g, it, run);
         const can = keyItemCanUse(g, it, run);
+        const armed = keyArmed(g, it);
         let name = it.name.toUpperCase();
         if (textWidth(name, 14) > 258) {
           while (name.length > 6 && textWidth(name + '..', 14) > 258) name = name.slice(0, -1);
@@ -424,13 +452,13 @@
           desc = desc.replace(/[ ,.;:]+$/, '') + '..';
         }
         text(desc, ix + 4, 302, 7, '#9fb4c8');
-        text(status, ix + 4, 294, 7, can ? '#7fd2a0' : '#ffb08a');
+        text(armed ? 'PRESS USE AGAIN TO CONFIRM' : status, ix + 4, 294, 7, armed ? '#a8ecff' : (can ? '#7fd2a0' : '#ffb08a'));
         let stack = 'STACK ' + itemCount(it) + ' / ' + rule.maxStack + (rule.consumed ? '  CONSUMED' : '  KEPT');
         text(stack, ix + 4, 311, 7, '#7b8497');
         const b = keyUseBox();
         rect(b.x, b.y, b.w, b.h, can ? 'rgba(127,210,160,0.22)' : 'rgba(255,255,255,0.04)');
         rect(b.x, b.y, b.w, 1, can ? '#7fd2a0' : 'rgba(255,255,255,0.08)');
-        text(can ? 'USE' : 'NO USE', b.x + b.w / 2, b.y + 3, 7, can ? '#dfffee' : '#5f6879', 'center');
+        text(armed ? 'CONFIRM' : (can ? 'USE' : 'NO USE'), b.x + b.w / 2, b.y + 3, 7, can ? '#dfffee' : '#5f6879', 'center');
       } else {
         text('NO KEY ITEMS YET', ix + 4, 290, 7, '#5f6879');
       }
@@ -483,6 +511,27 @@
       if (!it) return false;
       selectKey(g, it);
       return tryUseKey(g, it);
+    },
+    press: id => {
+      const g = GAME;
+      const list = listFor(g, 'key');
+      const it = id ? list.find(x => x.base === id || x.uid === id) : selectedKey(g);
+      if (!it) return false;
+      if (!keyArmed(g, it)) selectKey(g, it);
+      return pressUseKey(g, it);
+    },
+    confirm: id => {
+      const g = GAME;
+      const list = listFor(g, 'key');
+      const it = id ? list.find(x => x.base === id || x.uid === id) : selectedKey(g);
+      if (!it || !keyArmed(g, it)) return false;
+      return tryUseKey(g, it);
+    },
+    cancel: () => { if (GAME) GAME.buildKeyConfirm = 0; return true; },
+    armed: id => {
+      const g = GAME;
+      const it = id ? listFor(g, 'key').find(x => x.base === id || x.uid === id) : selectedKey(g);
+      return keyArmed(g, it);
     },
     setTab: kind => setTab(GAME, kind)
   };

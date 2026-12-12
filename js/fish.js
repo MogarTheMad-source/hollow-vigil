@@ -268,6 +268,12 @@
     const have = (typeof itemCount === 'function' ? itemCount(it) : (it.n || 1));
     if (have < 1) return false;
     bossDie(g, b);
+    // A staged boss can have a normal death that leaves it standing (the Hoard
+    // dragon throws the knight out instead). Its own fish hook finishes that
+    // encounter, so the fish still resolves it.
+    if (!b.dead && typeof b.fishResolve === 'function') {
+      try { b.fishResolve(g, b); } catch (e) { /* keep the boss safe */ }
+    }
     if (!b.dead) return false;
     if (typeof consumeKeyItem !== 'function' || !consumeKeyItem(run, it, 1)) return false;
     if (!who || who === 1 || run === GAME.run) keep(fishCount(run));
@@ -279,7 +285,8 @@
 
   if (typeof registerKeyItemUse === 'function') {
     registerKeyItemUse('diplomaticfish', {
-      can: g => !!(g && g.boss && !g.boss.dead),
+      can: g => !!(g && g.boss && !g.boss.dead && !g.boss.exiting &&
+        !g.boss.leaving && g.mode !== 'dead' && g.mode !== 'win'),
       use: parleyBoss
     });
   }
