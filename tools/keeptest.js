@@ -99,34 +99,66 @@ scenario('the hall exists and the menu reaches it', () => {
   const open = A.run('({ mode: GAME.mode, isOpen: __keep.isOpen, station: __keep.station })');
   check('the menu opens the keep', open.mode === 'keep' && open.isOpen === true, open);
   check('the knight starts at the gate', open.station === 'gate', open.station);
-  check('no level is loaded in the hall', A.run('GAME.level === null'));
+  const hall = A.run('({ name: GAME.level && GAME.level.def.name, width: GAME.level && GAME.level.width, player: !!GAME.player, floor: GAME.level && GAME.level.groundY })');
+  check('the hall loads its own floor', hall.name === 'THE HOLLOW KEEP' && hall.width > 2000 && hall.player === true, hall);
 
   A.run('__tick(1/60)');
   check('the hall draws without a level', A.run('GAME.mode === "keep"'));
 });
 
-scenario('walking and tapping reach every arch', () => {
+scenario('the knight walks the hall and talks to its keepers', () => {
   const A = page(STORE);
   A.run('__keep.open()');
-  A.run('just.ArrowRight = true; __tick(1/60);');
-  check('right walks to the smith', A.run('__keep.station') === 'smith', A.run('__keep.station'));
-  A.run('just.ArrowRight = true; __tick(1/60);');
-  check('one more walk reaches the book', A.run('__keep.station') === 'journal', A.run('__keep.station'));
-  A.run('just.ArrowLeft = true; __tick(1/60);');
-  check('left walks back', A.run('__keep.station') === 'smith', A.run('__keep.station'));
+  const start = A.run('({ x: GAME.player.x, cam: GAME.cam.x, floor: GAME.level.groundY, station: __keep.station })');
+  check('the knight stands by the gate', start.station === 'gate', start);
+  A.run('for (let i = 0; i < 10; i++) __tick(1/60);');
+  check('the knight lands on the floor', Math.abs(A.run('GAME.level.groundY - (GAME.player.y + GAME.player.h)')) < 1, A.run('GAME.player.y'));
 
-  // the wolf runs off one end and comes back on the other
-  A.run('__keep.station = "gate"; just.ArrowLeft = true; __tick(1/60);');
-  check('left from the gate wraps to the drill', A.run('__keep.station') === 'training', A.run('__keep.station'));
+  const walk = (key, want, max) => {
+    A.run('keys.' + key + ' = true;');
+    let ok = false;
+    for (let i = 0; i < max; i++) {
+      A.run('__tick(1/60);');
+      if (A.run('__keep.station') === want) { ok = true; break; }
+    }
+    A.run('keys.' + key + ' = false;');
+    return ok;
+  };
+  check('walking right reaches the smith', walk('ArrowRight', 'smith', 320), A.run('__keep.station'));
+  const moved = A.run('({ x: GAME.player.x, cam: GAME.cam.x })');
+  check('the knight really moved', moved.x > start.x + 200, [start.x, moved.x]);
+  check('the camera followed', moved.cam > start.cam, [start.cam, moved.cam]);
+  check('walking on reaches the book', walk('ArrowRight', 'journal', 320), A.run('__keep.station'));
+  check('walking left walks back', walk('ArrowLeft', 'smith', 320), A.run('__keep.station'));
 
-  // a tap on an arch selects it, a second tap opens it
-  const boxes = A.run('__keep._layout.archBox(5)');
-  A.run(`mouse.x = ${boxes.x + boxes.w / 2}; mouse.y = ${boxes.y + 40}; mouse.justDown = true; __tick(1/60);`);
-  check('a tap selects the arch under it', A.run('__keep.station') === 'merchant', A.run('__keep.station'));
-  A.run(`mouse.x = ${boxes.x + boxes.w / 2}; mouse.y = ${boxes.y + 40}; mouse.justDown = true; __tick(1/60);`);
-  check('a second tap opens it', A.run('__keep.panel') === 'merchant', A.run('__keep.panel'));
+  // the far door is the way back, and the wall stops the knight
+  check('walking right reaches the door out', walk('ArrowRight', 'training', 900), A.run('__keep.station'));
+  A.run('keys.ArrowRight = true; for (let i = 0; i < 600; i++) __tick(1/60); keys.ArrowRight = false;');
+  check('the far wall holds the knight', A.run('GAME.player.x') <= A.run('GAME.level.width - 30'), A.run('GAME.player.x'));
+
+  // a keeper is spoken to with the game\'s own banner dialogue
+  A.run('__keep.station = "merchant"; __tick(1/60);');
+  check('the keeper is in reach', A.run('__keep.station') === 'merchant', A.run('__keep.station'));
+  A.run('just.KeyE = true; __tick(1/60);');
+  check('E opens the talk', A.run('__keep.talking') === 'merchant', A.run('__keep.talking'));
+  check('the line comes on the banner', /WAYFARER/.test(A.run('GAME.banner && GAME.banner.text')), A.run('GAME.banner'));
+  A.run('just.Enter = true; __tick(1/60);');
+  check('the talk moves to the next line', A.run('__keep.talking') === 'merchant' && A.run('GAME.banner && GAME.banner.sub').length > 10, A.run('GAME.banner'));
+  A.run('just.Enter = true; __tick(1/60);');
+  check('the talk ends at the stall', A.run('__keep.panel') === 'merchant' && A.run('__keep.talking') === null, A.run('__keep.panel'));
   A.run('just.Escape = true; __tick(1/60);');
   check('escape closes the panel, not the keep', A.run('__keep.panel') === null && A.run('__keep.isOpen') === true);
+
+  // a tap on the keeper the knight stands beside starts the same talk
+  const tap = A.run('({ x: __keep.folkAt("trophy") - GAME.cam.x, y: GAME.level.groundY - 40 })');
+  A.run('__keep.station = "trophy"; __tick(1/60);');
+  const spot = A.run('({ x: __keep.folkAt("trophy") - GAME.cam.x, y: GAME.level.groundY - 40 })');
+  A.run(`mouse.x = ${spot.x}; mouse.y = ${spot.y}; mouse.justDown = true; __tick(1/60);`);
+  check('a tap starts the talk too', A.run('__keep.talking') === 'trophy', A.run('__keep.talking'));
+  A.run('just.Enter = true; __tick(1/60);');
+  A.run('just.Enter = true; __tick(1/60);');
+  check('the tap talk opens the hall too', A.run('__keep.panel') === 'trophy', A.run('__keep.panel'));
+  A.run('__keep.back();');
 });
 
 scenario('every arch opens and closes again', () => {

@@ -168,7 +168,7 @@ scenario('travel saves the exact road and returns to it', () => {
   A.run('just.KeyK = true; __tick(1/60);');
   const keep = A.run('({ mode: GAME.mode, open: __keep.isOpen, returning: __keep.returning, level: GAME.level, gold: GAME.run.gold, items: GAME.run.inventory.length })');
   check('K travels to the Keep', keep.mode === 'keep' && keep.open === true, keep);
-  check('the Keep knows it owes a return', keep.returning === true && keep.level === null, keep);
+  check('the Keep knows it owes a return', keep.returning === true && keep.level && keep.level.def.name === 'THE HOLLOW KEEP', keep);
   check('the pack and gold come along', keep.gold === 321 && keep.items === A.run('__mark.items'), keep);
 
   A.run('GAME.run.gold += 9;');
@@ -230,6 +230,13 @@ scenario('keyboard, tap and the Return button all work', () => {
   A.run('just.KeyK = true; __tick(1/60);');
   A.run('just.Escape = true; __tick(1/60);');
   check('Escape also comes back', A.run('GAME.mode') === 'play');
+
+  // the door at the far end of the hall is a return the knight can walk to
+  pause(A);
+  A.run('just.KeyK = true; __tick(1/60);');
+  A.run('GAME.player.x = __keep.hall.exit - 6; __tick(1/60);');
+  A.run('just.KeyE = true; __tick(1/60);');
+  check('the door out also returns', A.run('GAME.mode') === 'play' && A.run('__keep.isOpen') === false, A.run('GAME.mode'));
 });
 
 scenario('the controller picks the Keep and comes back', () => {
@@ -253,6 +260,54 @@ scenario('the controller picks the Keep and comes back', () => {
   pad.buttons[1].pressed = true; A.run('__tick(1/60);');
   pad.buttons[1].pressed = false; A.run('__tick(1/60);');
   check('B returns to the road', A.run('GAME.mode') === 'play', A.run('GAME.mode'));
+});
+
+// ---------------------------------------------------------------- the hall
+scenario('the hall walks on the controller and speaks with A', () => {
+  const pad = padState();
+  const A = page(STORE, pad);
+  A.run('__save.create(1); __save.loadSlot(1); loadLevel(2, true); GAME.mode = "play"; refreshStats(); just.Escape = true; __tick(1/60); just.KeyK = true; __tick(1/60);');
+  check('the pad reaches the hall', A.run('GAME.mode') === 'keep', A.run('GAME.mode'));
+  check('the hall has no foes', A.run('GAME.enemies.length') === 0, A.run('GAME.enemies.length'));
+  const x0 = A.run('GAME.player.x');
+  pad.buttons[15].pressed = true;                       // D-pad right, held
+  let x1 = x0;
+  for (let i = 0; i < 90; i++) {
+    A.run('__tick(1/60);');
+    x1 = A.run('GAME.player.x');
+    if (x1 > x0 + 80) break;
+  }
+  pad.buttons[15].pressed = false;
+  A.run('__tick(1/60);');
+  check('the D-pad walks the hall', x1 > x0 + 40, [x0, x1]);
+
+  A.run('__keep.station = "gate"; __tick(1/60);');
+  pad.buttons[0].pressed = true; A.run('__tick(1/60);'); pad.buttons[0].pressed = false; A.run('__tick(1/60);');
+  check('A starts the keeper talk', A.run('__keep.talking') === 'gate', A.run('__keep.talking'));
+  pad.buttons[0].pressed = true; A.run('__tick(1/60);'); pad.buttons[0].pressed = false; A.run('__tick(1/60);');
+  pad.buttons[0].pressed = true; A.run('__tick(1/60);'); pad.buttons[0].pressed = false; A.run('__tick(1/60);');
+  check('the talk reaches the gate', A.run('__keep.panel') === 'gate', A.run('__keep.panel'));
+  A.run('just.Escape = true; __tick(1/60);');
+  pad.buttons[1].pressed = true; A.run('__tick(1/60);'); pad.buttons[1].pressed = false; A.run('__tick(1/60);');
+  check('B leaves the hall for the road', A.run('GAME.mode') === 'play', A.run('GAME.mode'));
+});
+
+scenario('a hall keeper is spoken to like any other', () => {
+  const A = start(4, 3);
+  pause(A);
+  A.run('just.KeyK = true; __tick(1/60);');
+  A.run('__keep.station = "journal"; __tick(1/60);');
+  const out = A.run('({ talk: __keep.talking, near: __keep.station, npcs: __keep.stations() })');
+  check('every keeper stands in the hall', out.npcs.length === 7, out.npcs);
+  A.run('just.KeyE = true; __tick(1/60);');
+  check('the scribe speaks', A.run('__keep.talking') === 'journal' && /SCRIBE/.test(A.run('GAME.banner.text')), A.run('GAME.banner'));
+  A.run('just.Enter = true; __tick(1/60);');
+  A.run('just.Enter = true; __tick(1/60);');
+  check('the talk ends at the book', A.run('GAME.mode') === 'journal' && A.run('__journal.isOpen'), A.run('GAME.mode'));
+  A.run('__journal.close(); __tick(1/60);');
+  check('the hall waits behind the book', A.run('GAME.mode') === 'keep' && A.run('__keep.panel') === null, A.run('GAME.mode'));
+  A.run('__keep.returnToGame();');
+  check('the road is still the same road', A.run('GAME.mode === "play" && GAME.levelIndex === 4'));
 });
 
 // ---------------------------------------------------------------- co-op

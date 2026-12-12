@@ -42,6 +42,7 @@
 
   function canKeep(g) {
     g = g || GAME;
+    if (window.__keep && window.__keep.isOpen) return false;   // already home
     return !!(g && g.mode === 'paused' && g.level && g.player && !g.player.dead && !bossBusy(g));
   }
 

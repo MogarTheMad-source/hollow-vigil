@@ -660,7 +660,7 @@ function drawHUD(g) {
     const tags = g.corpses.map(c => 'L' + (c.level + 1)).join(' ');
     text('GEAR AT ' + tags, W - 14, 38 + hudY, 7, '#ff9a6a', 'right');
   }
-  if (!TOUCH_UI && !(g.boss && !g.boss.dead)) {
+  if (!TOUCH_UI && g.mode === 'play' && !(g.boss && !g.boss.dead)) {
     text('[TAB] ARMAMENTS   [ESC] PAUSE', W - 14, H - 12, 7, 'rgba(190,202,224,0.7)', 'right');
   }
 

@@ -1,7 +1,8 @@
 /* Hollow Vigil: THE HOLLOW KEEP, the knight's home.
-   A castle hall with seven places to visit. The hall is a screen of its own:
-   the knight walks from arch to arch and presses Enter to use one. Nothing
-   here is decoration. Each arch opens a system the game already has:
+   A castle hall with seven places to visit. The hall is a real, walkable
+   level: the knight walks it with the game's own player code, speaks to each
+   keeper through the game's own banner dialogue, and steps into an arch.
+   Nothing here is decoration. Each keeper opens a system the game already has:
 
      THE VIGIL GATE   the campaign: enter, resume, or begin a new vigil
      BLACKSMITH       Godsbane, the sword that killed a god
@@ -31,13 +32,13 @@
   }
 
   const STATIONS = [
-    { id: 'gate', label: 'THE VIGIL GATE', sub: 'THE ROAD BEYOND' },
-    { id: 'smith', label: 'BLACKSMITH', sub: 'THE FORGE' },
-    { id: 'journal', label: 'JOURNAL ROOM', sub: 'THE BOOK' },
-    { id: 'trophy', label: 'TROPHY HALL', sub: 'DEEDS' },
-    { id: 'friends', label: 'COMPANION HALL', sub: 'FRIENDS' },
-    { id: 'merchant', label: 'MERCHANT', sub: 'WARES' },
-    { id: 'training', label: 'TRAINING GROUNDS', sub: 'THE DRILL' }
+    { id: 'gate', label: 'THE VIGIL GATE', sub: 'THE ROAD BEYOND', x: 240 },
+    { id: 'smith', label: 'BLACKSMITH', sub: 'THE FORGE', x: 580 },
+    { id: 'journal', label: 'JOURNAL ROOM', sub: 'THE BOOK', x: 920 },
+    { id: 'trophy', label: 'TROPHY HALL', sub: 'DEEDS', x: 1260 },
+    { id: 'friends', label: 'COMPANION HALL', sub: 'FRIENDS', x: 1600 },
+    { id: 'merchant', label: 'MERCHANT', sub: 'WARES', x: 1940 },
+    { id: 'training', label: 'TRAINING GROUNDS', sub: 'THE DRILL', x: 2280 }
   ];
 
   const ACCENT = {
@@ -45,24 +46,24 @@
     friends: '#7fd2a0', merchant: '#c8a03a', training: '#c88f8f'
   };
 
-  // hall layout
-  const ARCH = { x0: 16, w: 74, pitch: 89, y: 40, h: 160 };
-  const FLOOR_Y = 250;
-  const STAND_Y = 312;
-  const KEEP_TITLE_Y = 12;
+  // hall layout: one long room the knight walks from end to end
+  const HALL_W = 2600;
+  const FLOOR_Y = 300;
+  const ARCH = { w: 96, h: 176, y: 104 };
+  const EXIT_X = 2546;          // the door out, and the way back to the road
+  const REACH = 54;             // how near a keeper the knight must stand
 
   // panel layout
   const P = { x: 72, y: 36, w: 496, h: 292 };
   const BACK = { x: P.x + P.w - 96, y: P.y + P.h - 26, w: 82, h: 18 };
-  const NAME_BTN = { x: 426, y: H - 20, w: 92, h: 16 };
-  const RETURN_BTN = { x: 520, y: H - 20, w: 102, h: 16 };
+  const NAME_BTN = { x: 402, y: H - 20, w: 88, h: 16 };
+  const RETURN_BTN = { x: 496, y: H - 20, w: 128, h: 16 };
 
   let open = false;
-  let sel = 0;
   let panel = null;            // station id or null
   let t = 0;                   // the Keep's own clock
-  let walk = 0;                // knight x, eased toward the selected arch
   let hadRun = false;
+  let talk = null;             // { id, page } while a keeper is speaking
   let returnState = null;   // the live game put aside while the knight is home
   let notice = '';
   let noticeT = 0;
@@ -178,32 +179,57 @@
     };
   }
 
+  // the hall is a real level: same floors, same collision, same player code
+  function hallLevel() {
+    const groundY = FLOOR_Y;
+    const floor = { x: 0, y: groundY, w: HALL_W, h: 74, g: true };
+    return {
+      index: 0,
+      def: {
+        name: 'THE HOLLOW KEEP',
+        sky: ['#0b0d14', '#141622'], far: '#12141d', mid: '#1c2030',
+        stone: '#3d4356', stoneDark: '#22262f', top: '#8b93a6',
+        accent: '#e8bd63'
+      },
+      width: HALL_W, arenaStart: HALL_W + 400, arenaW: 0, groundY,
+      plats: [
+        { x: -80, y: -400, w: 80, h: H + 800, wall: true },
+        floor,
+        { x: 700, y: 252, w: 110, h: 12, oneway: true },
+        { x: 1060, y: 248, w: 120, h: 12, oneway: true },
+        { x: 1810, y: 256, w: 100, h: 12, oneway: true },
+        // the door frame is solid: the knight stops at the threshold
+        { x: 2582, y: -400, w: 40, h: H + 800, wall: true },
+        { x: HALL_W + 40, y: -400, w: 80, h: H + 800, wall: true }
+      ],
+      grounds: [floor], deco: [],
+      spawn: { x: 210, y: groundY - 40 },
+      ember: { x: -4000, y: groundY - 24, used: true },
+      chests: [],
+      gate: { x: -4000, y: groundY - 78 }, gateOpen: false,
+      boss: null
+    };
+  }
+
   function openKeep(fromGame) {
     fromGame = fromGame === true;
     if (open) return false;
     const sv = window.__save;
     if (!sv) { say2('NO SAVE SYSTEM'); return false; }
 
-    // put the live game away, then stand in the hall with this slot's run
+    let p = null;
     if (fromGame) {
       if (!returnState) return false;
       hadRun = true;
-      GAME.level = null;
-      GAME.player = null;
-      GAME.boss = null;
-      GAME.corpses = returnState.corpses || [];
+      GAME.levelIndex = clamp(returnState.levelIndex | 0, 0, LEVEL_TOTAL - 1);
       GAME.deaths = returnState.deaths || 0;
       GAME.kills = returnState.kills || 0;
-      GAME.levelIndex = clamp(returnState.levelIndex | 0, 0, LEVEL_TOTAL - 1);
       // the live run stays live: the hall shops and forges onto it directly
       if (!GAME.run) GAME.run = starterRun();
+      p = returnState.player;
     } else {
       const snap = sv.currentRun ? sv.currentRun() : null;
       hadRun = !!snap;
-      GAME.level = null;
-      GAME.player = null;
-      GAME.boss = null;
-      GAME.corpses = (snap && snap.corpses) ? snap.corpses : [];
       GAME.deaths = (snap && snap.deaths) || 0;
       GAME.kills = (snap && snap.kills) || 0;
       GAME.levelIndex = snap ? clamp(snap.level | 0, 0, LEVEL_TOTAL - 1) : 0;
@@ -213,10 +239,34 @@
     if (!GAME.run.inventory) GAME.run.inventory = [];
     if (!GAME.run.equipped) GAME.run.equipped = { weapon: null, armor: null, relic: null };
 
+    // a home has no foes, no fog and nothing to fall from
+    GAME.level = hallLevel();
+    GAME.boss = null;
+    GAME.bossDefeated = false;
+    GAME.fogActive = false;
+    GAME.enemies = [];
+    GAME.projectiles = [];
+    GAME.particles = [];
+    GAME.corpses = [];
+    refreshStats();
+    if (!p) p = createPlayer(GAME);
+    GAME.player = p;
+    p.dead = false;
+    p.x = GAME.level.spawn.x;
+    p.y = GAME.level.spawn.y;
+    p.vx = 0;
+    p.vy = 0;
+    p.state = 'idle';
+    p.t = 0;
+    p.face = 1;
+    p.safeX = p.x;
+    p.safeY = p.y;
+    GAME.banner = null;
+    GAME.cam.x = clamp(p.x - W * 0.45, 0, HALL_W - W);
+
     open = true;
     panel = null;
-    sel = 0;
-    walk = archX(0);
+    talk = null;
     quests = false;
     friendSel = 0;
     smithMsg = '';
@@ -250,7 +300,11 @@
       enemies: g.enemies, projectiles: g.projectiles, particles: g.particles,
       corpses: g.corpses, deaths: g.deaths, kills: g.kills,
       camX: g.cam ? g.cam.x : 0, shake: g.shake, banner: g.banner,
-      fogActive: !!g.fogActive, run: g.run
+      fogActive: !!g.fogActive, run: g.run,
+      x: g.player.x, y: g.player.y, vx: g.player.vx, vy: g.player.vy,
+      face: g.player.face, state: g.player.state,
+      safeX: g.player.safeX, safeY: g.player.safeY,
+      hp: g.player.hp, mp: g.player.mp, stam: g.player.stam, iframes: g.player.iframes
     };
     if (!openKeep(true)) { returnState = null; return false; }
     const party = (window.__party && window.__party.alive) ? window.__party.alive(g).length : 1;
@@ -277,6 +331,23 @@
     GAME.corpses = r.corpses || [];
     GAME.deaths = r.deaths || 0;
     GAME.kills = r.kills || 0;
+    if (r.player) {
+      const p = r.player;
+      p.x = r.x;
+      p.y = r.y;
+      p.vx = r.vx || 0;
+      p.vy = r.vy || 0;
+      p.face = r.face || 1;
+      p.state = r.state || 'idle';
+      p.t = 0;
+      p.dead = false;
+      p.safeX = (typeof r.safeX === 'number') ? r.safeX : p.x;
+      p.safeY = (typeof r.safeY === 'number') ? r.safeY : p.y;
+      if (typeof r.hp === 'number') p.hp = r.hp;
+      if (typeof r.mp === 'number') p.mp = r.mp;
+      if (typeof r.stam === 'number') p.stam = r.stam;
+      if (typeof r.iframes === 'number') p.iframes = r.iframes;
+    }
     GAME.cam.x = r.camX || 0;
     GAME.shake = 0;
     GAME.banner = r.banner || null;
@@ -315,12 +386,13 @@
   }
 
   // ---------------------------------------------------------------- layout
-  function archX(i) {
-    return ARCH.x0 + i * ARCH.pitch + ARCH.w / 2;
-  }
+  function folkX(s) { return s.x + 24; }
+
+  function archX(i) { return STATIONS[i] ? STATIONS[i].x : 0; }
 
   function archBox(i) {
-    return { x: ARCH.x0 + i * ARCH.pitch, y: ARCH.y, w: ARCH.w, h: ARCH.h };
+    const s = STATIONS[i];
+    return { x: (s ? s.x : 0) - ARCH.w / 2, y: ARCH.y, w: ARCH.w, h: ARCH.h };
   }
 
   function stationAt(x, y) {
@@ -546,8 +618,57 @@
     say('miss');
   }
 
-  function moveStation(d) {
-    sel = (sel + d + STATIONS.length) % STATIONS.length;
+  function stationNear() {
+    const p = GAME.player;
+    if (!p) return null;
+    const px = p.x + p.w / 2;
+    let best = null, bd = REACH;
+    for (const s of STATIONS) {
+      const d = Math.abs(folkX(s) - px);
+      if (d <= bd) { bd = d; best = s; }
+    }
+    return best;
+  }
+
+  function atExit() {
+    const p = GAME.player;
+    if (!p) return false;
+    return Math.abs(EXIT_X - (p.x + p.w / 2)) < REACH;
+  }
+
+  function usePressed() {
+    return !!(just.KeyE || just.Enter || (typeof K !== 'undefined' && K.interact && K.interact()));
+  }
+
+  function startTalk(s) {
+    if (!s) return false;
+    talk = { id: s.id, page: 0 };
+    showTalkLine();
+    say('swing');
+    return true;
+  }
+
+  function showTalkLine() {
+    if (!talk) return;
+    const f = FOLK[talk.id];
+    if (!f) return;
+    const line = f.lines[Math.min(talk.page, f.lines.length - 1)];
+    GAME.banner = { text: line.who, sub: line.text, t: 8, color: ACCENT[talk.id] || '#e8bd63' };
+  }
+
+  function updateTalk() {
+    const f = FOLK[talk.id];
+    if (!f) { talk = null; return; }
+    if (just.Escape || just.Backspace) { talk = null; say('miss'); return; }
+    if (!usePressed() && !just.Space) return;
+    talk.page++;
+    if (talk.page >= f.lines.length) {
+      const id = talk.id;
+      talk = null;
+      openPanel(id);
+      return;
+    }
+    showTalkLine();
     say('swing');
   }
 
@@ -637,8 +758,11 @@
   }
 
   function updateKeep(dt) {
+    const g = GAME;
     t += dt;
-    walk += (archX(sel) - walk) * Math.min(1, dt * 9);
+    g.time += dt;
+    if (g.banner) { g.banner.t -= dt; if (g.banner.t <= 0) g.banner = null; }
+    if (g.shake > 0) g.shake = Math.max(0, g.shake - dt * 26);
     if (noticeT > 0) { noticeT = Math.max(0, noticeT - dt); }
     if (smithMsgT > 0) { smithMsgT = Math.max(0, smithMsgT - dt); }
     if (shopMsgT > 0) { shopMsgT = Math.max(0, shopMsgT - dt); }
@@ -652,24 +776,43 @@
       return;
     }
 
+    // a keeper who is speaking has the floor
+    if (talk) { updateTalk(); return; }
+
     if (returnState && just.KeyR) { returnToGame(); return; }
     if (just.KeyN || (mouse.justDown && inRect(mouse.x, mouse.y, NAME_BTN))) { rename(); return; }
-    if (just.ArrowLeft || just.KeyA) { moveStation(-1); }
-    if (just.ArrowRight || just.KeyD) { moveStation(1); }
-    if (just.Enter || just.Space || (K.interact && K.interact())) { openPanel(STATIONS[sel].id); return; }
     if (just.Escape || just.Backspace) { closeKeep(); return; }
 
-    if (mouse.justDown) {
-      if (returnState && inRect(mouse.x, mouse.y, RETURN_BTN)) { returnToGame(); return; }
-      const i = stationAt(mouse.x, mouse.y);
-      if (i >= 0) {
-        if (i === sel) { openPanel(STATIONS[i].id); return; }
-        sel = i;
-        say('swing');
-        return;
-      }
-      if (inRect(mouse.x, mouse.y, { x: P.x + P.w - 96, y: 8, w: 82, h: 18 })) { closeKeep(); return; }
+    if (mouse.justDown && inRect(mouse.x, mouse.y, RETURN_BTN)) {
+      if (returnState) returnToGame();
+      else closeKeep();
+      return;
     }
+
+    if (atExit() && usePressed()) { closeKeep(); return; }
+    const near = stationNear();
+    if (near && usePressed()) { startTalk(near); return; }
+
+    // a tap on a keeper the knight already stands beside starts the same talk
+    if (mouse.justDown) {
+      const wx = mouse.x + (g.cam ? g.cam.x : 0);
+      const px = g.player ? g.player.x + g.player.w / 2 : -9999;
+      for (const s of STATIONS) {
+        if (Math.abs(wx - folkX(s)) < 50 && Math.abs(px - folkX(s)) < REACH + 60) {
+          startTalk(s);
+          return;
+        }
+      }
+    }
+
+    // the same walk, gravity, jump and collision the campaign uses
+    const p = g.player;
+    if (p) {
+      updatePlayer(g, dt);
+      const target = clamp(p.x + p.w / 2 - W * 0.45, 0, Math.max(0, g.level.width - W));
+      g.cam.x = lerp(g.cam.x, target, 1 - Math.pow(0.0016, dt));
+    }
+    updateParticles(g, dt);
   }
 
   // the knight's name: set here, kept with the slot, never a reset
@@ -688,29 +831,24 @@
   }
 
   // ---------------------------------------------------------------- art
-  function stoneWall() {
-    const grd = ctx.createLinearGradient(0, 0, 0, H);
-    grd.addColorStop(0, '#0b0d14');
-    grd.addColorStop(0.55, '#141622');
-    grd.addColorStop(1, '#0a0b11');
-    ctx.fillStyle = grd;
-    ctx.fillRect(0, 0, W, H);
-    // blocks
-    for (let y = 0; y < FLOOR_Y; y += 18) {
-      const off = (Math.floor(y / 18) % 2) * 19;
-      for (let x = -19; x < W; x += 38) {
-        rect(x + off, y, 37, 17, (y / 18 + x) % 3 === 0 ? 'rgba(255,255,255,0.014)' : 'rgba(0,0,0,0.10)');
+  // the wall of the hall, drawn in world space so it scrolls with the knight
+  function hallWall() {
+    const cam = GAME.cam.x;
+    const x0 = Math.max(-40, Math.floor(cam / 48) * 48 - 48);
+    const x1 = Math.min(HALL_W + 48, cam + W + 48);
+    for (let y = 44; y < FLOOR_Y; y += 22) {
+      const off = (Math.floor(y / 22) % 2) * 24;
+      for (let x = x0; x < x1; x += 48) {
+        rect(x + off, y, 46, 20, 'rgba(255,255,255,0.012)');
+        rect(x + off, y + 20, 46, 1, 'rgba(0,0,0,0.32)');
+        rect(x + off + 46, y, 2, 21, 'rgba(0,0,0,0.22)');
       }
     }
-    // banners
-    for (let i = 0; i < 7; i++) {
-      const x = ARCH.x0 + i * ARCH.pitch + ARCH.w / 2;
-      const c = ACCENT[STATIONS[i].id];
-      rect(x - 9, 0, 18, 26, 'rgba(0,0,0,0.35)');
-      rect(x - 7, 0, 14, 22, c + '33');
-      rect(x - 7, 0, 14, 1, c + '99');
-      rect(x - 2, 6, 4, 4, c + 'cc');
-    }
+    rect(x0, 40, x1 - x0, 6, 'rgba(0,0,0,0.5)');
+    rect(x0, 96, x1 - x0, 2, 'rgba(60,66,84,0.7)');
+    // the long carpet from the gate to the door out
+    rect(140, FLOOR_Y - 3, EXIT_X - 140, 3, 'rgba(120,32,32,0.30)');
+    rect(140, FLOOR_Y - 3, EXIT_X - 140, 1, 'rgba(200,80,80,0.35)');
   }
 
   function torch(x, y) {
@@ -722,30 +860,6 @@
     try { hvGlow(x, y - 6, 26, '#ffb35c', 0.16); } catch (e) { /* ignore */ }
   }
 
-  function drawArch(i, on) {
-    const b = archBox(i);
-    const c = ACCENT[STATIONS[i].id];
-    // recess
-    rect(b.x, b.y, b.w, b.h, on ? 'rgba(24,22,25,1)' : 'rgba(14,14,20,1)');
-    // arch top: a stepped curve
-    rect(b.x, b.y, b.w, 10, 'rgba(0,0,0,0.55)');
-    rect(b.x + 6, b.y - 6, b.w - 12, 6, 'rgba(0,0,0,0.5)');
-    rect(b.x + 16, b.y - 11, b.w - 32, 5, 'rgba(0,0,0,0.45)');
-    // pillars
-    rect(b.x - 4, b.y, 4, b.h, '#20222e');
-    rect(b.x + b.w, b.y, 4, b.h, '#20222e');
-    rect(b.x - 4, b.y, 1, b.h, '#3a3e4e');
-    rect(b.x + b.w, b.y, 1, b.h, '#3a3e4e');
-    // inner glow
-    if (on) {
-      rect(b.x, b.y, b.w, 1, c);
-      rect(b.x, b.y, 1, b.h, c + '99');
-      rect(b.x + b.w - 1, b.y, 1, b.h, c + '99');
-      try { hvGlow(b.x + b.w / 2, b.y + b.h * 0.55, b.w * 0.9, c, 0.13); } catch (e) { /* ignore */ }
-    }
-    // floor of the recess
-    rect(b.x, b.y + b.h - 6, b.w, 6, on ? 'rgba(60,54,44,0.9)' : 'rgba(34,32,38,0.9)');
-  }
 
   function icon(id, cx, cy, k, lit) {
     const c = lit ? ACCENT[id] : '#5a6070';
@@ -779,48 +893,28 @@
     }
   }
 
-  function bonfire(cx) {
+  // the bonfire by the gate: a real log pile with its feet on the floor
+  function bonfireAt(cx, feet) {
     const f = Math.sin(t * 6) * 1.8;
-    // log pile on a ring of stones
-    rect(cx - 18, FLOOR_Y + 30, 36, 6, '#2a231c');
-    rect(cx - 15, FLOOR_Y + 24, 30, 7, '#3a2d20');
-    rect(cx - 12, FLOOR_Y + 20, 24, 5, '#4a3423');
+    rect(cx - 18, feet - 6, 36, 6, '#2a231c');
+    rect(cx - 15, feet - 12, 30, 7, '#3a2d20');
+    rect(cx - 12, feet - 16, 24, 5, '#4a3423');
     for (let i = 0; i < 5; i++) {
-      rect(cx - 17 + i * 8, FLOOR_Y + 27, 6, 4, i % 2 ? '#6b4a2f' : '#54402a');
+      rect(cx - 17 + i * 8, feet - 9, 6, 4, i % 2 ? '#6b4a2f' : '#54402a');
     }
-    // the fire itself
-    rect(cx - 8, FLOOR_Y + 4, 16, 18, '#ff6a2b');
-    rect(cx - 5, FLOOR_Y - 2 + f * 0.6, 10, 22, '#ff8a3d');
-    rect(cx - 3, FLOOR_Y - 10 + f, 6, 20, '#ffd76a');
-    rect(cx - 1, FLOOR_Y - 4, 2, 12, '#fff2c0');
-    try { hvGlow(cx, FLOOR_Y + 6, 74, '#ff9a4d', 0.26); } catch (e) { /* ignore */ }
+    rect(cx - 8, feet - 32, 16, 18, '#ff6a2b');
+    rect(cx - 5, feet - 38 + f * 0.6, 10, 22, '#ff8a3d');
+    rect(cx - 3, feet - 46 + f, 6, 20, '#ffd76a');
+    rect(cx - 1, feet - 40, 2, 12, '#fff2c0');
+    try { hvGlow(cx, feet - 24, 74, '#ff9a4d', 0.26); } catch (e) { /* ignore */ }
     for (let i = 0; i < 7; i++) {
       const a = t * 0.8 + i * 1.3;
       const x = cx + Math.cos(a) * 18;
-      const y = FLOOR_Y - 12 - ((t * 20 + i * 13) % 40);
+      const y = feet - 48 - ((t * 20 + i * 13) % 40);
       rect(x, y, 1, 1, i % 2 ? '#ffd76a' : '#ff8a3d');
     }
   }
 
-  function knightFigure(cx, feet) {
-    const helm = window.__helmets;
-    const bob = Math.sin(t * 2.2) * 0.7;
-    const y = feet - 46 + bob;
-    try { hvShadowBlob(cx, feet, 13, 3.4, 0.4); } catch (e) { /* ignore */ }
-    rect(cx - 9, y + 16, 18, 22, '#1d2030');
-    rect(cx - 7, y + 18, 14, 19, '#262b3d');
-    rect(cx - 7, y + 18, 14, 1, '#39405a');
-    rect(cx - 6, y + 32, 12, 3, '#6b4a2f');
-    rect(cx - 5, y + 36, 4, 9, '#171a26');
-    rect(cx + 1, y + 36, 4, 9, '#171a26');
-    rect(cx - 5, y + 44, 5, 2, '#0e1018');
-    rect(cx + 1, y + 44, 5, 2, '#0e1018');
-    if (helm && helm.drawHead) helm.drawHead(cx - 8, y - 1, 2, helm.equipped);
-    else rect(cx - 6, y, 12, 12, '#c8d0e0');
-    // the weapon on the back
-    rect(cx + 9, y + 8, 2, 26, '#c8d0e0');
-    rect(cx + 7, y + 30, 6, 2, '#8a6a3a');
-  }
 
   // a small diorama inside every recess: the arch is a door onto its place
   function archScene(id, b, on) {
@@ -894,54 +988,26 @@
   }
 
   // the deeds of the vigil, hung along the top wall
-  function pennants() {
-    const dead = felled();
-    const step = (W - 40) / 13;
-    for (let i = 0; i < 13; i++) {
-      const x = 20 + i * step;
-      const on = dead.indexOf(i) >= 0;
-      rect(x, 27, step - 3, 10, on ? 'rgba(232,189,99,0.5)' : 'rgba(255,255,255,0.035)');
-      rect(x, 27, step - 3, 1, on ? 'rgba(255,230,168,0.7)' : 'rgba(255,255,255,0.07)');
-      rect(x + (step - 3) / 2 - 1, 30, 2, 4, on ? '#3a2a10' : 'rgba(0,0,0,0.35)');
-    }
-  }
 
   // slow dust in the torchlight, so the hall is never still
-  function motes() {
-    for (let i = 0; i < 26; i++) {
-      const x = (i * 97 + t * (3 + (i % 5))) % W;
-      const y = FLOOR_Y - 30 - ((t * (7 + (i % 4)) + i * 37) % 170);
-      const al = 0.05 + 0.06 * Math.sin(t * 1.3 + i);
-      rect(x, y, 1, 1, 'rgba(255,214,150,' + al.toFixed(3) + ')');
-    }
-  }
 
   // the friends stand in the hall once they have joined the vigil
   function hallFolk() {
     const list = friends();
     if (!list.length) return;
-    const baseX = archX(4);
-    const TINT = { dragon: '#ff9a6a', beatrix: '#c8a0ff', doc: '#8fd8ff', chief: '#7fd2a0' };
+    const baseX = folkX(STATIONS[4]);
     for (let i = 0; i < Math.min(3, list.length); i++) {
-      const x = baseX - 34 + i * 34;
-      const bob = Math.sin(t * 1.8 + i) * 1.2;
-      const y = FLOOR_Y + 40 + bob;
-      const c = TINT[list[i]] || '#8b93a6';
-      try { hvShadowBlob(x, FLOOR_Y + 46, 10, 2.6, 0.35); } catch (e) { /* ignore */ }
-      rect(x - 6, y, 12, 20, 'rgba(30,34,46,0.95)');
-      rect(x - 6, y, 12, 2, c + '66');
-      rect(x - 5, y - 9, 10, 9, 'rgba(16,18,26,0.95)');
-      rect(x - 3, y - 6, 2, 2, c);
-      rect(x + 2, y - 6, 2, 2, c);
-      rect(x - 5, y + 20, 4, 7, 'rgba(18,20,28,0.9)');
-      rect(x + 1, y + 20, 4, 7, 'rgba(18,20,28,0.9)');
+      const x = baseX - 74 + i * 40;
+      const bob = Math.round(Math.sin(t * 1.8 + i) * 1.2);
+      try { hvShadowBlob(x, FLOOR_Y, 11, 2.8, 0.35); } catch (e) { /* ignore */ }
+      friendSprite(list[i], x - 9, FLOOR_Y - 26 + bob);
     }
   }
 
-  // the finished blade on show beside its maker
+  // the finished blade on show beside its maker, hung at eye level
   function bladeCase() {
     if (!ownsGodsbane()) return;
-    const x = W - 44, y = FLOOR_Y + 6;
+    const x = folkX(STATIONS[1]) + 62, y = FLOOR_Y - 118;
     const mc = mythicColor();
     rect(x, y, 20, 34, 'rgba(24,16,10,0.9)');
     rect(x, y, 20, 1, mc + '99');
@@ -952,70 +1018,253 @@
   }
 
   function drawKeep() {
-    stoneWall();
-    pennants();
-    for (let i = 0; i < STATIONS.length; i++) {
-      const on = i === sel;
-      drawArch(i, on);
-      archScene(STATIONS[i].id, archBox(i), on);
-      icon(STATIONS[i].id, archX(i), ARCH.y + 74, 2.1, on);
+    const g = GAME;
+    const cam = g.cam ? g.cam.x : 0;
+    // the night behind the hall
+    const grd = ctx.createLinearGradient(0, 0, 0, H);
+    grd.addColorStop(0, '#0b0d14');
+    grd.addColorStop(0.55, '#141622');
+    grd.addColorStop(1, '#0a0b11');
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, 0, W, H);
+    // far columns, slower than the hall, so the room has depth
+    for (let i = 0; i < 12; i++) {
+      const x = Math.round(i * 300 - cam * 0.32);
+      if (x < -120 || x > W + 120) continue;
+      rect(x, 52, 46, FLOOR_Y - 52, '#10121a');
+      rect(x, 52, 46, 5, '#191c27');
+      rect(x + 9, 64, 28, FLOOR_Y - 76, '#0a0c13');
     }
-    for (let i = 0; i < 6; i++) torch(ARCH.x0 + ARCH.pitch * (i + 1) - 6, 120);
 
-    // floor
-    rect(0, FLOOR_Y, W, H - FLOOR_Y, '#0c0d13');
-    for (let y = FLOOR_Y, row = 0; y < H; y += 22, row++) {
-      const off = (row % 2) * 18;
-      for (let x = -18; x < W; x += 36) {
-        rect(x + off, y, 35, 21, row % 2 ? 'rgba(255,255,255,0.028)' : 'rgba(255,255,255,0.012)');
-      }
-      rect(0, y, W, 1, 'rgba(255,255,255,0.05)');
-    }
-    for (let x = 0; x < W; x += 36) rect(x, FLOOR_Y, 1, H - FLOOR_Y, 'rgba(0,0,0,0.35)');
-    rect(0, FLOOR_Y, W, 2, 'rgba(255,255,255,0.07)');
-    // torchlight lying on the flagstones
-    for (let i = 1; i < STATIONS.length; i++) {
-      try { hvGlow(archX(i), FLOOR_Y + 34, 58, ACCENT[STATIONS[i].id], 0.07); } catch (e) { /* ignore */ }
-    }
-    // carpet to the gate
-    rect(archX(0) - 18, FLOOR_Y, 36, H - FLOOR_Y, 'rgba(120,32,32,0.28)');
-    rect(archX(0) - 18, FLOOR_Y, 36, 1, 'rgba(200,80,80,0.4)');
+    const sx = g.shake > 0 ? (Math.random() - 0.5) * g.shake : 0;
+    ctx.save();
+    ctx.translate(Math.round(-cam + sx), 0);
 
-    // bonfire beside the gate, and the knight in front of it
-    bonfire(archX(0) + 34);
+    hallWall();
+    for (let i = 0; i < 9; i++) torch(120 + i * 300, 150);
+    drawPlats(g);
+    const near = stationNear();
+    for (const s of STATIONS) drawStation(s, near === s);
+    drawExitArch();
+    bonfireAt(120, FLOOR_Y);
     hallFolk();
     bladeCase();
-    knightFigure(walk, STAND_Y);
-    motes();
+    for (const s of STATIONS) drawFolk(s.id, folkX(s), FLOOR_Y, near === s);
+    drawWorldPrompts();
+    if (g.player) drawPlayer(g, g.player);
+    drawParticles(g);
+    ctx.restore();
 
-    // labels
-    for (let i = 0; i < STATIONS.length; i++) {
-      const on = i === sel;
-      const cx = archX(i);
-      const c = on ? '#ffe6a8' : '#7b8497';
-      const size = STATIONS[i].label.length > 14 ? 5 : 6;
-      text(STATIONS[i].label, cx, ARCH.y + ARCH.h + 8, size, c, 'center');
-      text(STATIONS[i].sub, cx, ARCH.y + ARCH.h + 18, 5, on ? ACCENT[STATIONS[i].id] : '#4a5266', 'center');
+    if (g.player) drawHUD(g);
+    drawHallUI();
+    dialogueBanner(g);
+    if (panel) drawPanel();
+  }
+
+  // the game's own banner is the game's own dialogue, but its art only draws
+  // in play mode: lend it that mode for this frame and put the Keep back
+  function dialogueBanner(g) {
+    if (!g.banner) return;
+    const mode = g.mode;
+    g.mode = 'play';
+    try { drawBanner(g); } finally { g.mode = mode; }
+  }
+
+  // ---------------------------------------------------------------- keepers
+  // The keepers speak through the same banner the hidden rooms use, and the
+  // same "E · TALK" prompt. A talk ends at the service the keeper offers.
+  const FOLK = {
+    gate: {
+      name: 'THE GATEKEEPER',
+      lines: [
+        { who: 'THE GATEKEEPER', text: 'The road is where you left it. It has not moved an inch.' },
+        { who: 'THE GATEKEEPER', text: 'Say the word and the gate puts you back on that exact stone.' }
+      ]
+    },
+    smith: {
+      name: 'THE BLACKSMITH',
+      lines: [
+        { who: 'THE BLACKSMITH', text: "You've come a long way to buy something that'll probably get you killed." },
+        { who: 'THE BLACKSMITH', text: 'The forge is hot. Let me show you what the coals can do.' }
+      ]
+    },
+    journal: {
+      name: 'THE SCRIBE',
+      lines: [
+        { who: 'THE SCRIBE', text: 'Every king you fell is a page. Every death is a stain I keep.' },
+        { who: 'THE SCRIBE', text: 'The book is open. Read what the vigil has written.' }
+      ]
+    },
+    trophy: {
+      name: 'THE HERALD',
+      lines: [
+        { who: 'THE HERALD', text: 'They will not remember your name. The hall will.' },
+        { who: 'THE HERALD', text: 'Look up. Every banner is a king who stopped breathing.' }
+      ]
+    },
+    friends: {
+      name: 'THE WARDEN',
+      lines: [
+        { who: 'THE WARDEN', text: 'Every friend in this hall came to you on the road, and stayed.' },
+        { who: 'THE WARDEN', text: 'Choose who answers your call. The rest still fight beside you.' }
+      ]
+    },
+    merchant: {
+      name: 'THE WAYFARER',
+      lines: [
+        { who: 'THE WAYFARER', text: 'Gold is heavy. Wares are light. Let me help you with that.' },
+        { who: 'THE WAYFARER', text: 'The stall is open. Everything here was carried a long way.' }
+      ]
+    },
+    training: {
+      name: 'THE MASTER-AT-ARMS',
+      lines: [
+        { who: 'THE MASTER-AT-ARMS', text: 'Strike the post. The post does not strike back, and it does not lie.' },
+        { who: 'THE MASTER-AT-ARMS', text: 'Show me the weapon. I will tell you what it is worth.' }
+      ]
+    }
+  };
+
+  const FOLK_LOOK = {
+    gate: { body: '#3a4054', trim: '#8fd8ff', helm: true, prop: 'spear' },
+    smith: { body: '#4a3428', trim: '#ff8a4d', helm: false, prop: 'hammer' },
+    journal: { body: '#2c2a3a', trim: '#8fd8ff', helm: false, prop: 'book' },
+    trophy: { body: '#3a2c1c', trim: '#e8bd63', helm: true, prop: 'pennant' },
+    friends: { body: '#243428', trim: '#7fd2a0', helm: false, prop: 'lantern' },
+    merchant: { body: '#2f5a3a', trim: '#c8a03a', helm: false, prop: 'pack' },
+    training: { body: '#3a3030', trim: '#c88f8f', helm: true, prop: 'sword' }
+  };
+
+  // one keeper, drawn with the same block art as the rest of the game
+  function drawFolk(id, x, feet, lit) {
+    const look = FOLK_LOOK[id] || FOLK_LOOK.gate;
+    const bob = Math.sin(t * 1.9 + x * 0.01) * 1.2;
+    const y = feet - 42 + bob;
+    try { hvShadowBlob(x, feet, 13, 3.2, 0.38); } catch (e) { /* ignore */ }
+    rect(x - 6, y + 30, 4, 12, '#141722');
+    rect(x + 2, y + 30, 4, 12, '#141722');
+    rect(x - 7, y + 41, 6, 2, '#0c0e14');
+    rect(x + 1, y + 41, 6, 2, '#0c0e14');
+    rect(x - 8, y + 12, 16, 20, look.body);
+    rect(x - 8, y + 12, 16, 1, look.trim + 'aa');
+    rect(x - 8, y + 24, 16, 3, 'rgba(0,0,0,0.35)');
+    rect(x - 11, y + 15, 3, 14, look.body);
+    rect(x + 8, y + 15, 3, 14, look.body);
+    if (look.helm) {
+      rect(x - 6, y, 12, 12, '#8a92a8');
+      rect(x - 6, y + 5, 12, 2, '#1a1c22');
+      rect(x + 1, y + 6, 2, 2, look.trim);
+    } else {
+      rect(x - 5, y + 2, 10, 10, '#c8a07a');
+      rect(x - 6, y, 12, 4, look.body);
+      rect(x + 2, y + 6, 2, 2, '#14161e');
+    }
+    if (look.prop === 'spear') {
+      rect(x + 12, y - 18, 2, 60, '#6b4a2f');
+      rect(x + 10, y - 22, 6, 5, '#c8d2e2');
+    } else if (look.prop === 'hammer') {
+      rect(x + 11, y + 14, 3, 22, '#6b4a2f');
+      rect(x + 7, y + 10, 11, 6, '#8a8a98');
+    } else if (look.prop === 'book') {
+      rect(x - 16, y + 18, 9, 12, '#3a2d20');
+      rect(x - 15, y + 19, 7, 10, '#e6ddc8');
+    } else if (look.prop === 'pennant') {
+      rect(x + 12, y + 2, 2, 40, '#6b4a2f');
+      rect(x + 14, y + 2, 12, 8, look.trim + 'cc');
+    } else if (look.prop === 'lantern') {
+      rect(x + 11, y + 20, 6, 9, '#3a3e4e');
+      rect(x + 12, y + 22, 4, 5, '#ffd76a');
+      try { hvGlow(x + 14, y + 24, 26, '#ffd76a', 0.18); } catch (e) { /* ignore */ }
+    } else if (look.prop === 'pack') {
+      rect(x - 17, y + 10, 8, 22, '#5a3a1a');
+      rect(x + 9, y + 12, 5, 18, '#4a3018');
+    } else if (look.prop === 'sword') {
+      rect(x + 12, y + 6, 2, 30, '#c8d0e0');
+      rect(x + 10, y + 34, 6, 2, '#8a6a3a');
+    }
+    if (lit) { try { hvGlow(x, feet - 6, 34, look.trim, 0.10); } catch (e) { /* ignore */ } }
+  }
+
+  // one doorway of the hall, with its diorama, sigil and name
+  function drawStation(s, near) {
+    const cx = s.x;
+    const b = { x: cx - ARCH.w / 2, y: ARCH.y, w: ARCH.w, h: ARCH.h };
+    const c = ACCENT[s.id];
+    rect(b.x - 8, b.y - 14, b.w + 16, b.h + 14, 'rgba(8,9,14,0.85)');
+    rect(b.x, b.y, b.w, b.h, near ? '#191b24' : '#13141b');
+    archScene(s.id, { x: b.x + 6, y: b.y + 10, w: b.w - 12, h: b.h - 16 }, near);
+    rect(b.x - 6, b.y, 6, b.h, '#20222e');
+    rect(b.x + b.w, b.y, 6, b.h, '#20222e');
+    rect(b.x - 6, b.y, 1, b.h, '#3a3e4e');
+    rect(b.x + b.w + 5, b.y, 1, b.h, '#3a3e4e');
+    rect(b.x - 2, b.y - 8, b.w + 4, 8, '#2a2d3a');
+    rect(b.x + 14, b.y - 14, b.w - 28, 6, '#2a2d3a');
+    rect(b.x, b.y, b.w, 1, near ? c : '#2a2d3a');
+    // the pennant over the door
+    rect(cx - 12, 32, 24, 30, 'rgba(0,0,0,0.4)');
+    rect(cx - 9, 32, 18, 24, c + '55');
+    rect(cx - 9, 32, 18, 1, c + 'cc');
+    // the name hangs on the door itself, clear of the HUD
+    rect(cx - 46, b.y + 2, 92, 20, 'rgba(6,7,11,0.82)');
+    rect(cx - 46, b.y + 2, 92, 1, near ? c : 'rgba(255,255,255,0.10)');
+    text(s.label, cx, b.y + 5, s.label.length > 14 ? 5 : 6, near ? '#ffe6a8' : '#9aa3b2', 'center');
+    text(s.sub, cx, b.y + 13, 5, near ? c : '#5f6879', 'center');
+    icon(s.id, cx, b.y + 96, 2.2, near);
+    try { hvGlow(cx, FLOOR_Y - 4, 62, c, near ? 0.12 : 0.05); } catch (e) { /* ignore */ }
+  }
+
+  // the door at the far end: the road out, or the way back to the fight
+  function drawExitArch() {
+    const x = EXIT_X;
+    const y = FLOOR_Y;
+    const back = !!returnState;
+    rect(x - 36, y - 122, 72, 122, '#0a0b12');
+    rect(x - 30, y - 116, 60, 116, back ? '#1b2a1c' : '#161820');
+    rect(x - 30, y - 116, 60, 4, back ? '#7fd2a0' : '#3a3e4e');
+    ctx.globalAlpha = 0.26 + Math.sin(t * 2.2) * 0.1;
+    rect(x - 24, y - 108, 48, 104, back ? '#9fe86a' : '#ffd76a');
+    ctx.globalAlpha = 1;
+    rect(x - 34, y - 128, 68, 12, '#241e16');
+    rect(x - 34, y - 128, 68, 1, back ? '#b6ff9a' : '#e8bd63');
+    text(back ? 'RETURN TO THE GAME' : 'THE ROAD OUT', x, y - 126, 5, back ? '#b6ff9a' : '#e8bd63', 'center');
+    try { hvGlow(x, y - 20, 46, back ? '#9fe86a' : '#ffd76a', 0.12); } catch (e) { /* ignore */ }
+  }
+
+  function drawWorldPrompts() {
+    const near = stationNear();
+    if (near) {
+      rect(folkX(near) - 12, FLOOR_Y - 82, 24, 10, 'rgba(6,8,12,0.75)');
+      text('E', folkX(near), FLOOR_Y - 81, 7, '#ffe6a8', 'center');
+    }
+    if (atExit()) {
+      rect(EXIT_X - 12, FLOOR_Y - 148, 24, 10, 'rgba(6,8,12,0.75)');
+      text('E', EXIT_X, FLOOR_Y - 147, 7, '#b6ff9a', 'center');
+    }
+  }
+
+  // the screen furniture: what can be used here, the way out, the name
+  function drawHallUI() {
+    const g = GAME;
+    const touch = (typeof TOUCH_UI !== 'undefined' && TOUCH_UI);
+    const use = touch ? 'USE' : 'E';
+    const near = stationNear();
+    let prompt = '';
+    if (talk) prompt = (touch ? 'TAP USE' : 'ENTER') + '  ·  SAY MORE';
+    else if (atExit()) prompt = use + '  ·  ' + (returnState ? 'RETURN TO THE GAME' : 'LEAVE THE KEEP');
+    else if (near) prompt = use + '  ·  TALK TO ' + FOLK[near.id].name;
+    if (prompt) {
+      const w = (typeof textWidth === 'function' ? textWidth(prompt, 7) : 160) + 16;
+      rect(8, H - 50, w, 18, 'rgba(6,8,12,0.86)');
+      rect(8, H - 50, 2, 18, '#e8bd63');
+      text(prompt, 14, H - 45, 7, '#ffe6a8');
     }
 
-    // header
-    rect(0, 0, W, 26, 'rgba(4,5,9,0.78)');
-    rect(0, 26, W, 1, 'rgba(232,189,99,0.28)');
-    text('THE HOLLOW KEEP', 18, KEEP_TITLE_Y - 2, 13, '#f0cd7c');
-    const sv = window.__save;
-    const n = (sv && sv.active) ? sv.active() : 0;
-    text((n ? 'SLOT ' + n + '  ·  ' : '') + (GAME.run ? (GAME.run.gold | 0) : 0) + ' GOLD',
-      W - 18, KEEP_TITLE_Y + 2, 8, '#e8bd63', 'right');
-    text(knightName().toUpperCase() + '\'S HOME  ·  ' + felled().length + ' OF 13 KINGS FELLED', W - 18, KEEP_TITLE_Y + 16, 6, '#6f7a90', 'right');
-
-    // footer
     rect(18, H - 22, W - 36, 1, 'rgba(120,132,156,0.2)');
-    text(returnState
-      ? ('ESC RETURNS TO LEVEL ' + ((GAME.levelIndex | 0) + 1) + '  ·  EXACTLY WHERE YOU LEFT')
-      : ((typeof TOUCH_UI !== 'undefined' && TOUCH_UI)
-        ? 'TAP AN ARCH TO ENTER  ·  TAP NAME TO RENAME'
-        : 'LEFT / RIGHT WALK   ENTER USE   N NAME   ESC LEAVE'),
-      18, H - 15, 6, returnState ? '#ffd76a' : '#6f7a90');
+    const hint = returnState
+      ? ('ESC RETURNS TO LEVEL ' + ((g.levelIndex | 0) + 1) + '  ·  THE DOOR OUT IS AT THE FAR END')
+      : (touch ? 'WALK WITH THE PADS  ·  TAP USE AT A KEEPER' : 'A / D WALK   E TALK   ESC LEAVE');
+    text(hint, 18, H - 15, 6, returnState ? '#ffd76a' : '#6f7a90');
+
     rect(NAME_BTN.x, NAME_BTN.y, NAME_BTN.w, NAME_BTN.h, 'rgba(143,216,255,0.10)');
     rect(NAME_BTN.x, NAME_BTN.y, NAME_BTN.w, 1, 'rgba(143,216,255,0.5)');
     text('NAME  N', NAME_BTN.x + NAME_BTN.w / 2, NAME_BTN.y + 5, 6, '#8fd8ff', 'center');
@@ -1024,19 +1273,17 @@
       rect(RETURN_BTN.x, RETURN_BTN.y, RETURN_BTN.w, 1, 'rgba(159,232,106,0.75)');
       text('RETURN TO GAME', RETURN_BTN.x + RETURN_BTN.w / 2, RETURN_BTN.y + 5, 6, '#b6ff9a', 'center');
     } else {
-      rect(530, H - 20, 92, 16, 'rgba(232,189,99,0.12)');
-      rect(530, H - 20, 92, 1, 'rgba(232,189,99,0.5)');
-      text('LEAVE  ESC', 576, H - 16, 6, '#e8bd63', 'center');
+      rect(RETURN_BTN.x, RETURN_BTN.y, RETURN_BTN.w, RETURN_BTN.h, 'rgba(232,189,99,0.12)');
+      rect(RETURN_BTN.x, RETURN_BTN.y, RETURN_BTN.w, 1, 'rgba(232,189,99,0.5)');
+      text('LEAVE THE KEEP  ESC', RETURN_BTN.x + RETURN_BTN.w / 2, RETURN_BTN.y + 5, 6, '#e8bd63', 'center');
     }
 
     if (noticeT > 0 && notice) {
       const w = (typeof textWidth === 'function' ? textWidth(notice, 7) : 140) + 20;
-      rect(W / 2 - w / 2, H - 44, w, 15, 'rgba(6,8,12,0.9)');
-      rect(W / 2 - w / 2, H - 44, w, 1, '#e8bd63');
-      text(notice, W / 2, H - 40, 7, '#ffe6a8', 'center');
+      rect(W / 2 - w / 2, H - 76, w, 15, 'rgba(6,8,12,0.9)');
+      rect(W / 2 - w / 2, H - 76, w, 1, '#e8bd63');
+      text(notice, W / 2, H - 72, 7, '#ffe6a8', 'center');
     }
-
-    if (panel) drawPanel();
   }
 
   // ---------------------------------------------------------------- panels
@@ -1466,11 +1713,26 @@
     get savedEnemies() { return returnState ? returnState.enemies.length : 0; },
     stations: () => STATIONS.map(s => s.id),
     get isOpen() { return open; },
-    get station() { return STATIONS[sel].id; },
-    set station(v) {
-      const i = STATIONS.findIndex(s => s.id === v);
-      if (i >= 0) { sel = i; walk = archX(i); }
+    get station() {
+      const s = stationNear();
+      return s ? s.id : STATIONS[0].id;
     },
+    set station(v) {
+      const s = STATIONS.find(x => x.id === v);
+      const p = GAME.player;
+      if (!s || !p) return;
+      p.x = folkX(s) - p.w / 2;
+      p.y = FLOOR_Y - p.h;
+      p.vx = 0;
+      p.vy = 0;
+      p.state = 'idle';
+      GAME.cam.x = clamp(p.x - W * 0.45, 0, HALL_W - W);
+    },
+    get hall() { return { width: HALL_W, floor: FLOOR_Y, exit: EXIT_X, reach: REACH }; },
+    get x() { return GAME.player ? GAME.player.x : 0; },
+    get talking() { return talk ? talk.id : null; },
+    talkTo: id => startTalk(STATIONS.find(s => s.id === id)),
+    folkAt: id => { const s = STATIONS.find(x => x.id === id); return s ? folkX(s) : 0; },
     get panel() { return panel; },
     openPanel,
     back: panelBack,
