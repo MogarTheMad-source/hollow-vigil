@@ -17,8 +17,42 @@
   let back = null;            // snapshot of the run we return to
   let killer = null;          // { obj, boss } that landed the fatal blow
   let pendingBoss = null;     // boss that owns the projectile being updated
-  let buff = 0;
   let choice = 0;
+
+  // The gift belongs to one knight. It lives on that knight's run so a save,
+  // a level change or the Keep cannot lose it. Death writes it off.
+  function knightRun(g, p) {
+    if (!p) return null;
+    if (p.run) return p.run;
+    return (g && p === g.player) ? g.run : null;
+  }
+
+  function hasBuff(g, p) {
+    const q = p || (g && g.player);
+    if (!q) return false;
+    if (q.guestPack && q.guestPack.odinBuff) return true;
+    if (q.odinBuff) return true;
+    const r = knightRun(g, q);
+    return !!(r && r.odinBuff);
+  }
+
+  function setBuff(g, p, on) {
+    const q = p || (g && g.player);
+    if (!q) return false;
+    q.odinBuff = !!on;
+    if (q.guestPack) q.guestPack.odinBuff = !!on;
+    const r = knightRun(g, q);
+    if (r) r.odinBuff = !!on;
+    return !!on;
+  }
+
+  function clearDeadBuffs(g) {
+    if (!g) return;
+    for (const q of [g.player, g.p2, g.p3, g.p4]) {
+      if (!q || (!q.dead && q.hp > 0)) continue;
+      if (hasBuff(g, q)) setBuff(g, q, false);
+    }
+  }
 
   const OFFERS = [
     { id: 'stay', label: 'STAY  ·  FIGHT ODIN', note: 'HARDER  ·  +70% DAMAGE IF YOU WIN' },
@@ -249,7 +283,7 @@
   }
 
   function odinDown(g) {
-    buff = BUFF;
+    setBuff(g, g.player, true);
     stage = 'odin-done';
     say('bossdie');
     wakeUp(g, true, 'THE ALLFATHER FALLS');
@@ -269,9 +303,7 @@
   function leave(g) {
     g = g || GAME;
     if (stage !== 'thor-done') return false;
-    const keep = buff;
     wakeUp(g, true, 'YOU WAKE WHERE YOU FELL');
-    buff = keep;
     return true;
   }
 
@@ -281,6 +313,7 @@
     const p = target || (g && g.player);
     const before = p ? p.hp : 0;
     const out = baseDamagePlayer(g, dmg, srcX, target);
+    if (p && (p.dead || p.hp <= 0)) setBuff(g, p, false);
     if (out && p && p.hp < before) {
       const b = g.boss;
       if (pendingBoss && !pendingBoss.dead) killer = { obj: pendingBoss, boss: true };
@@ -321,6 +354,8 @@
 
   const basePlayerDie = playerDie;
   playerDie = function (g) {
+    // only the knight who fell loses the gift
+    clearDeadBuffs(g);
     if (stage) {
       // falling in the hall costs the chance, not your gear
       wakeUp(g, false, 'YOU FALL IN THE HALL');
@@ -332,7 +367,6 @@
       if (enter(g)) return;
     }
     killer = null;
-    buff = 0;
     basePlayerDie(g);
   };
 
@@ -348,16 +382,18 @@
   };
 
   const baseDamageEnemy = damageEnemy;
-  damageEnemy = function (g, e, dmg) {
+  damageEnemy = function (g, e, dmg, srcX, crit, src) {
     const a = Array.prototype.slice.call(arguments);
-    if (buff > 0 && dmg > 0) a[2] = Math.round(dmg * (1 + buff));
+    const who = src || window.__hitSource || (g && g.player);
+    if (dmg > 0 && hasBuff(g, who)) a[2] = Math.round(dmg * (1 + BUFF));
     return baseDamageEnemy.apply(null, a);
   };
 
   const baseDamageBoss = damageBoss;
-  damageBoss = function (g, b, dmg) {
+  damageBoss = function (g, b, dmg, srcX, crit, src) {
     const a = Array.prototype.slice.call(arguments);
-    if (buff > 0 && dmg > 0) a[2] = Math.round(dmg * (1 + buff));
+    const who = src || window.__hitSource || (g && g.player);
+    if (dmg > 0 && hasBuff(g, who)) a[2] = Math.round(dmg * (1 + BUFF));
     return baseDamageBoss.apply(null, a);
   };
 
@@ -574,6 +610,7 @@
       return;
     }
     baseUpdate(dt);
+    clearDeadBuffs(GAME);
   };
 
   const baseDrawEnemy = drawEnemy;
@@ -594,8 +631,9 @@
     const g = GAME;
     if (!g || !g.level) return;
     if (g.mode === 'vh') { drawOffer(g); return; }
-    if (buff > 0 && g.mode === 'play' && g.player && !g.player.dead) {
-      const p = g.player;
+    if (g.mode !== 'play') return;
+    for (const p of [g.player, g.p2, g.p3, g.p4]) {
+      if (!p || p.dead || !hasBuff(g, p)) continue;
       ctx.save();
       ctx.globalAlpha = 0.85;
       text('+70%', p.x + p.w / 2, p.y - 16, 6, '#ffd76a', 'center');
@@ -613,7 +651,6 @@
   // a new run clears the gift
   const baseStartNewGame = startNewGame;
   startNewGame = function () {
-    buff = 0;
     stage = null;
     back = null;
     killer = null;
@@ -625,7 +662,10 @@
     stay: (g) => stay(g || GAME),
     leave: (g) => leave(g || GAME),
     get stage() { return stage; },
-    get buff() { return buff; },
+    get buff() { return hasBuff(GAME, GAME.player) ? BUFF : 0; },
+    has: (g, p) => hasBuff(g || GAME, p || GAME.player),
+    grant: (g, p) => setBuff(g || GAME, p || (g || GAME).player, true),
+    clear: (g, p) => setBuff(g || GAME, p || (g || GAME).player, false),
     get choice() { return choice; },
     set choice(v) { choice = v; },
     get killer() { return killer; },

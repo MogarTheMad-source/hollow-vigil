@@ -175,7 +175,7 @@ function castEffect(g, p) {
       x: p.x + p.w / 2 + p.face * 10, y: p.y + p.h / 2 - 2,
       vx: p.face * 350, vy: 0, r: 5,
       dmg: Math.round(sp.dmg + st.dmg * 0.8),
-      color: sp.color, team: 'player', life: 1.8, solid: true
+      color: sp.color, team: 'player', life: 1.8, solid: true, src: p
     });
   } else if (sp.id === 'nova') {
     const cx = p.x + p.w / 2, cy = p.y + p.h / 2;

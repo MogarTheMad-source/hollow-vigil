@@ -31,7 +31,7 @@
         proj(g, {
           x: p.x + p.w / 2 + p.face * 10, y: p.y + p.h / 2 - 2 + k * 4,
           vx: p.face * 440, vy: k * 46, r: 3,
-          dmg: dmg, color: sp.color, team: 'player', life: 1.1, solid: true
+          dmg: dmg, color: sp.color, team: 'player', life: 1.1, solid: true, src: p
         });
       }
       spark(g, p.x + p.w / 2 + p.face * 10, p.y + p.h / 2, 8, sp.color, 90, 0.3);
@@ -57,8 +57,8 @@
             life: 0.3, max: 0.3, color: sp.color, size: 2, grav: 0
           });
         }
-        if (t === g.boss) damageBoss(g, t, dmg, cx, false);
-        else damageEnemy(g, t, dmg, cx, false);
+        if (t === g.boss) damageBoss(g, t, dmg, cx, false, p);
+        else damageEnemy(g, t, dmg, cx, false, p);
         fx = tx; fy = ty;
       }
       g.shake = Math.max(g.shake, 4);
@@ -69,9 +69,9 @@
       const dmg = Math.round(sp.dmg + st.dmg * 0.5);
       let hits = 0;
       for (const e of g.enemies) {
-        if (!e.dead && overlap(box, e)) { damageEnemy(g, e, dmg, cx, false); hits++; }
+        if (!e.dead && overlap(box, e)) { damageEnemy(g, e, dmg, cx, false, p); hits++; }
       }
-      if (g.boss && !g.boss.dead && overlap(box, g.boss)) { damageBoss(g, g.boss, dmg, cx, false); hits++; }
+      if (g.boss && !g.boss.dead && overlap(box, g.boss)) { damageBoss(g, g.boss, dmg, cx, false, p); hits++; }
       if (!hits) {
         floatText(g, cx, p.y - 10, 'NO TARGET', sp.color, 7);
       } else {

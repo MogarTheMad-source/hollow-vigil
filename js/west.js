@@ -171,8 +171,9 @@
   }
 
   // ---------------------------------------------------------------- the revolver
-  function revolverEquipped(g) {
-    const w = g && g.run && g.run.equipped ? g.run.equipped.weapon : null;
+  function revolverEquipped(g, p) {
+    const run = (p && p.run) || (g && g.run);
+    const w = run && run.equipped ? run.equipped.weapon : null;
     return !!(w && w.base === 'revolver');
   }
 
@@ -191,10 +192,12 @@
     p.hitSet = new Set(g.enemies.concat(g.boss ? [g.boss] : []));
     const cx = p.x + p.w / 2 + p.face * 12;
     const cy = p.y + p.h * 0.45;
-    const dmg = Math.max(1, Math.round(g.stats.dmg * 1.55));
+    const dmg = (window.__firearmDamage && window.__firearmDamage.shot)
+      ? window.__firearmDamage.shot(p, 1.55)
+      : Math.max(1, Math.round(g.stats.dmg * 1.55));
     proj(g, {
       x: cx, y: cy, vx: p.face * 760, vy: rand(-14, 14),
-      r: 2, dmg, color: '#ffe6a8', team: 'player',
+      r: 2, dmg, color: '#ffe6a8', team: 'player', src: p,
       life: 0.9, solid: true, kind: 'bullet'
     });
     spark(g, cx, cy, 9, '#ffe6a8', 150, 0.18);
@@ -505,13 +508,13 @@
 
   const baseStartAttack = startAttack;
   startAttack = function (g, p, type) {
-    if (revolverEquipped(g)) { fire(g, p); return; }
+    if (revolverEquipped(g, p)) { fire(g, p); return; }
     baseStartAttack(g, p, type);
   };
 
   const baseStartCast = startCast;
   startCast = function (g, p) {
-    if (revolverEquipped(g)) { fire(g, p); return; }
+    if (revolverEquipped(g, p)) { fire(g, p); return; }
     baseStartCast(g, p);
   };
 

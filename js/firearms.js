@@ -32,6 +32,50 @@
   // the HUD (an earlier script) asks this at draw time
   window.firearmEquipped = firearmEquipped;
 
+  // ---------------------------------------------------------------- progression
+  // Every firearm carries the same lifetime bonus: +0.3 damage for each boss
+  // the character has beaten. It is read from the saved boss count and is never
+  // written into the weapon, so a new gun gets the whole history at once.
+  const BOSS_STEP = 0.3;
+
+  function bossesFor(p) {
+    if (p && p.guestPack && Number.isFinite(Number(p.guestPack.bosses))) {
+      return Math.max(0, Math.floor(Number(p.guestPack.bosses)));
+    }
+    try {
+      if (window.__ng && window.__ng.state) return Math.max(0, window.__ng.state().bosses | 0);
+    } catch (e) { /* a test or an older page may not have New Game+ */ }
+    return 0;
+  }
+
+  // The melee boss boon already sits in the knight's damage stat. A firearm
+  // leaves that one term out and uses its own flat rule instead; gear, relics
+  // and every other damage modifier still count exactly as before.
+  function baseDamageFor(g, p) {
+    const st = (p && p.stats) || (g && g.stats) || { dmg: 1 };
+    let boon = 0;
+    if (p && p.guestPack && p.guestPack.boons) boon = Number(p.guestPack.boons.dmg) || 0;
+    else {
+      const run = runOf(g, p);
+      boon = (run && run.boons && Number(run.boons.dmg)) || 0;
+    }
+    return Math.max(0, (Number(st.dmg) || 0) - Math.max(0, boon));
+  }
+
+  // Keep the gun's shipped base damage as an integer. The lifetime bonus is
+  // added in tenths, so 20 bosses add exactly 6.0 and never 5.999999.
+  function shotDamage(g, p, coefficient) {
+    const base = Math.round(baseDamageFor(g, p) * (coefficient || 1));
+    return Math.max(0.1, Math.round((base + bossesFor(p) * BOSS_STEP) * 10) / 10);
+  }
+
+  window.__firearmDamage = {
+    bossesFor: p => bossesFor(p),
+    baseFor: p => baseDamageFor(GAME, p),
+    shot: (p, coefficient) => shotDamage(GAME, p, coefficient),
+    step: BOSS_STEP
+  };
+
   // The MA5 is a full-auto rifle: one timer per knight. A held trigger keeps
   // feeding rounds at a steady rate; a released trigger stops on the next
   // frame, so nothing is queued after the button comes up.
@@ -107,7 +151,7 @@
 
     const cx = p.x + p.w / 2 + p.face * 12;
     const cy = p.y + p.h * 0.45;
-    const dmg = Math.max(1, Math.round(g.stats.dmg * spec.dmg));
+    const dmg = shotDamage(g, p, spec.dmg);
     const mid = (spec.pellets - 1) / 2;
     for (let k = 0; k < spec.pellets; k++) {
       const a = (k - mid) * spec.spread + rand(-spec.jitter, spec.jitter);
@@ -115,7 +159,7 @@
         x: cx, y: cy,
         vx: Math.cos(a) * p.face * spec.speed,
         vy: Math.sin(a) * spec.speed,
-        r: 2, dmg: dmg, color: spec.color, team: 'player',
+        r: 2, dmg: dmg, color: spec.color, team: 'player', src: p,
         life: spec.life, solid: true, kind: 'pellet'
       });
     }
@@ -215,6 +259,9 @@
 
   window.__guns = {
     isFirearm: isFirearm,
+    damageFor: (p, coefficient) => shotDamage(GAME, p || GAME.player, coefficient),
+    bossesFor: p => bossesFor(p || GAME.player),
+    step: BOSS_STEP,
     equipped: () => firearmEquipped(GAME),
     shoot: () => shoot(GAME, GAME.player),
     label: syncLabels,

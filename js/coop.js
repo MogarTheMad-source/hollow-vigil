@@ -78,7 +78,9 @@
       }),
       stats: clone(st),
       maxHp: maxHpFor(run, st),
-      maxMp: 70 + ((run.boons && run.boons.mana) || 0) + st.mana
+      maxMp: 70 + ((run.boons && run.boons.mana) || 0) + st.mana,
+      bosses: (window.__ng && window.__ng.state) ? (window.__ng.state().bosses | 0) : 0,
+      odinBuff: !!run.odinBuff
     };
   }
 
@@ -100,6 +102,7 @@
     p2.mp = first ? p2.maxMp : Math.min(p2.mp || p2.maxMp, p2.maxMp);
     p2.ng = guestPack.ng | 0;
     p2.slots = guestPack.slots | 0;
+    p2.odinBuff = !!guestPack.odinBuff;
     if (guestPack.name) p2.name = String(guestPack.name).slice(0, 18);
   }
 
@@ -682,6 +685,13 @@
     if (s.n2) g.player.name = s.n2;
     if (s.p1) applyPlayer(other, s.p1);
     if (s.p2) applyPlayer(g.player, s.p2);
+    // this guest fell in the host's world: the buff ends here and in the
+    // character waiting back home. The host's own knight is untouched.
+    if (s.p2 && s.p2.d) {
+      if (g.run) g.run.odinBuff = false;
+      if (GAME.player) GAME.player.odinBuff = false;
+      if (guestHome && guestHome.run) guestHome.run.odinBuff = false;
+    }
 
     g.enemies = (s.en || []).map(d => {
       const e = createEnemy(d.t, d.x, d.y, g.levelIndex);
@@ -799,6 +809,10 @@
       p2.downT = g.time;
       banner('PLAYER 2 IS DOWN', 'STAND BESIDE THEM TO REVIVE', '#ff9a6a');
       say('die');
+    }
+    if (p2.dead) {
+      p2.odinBuff = false;
+      if (p2.guestPack) p2.guestPack.odinBuff = false;
     }
     if (!p2.dead) p2.downT = 0;
 
