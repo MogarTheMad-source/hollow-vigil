@@ -54,14 +54,16 @@
     const ledges = [];
     let x = 0;
     for (let i = 0; i < LENS.length; i++) {
-      const seg = { x: x, y: GROUND, w: LENS[i], h: 74, g: true };
+      // one plain jump at a run carries the knight about 68 px. Every pit is
+      // 40, well inside that reach, and the road keeps the room the old, wider
+      // pit took: the far edge of every pit, the course length and the chase
+      // timing all stay exactly where they were.
+      const pit = i < LENS.length - 1 ? 92 + ((i * 37) % 3) * 18 : 0;
+      const seg = { x: x, y: GROUND, w: LENS[i] + (pit ? pit - 40 : 0), h: 74, g: true };
       grounds.push(seg);
       plats.push(seg);
-      x += LENS[i];
+      x = seg.x + seg.w;
       if (i < LENS.length - 1) {
-        // one plain jump at a run carries the knight about 68 px. Every gap
-        // stays well inside that reach so the leap is tight, never impossible,
-        // and the far edge is a real landing, not a scrape.
         const gap = 40;
         gaps.push({ x: x, w: gap });
         // a broken road slab over some gaps: the safe line, or the fast line
