@@ -1,545 +1,389 @@
-/* Hollow Vigil: Xbox controller support.
-   The same code runs on a computer, a phone and a tablet.
-   The pad feeds the same input helpers the keyboard uses, so every
-   action keeps working when the player rebinds keys.
-   Every pad button can be mapped from the pause screen (js/padmap.js).
-
-   Default Xbox map:
-     A jump · X attack · B roll · Y cast · LT item · RT heavy attack
-     LB interact · VIEW armaments · MENU pause
-     Left stick / D-pad move · D-pad, LB, RB, A and B drive the menus.
-     In play: D-pad down swaps the spell, D-pad up swaps the summon,
-     Y+X together calls the summon. */
-(function () {
-  if (typeof navigator === 'undefined' || !navigator.getGamepads) return;
-
-  const DEAD = 0.28;          // stick drift never moves the knight
-  const STORE = 'hv-pad-v1';
-
-  // button indexes on a standard Xbox pad
-  // 0 A  1 B  2 X  3 Y  4 LB  5 RB  6 LT  7 RT  8 VIEW  9 MENU  10 LS  11 RS
-  const DEFAULTS = {
-    jump: 0, roll: 1, light: 2, heavy: 7, cast: 3,
-    flask: 6, interact: 4, ability: 10, build: 8, pause: 9
-  };
-  const MAP = Object.assign({}, DEFAULTS);
-
-  // the map the first controller build saved. A player who never changed it
-  // gets the new Xbox layout; a custom map is kept.
-  const OLD_DEFAULTS = {
-    jump: 0, roll: 1, light: 2, heavy: 3, cast: 4, flask: 5, interact: 6, build: 8, pause: 9
-  };
-
-  function store() {
-    try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; }
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="Hollow Vigil" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="theme-color" content="#07080c" />
+<meta name="description" content="Hollow Vigil - a hard souls-like side-scroller. 13 levels, a boss at the end of each. Your gear is never lost." />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<title>Hollow Vigil</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --btn: clamp(58px, 15vmin, 76px);
+    --gap: clamp(18px, 4.2vmin, 26px);
+    --edge: max(14px, env(safe-area-inset-bottom));
+    --side: max(14px, env(safe-area-inset-left));
+    --top: max(8px, env(safe-area-inset-top));
   }
 
-  function writeMap() {
-    const s = store();
-    if (!s) return;
-    try { s.setItem(STORE, JSON.stringify(MAP)); } catch (e) { /* private mode */ }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    position: fixed;
+    inset: 0;
+    overscroll-behavior: none;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    background: #05060a;
+    color: #c3cad8;
+    font-family: "Courier New", monospace;
   }
 
-  function readMap() {
-    const s = store();
-    if (!s) return;
-    try {
-      const raw = s.getItem(STORE);
-      if (!raw) return;
-      const o = JSON.parse(raw);
-      let old = true;
-      for (const k in OLD_DEFAULTS) if (o[k] !== OLD_DEFAULTS[k]) old = false;
-      if (old) {
-        for (const k in DEFAULTS) MAP[k] = DEFAULTS[k];
-        writeMap();
-        return;
-      }
-      for (const k in DEFAULTS) {
-        const v = o[k];
-        if (typeof v === 'number' && v >= 0 && v <= 15) MAP[k] = v;
-      }
-    } catch (e) { /* keep defaults */ }
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 18%, #191a24 0%, #05060a 66%);
   }
-  readMap();
 
-  const prev = {};
-  const was = { up: false, down: false, left: false, right: false };
-  const tap = { up: false, down: false, left: false, right: false };
-  const pad = {
-    left: false, right: false, up: false, down: false,
-    dpadLeft: false, dpadRight: false,
-    jumpHeld: false, jump: false, light: false, heavy: false, roll: false,
-    cast: false, flask: false, interact: false, ability: false, build: false, pause: false,
-    prevTab: false, nextTab: false, axisX: 0, axisY: 0
-  };
-  let connected = false;
-  let polled = false;         // did this frame already read the pad?
-  let swapped = readSwap();   // which pad belongs to Player 1
-  const padB = {
-    left: false, right: false, up: false, down: false,
-    jumpHeld: false, jump: false, light: false, heavy: false, roll: false,
-    cast: false, flask: false, interact: false, ability: false, build: false, pause: false,
-    axisX: 0, axisY: 0
-  };
-  const prevB = {};
-  let connectedB = false;
-  let lastGpB = null;
-  let buildSel = -1;          // armaments row picked with the pad; -1 = not used
-  let pauseSel = 0;           // pause screen: index into __pausemenu.options()
-  let lastGp = null;          // the pad read this frame, for the mapping screen
-  let bothHeld = false;       // Y+X together: call the summon
+  #frame {
+    position: relative;
+    width: min(100vw, calc(100dvh * 16 / 9));
+    aspect-ratio: 16 / 9;
+    max-height: 100dvh;
+    box-shadow: 0 0 0 1px #0b0d13, 0 20px 60px rgba(0, 0, 0, 0.8);
+    overflow: hidden;
+  }
 
-  function clear() {
-    for (const k in pad) {
-      if (k === 'axisX' || k === 'axisY') pad[k] = 0;
-      else pad[k] = false;
+  #game {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    background: #0a0b10;
+    touch-action: none;
+    cursor: crosshair;
+  }
+
+  /* ---------- overlay controls ---------- */
+  .pad {
+    position: absolute;
+    inset: 0;
+    display: none;
+    pointer-events: none;
+    z-index: 12;
+  }
+  body.has-touch[data-mode="play"] .pad { display: block; }
+
+  .cluster {
+    position: absolute;
+    bottom: var(--edge);
+    display: grid;
+    gap: var(--gap);
+    pointer-events: none;
+  }
+  .cluster.left {
+    left: var(--side);
+    grid-auto-flow: column;
+  }
+  .cluster.right {
+    right: max(14px, env(safe-area-inset-right));
+    grid-template-columns: repeat(3, var(--btn));
+    row-gap: calc(var(--gap) * 1.25);
+  }
+
+  /* portrait: the game band is short, so keep the pad in proportion */
+  @media (orientation: portrait) {
+    :root {
+      --btn: clamp(44px, 11.5vw, 58px);
+      --gap: clamp(12px, 3.2vw, 18px);
     }
   }
 
-  function clearB() {
-    for (const k in padB) {
-      if (k === 'axisX' || k === 'axisY') padB[k] = 0;
-      else padB[k] = false;
-    }
-    lastGpB = null;
+  .pad button, .hud-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid rgba(200, 215, 240, 0.22);
+    background: rgba(9, 12, 19, 0.55);
+    color: #dfe6f5;
+    font-family: inherit;
+    font-weight: bold;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    pointer-events: auto;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
   }
 
-  function readSwap() {
-    try { return localStorage.getItem('hv-coop-pads') === '1'; } catch (e) { return false; }
+  .pad button {
+    width: var(--btn);
+    height: var(--btn);
+    font-size: calc(var(--btn) * 0.21);
+    letter-spacing: 0.5px;
+    line-height: 1;
+  }
+  .pad button.arrow { font-size: calc(var(--btn) * 0.4); }
+  .pad button.primary {
+    border-color: rgba(232, 189, 99, 0.45);
+    background: rgba(60, 44, 20, 0.55);
+    color: #ffe6b0;
+  }
+  .pad button.pressed,
+  .hud-btn.pressed {
+    background: rgba(232, 189, 99, 0.3);
+    border-color: rgba(232, 189, 99, 0.8);
+    transform: scale(0.94);
   }
 
-  function writeSwap() {
-    try { localStorage.setItem('hv-coop-pads', swapped ? '1' : '0'); } catch (e) { /* private mode */ }
+  .hud-btn {
+    position: absolute;
+    top: var(--top);
+    height: 38px;
+    padding: 0 13px;
+    font-size: 11px;
+    display: none;
+    z-index: 14;
+    border-radius: 10px;
+  }
+  .hud-btn.pause { right: max(10px, env(safe-area-inset-right)); }
+  .hud-btn.menu { right: calc(max(10px, env(safe-area-inset-right)) + 62px); }
+  .hud-btn.spell { right: calc(max(10px, env(safe-area-inset-right)) + 142px); }
+
+  body.has-touch[data-mode="play"] .hud-btn.spell,
+  body.has-touch[data-mode="play"] .hud-btn.menu,
+  body.has-touch[data-mode="play"] .hud-btn.pause { display: flex; }
+  body.has-touch[data-mode="build"] .hud-btn.menu { display: flex; }
+  body.has-touch[data-mode="paused"] .hud-btn.pause { display: flex; }
+
+  /* sits in the empty band around the game, so it never covers a control */
+  #rotate {
+    position: fixed;
+    top: calc(env(safe-area-inset-top) + 10px);
+    left: 50%;
+    transform: translateX(-50%);
+    display: none;
+    padding: 6px 12px;
+    font-size: 11px;
+    letter-spacing: 1px;
+    color: #8b93a6;
+    background: rgba(8, 10, 16, 0.75);
+    border: 1px solid #232838;
+    border-radius: 999px;
+    z-index: 16;
+    pointer-events: none;
+  }
+  body.has-touch[data-mode="play"] #rotate { display: block; }
+  @media (orientation: landscape) {
+    #rotate { display: none !important; }
   }
 
-  // two pads, two knights: the first connected pad is Player 1, the next is
-  // Player 2. Swapping hands the two pads over without unplugging anything.
-  function padList() {
-    try {
-      const list = navigator.getGamepads ? navigator.getGamepads() : [];
-      const out = [];
-      for (let i = 0; i < list.length; i++) {
-        const gp = list[i];
-        if (gp && (gp.connected === undefined || gp.connected !== false)) out.push(gp);
-      }
-      return out;
-    } catch (e) { return []; }
+  /* ---------- home screen app ---------- */
+  #install {
+    position: absolute;
+    top: var(--top);
+    left: var(--side);
+    z-index: 15;
+    height: 34px;
+    padding: 0 13px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    color: #ffe6b0;
+    background: rgba(60, 44, 20, 0.62);
+    border: 1px solid rgba(232, 189, 99, 0.55);
+    border-radius: 10px;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    touch-action: manipulation;
   }
+  #install.show { display: flex; }
+  #install:active { transform: scale(0.95); }
+  /* never sit on top of the health bar while playing */
+  body[data-mode="play"] #install { display: none !important; }
 
-  function firstPad() {
-    const list = padList();
-    if (!list.length) return null;
-    return list[swapped && list.length > 1 ? 1 : 0];
+  #hint {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--edge) + 4px);
+    transform: translateX(-50%);
+    max-width: 88%;
+    padding: 7px 12px;
+    font-size: 11px;
+    line-height: 1.4;
+    letter-spacing: 0.5px;
+    text-align: center;
+    color: #cfd6e6;
+    background: rgba(8, 10, 16, 0.88);
+    border: 1px solid #232838;
+    border-radius: 10px;
+    z-index: 17;
+    display: none;
   }
+  #hint.show { display: block; }
 
-  function secondPad() {
-    const list = padList();
-    if (list.length < 2) return null;
-    return list[swapped ? 0 : 1];
-  }
+</style>
+</head>
+<body>
+  <div id="frame">
+    <canvas id="game" width="640" height="360" tabindex="0"></canvas>
 
-  // a pad in hand means the screen buttons are in the way
-  function markPad(on) {
-    try {
-      const b = typeof document !== 'undefined' ? document.body : null;
-      if (!b || !b.classList) return;
-      if (on) b.classList.add('pad-on');
-      else b.classList.remove('pad-on');
-    } catch (e) { /* ignore */ }
-  }
+    <button class="hud-btn spell" id="btn-spell" aria-label="Cycle spell">SPELL</button>
+    <button class="hud-btn menu" id="btn-menu" aria-label="Armaments">MENU</button>
+    <button class="hud-btn pause" id="btn-pause" aria-label="Pause">II</button>
 
-  if (typeof TOUCH_UI !== 'undefined' && TOUCH_UI &&
-      typeof document !== 'undefined' && document.head && document.head.appendChild) {
-    const style = document.createElement('style');
-    style.textContent = 'body.pad-on .pad{display:none!important}';
-    document.head.appendChild(style);
-  }
+    <div class="pad" aria-hidden="true">
+      <div class="cluster left">
+        <button class="arrow" id="btn-left" aria-label="Move left">&#9664;</button>
+        <button class="arrow" id="btn-right" aria-label="Move right">&#9654;</button>
+      </div>
+      <div class="cluster right">
+        <button id="btn-roll" aria-label="Dodge roll">ROLL</button>
+        <button id="btn-cast" aria-label="Cast spell or shoot">CAST</button>
+        <button id="btn-flask" aria-label="Drink flask">FLASK</button>
+        <button id="btn-jump" aria-label="Jump">JUMP</button>
+        <button class="primary" id="btn-attack" aria-label="Attack">ATTACK</button>
+        <button id="btn-use" aria-label="Interact">USE</button>
+      </div>
+    </div>
 
-  function held(i) {
-    const gp = lastGp;
-    if (!gp || !gp.buttons) return false;
-    const b = gp.buttons[i];
-    return !!(b && (b.pressed || b.value > 0.5));
-  }
+    <button id="install" type="button" aria-label="Install Hollow Vigil">&#8681; INSTALL</button>
+    <div id="hint" role="button" tabindex="0">Install: tap Share, then &#8220;Add to Home Screen&#8221;</div>
+  </div>
 
-  // the keyboard wins when a key is held, then the D-pad, then the stick
-  function keyboardX() {
-    const b = (window.__keys && window.__keys.binds) ? window.__keys.binds : null;
-    const l = (b && keys[b.left]) || keys.ArrowLeft || keys.KeyA;
-    const r = (b && keys[b.right]) || keys.ArrowRight || keys.KeyD;
-    return (r ? 1 : 0) - (l ? 1 : 0);
-  }
+  <div id="rotate">&#8635; rotate to landscape</div>
 
-  function poll() {
-    const g0 = (typeof GAME === 'object' && GAME) ? GAME : null;
-    const gp = firstPad();
-    lastGp = gp;
-    if (!!gp !== connected) {
-      connected = !!gp;
-      markPad(connected);
-    }
-    if (!gp) {
-      clear();
-      was.up = was.down = was.left = was.right = false;
-      tap.up = tap.down = tap.left = tap.right = false;
-      return;
-    }
-
-    const btn = i => !!(gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.5));
-    const edge = i => btn(i) && !prev[i];
-    const ax = gp.axes[0] || 0;
-    const ay = gp.axes[1] || 0;
-
-    // smooth stick: nothing inside the deadzone, a gentle ramp after it
-    const mag = Math.abs(ax);
-    pad.axisX = mag <= DEAD ? 0 : (ax < 0 ? -1 : 1) * Math.min(1, (mag - DEAD) / (1 - DEAD));
-    const magY = Math.abs(ay);
-    pad.axisY = magY <= DEAD ? 0 : (ay < 0 ? -1 : 1) * Math.min(1, (magY - DEAD) / (1 - DEAD));
-
-    const dUp = btn(12), dDown = btn(13), dLeft = btn(14), dRight = btn(15);
-    pad.dpadLeft = dLeft;
-    pad.dpadRight = dRight;
-    pad.left = dLeft || ax < -DEAD;
-    pad.right = dRight || ax > DEAD;
-    pad.up = dUp || ay < -DEAD;
-    pad.down = dDown || ay > DEAD;
-
-    // menus move one row per press, not one row per frame. The stick is left
-    // out of this on purpose, so drift cannot walk through a menu.
-    tap.left = dLeft && !was.left;
-    tap.right = dRight && !was.right;
-    tap.up = dUp && !was.up;
-    tap.down = dDown && !was.down;
-    was.left = dLeft;
-    was.right = dRight;
-    was.up = dUp;
-    was.down = dDown;
-
-    pad.jumpHeld = btn(MAP.jump);
-    pad.jump = edge(MAP.jump);
-    pad.roll = edge(MAP.roll);
-    pad.light = edge(MAP.light);
-    pad.heavy = edge(MAP.heavy);
-    pad.cast = edge(MAP.cast);
-    pad.ability = edge(MAP.ability);
-    pad.flask = edge(MAP.flask);
-    pad.interact = edge(MAP.interact);
-    pad.build = edge(MAP.build);
-    pad.pause = edge(MAP.pause);
-    // View + Menu is the event testing hold. While both are down the two
-    // normal menu presses stay out of the game.
-    if (btn(8) && btn(9)) { pad.build = false; pad.pause = false; }
-    pad.prevTab = edge(4);
-    pad.nextTab = edge(5);
-
-    // in play: D-pad down swaps the spell, D-pad up opens the summon panel,
-    // RB calls the chosen summon, and Y+X together still calls it
-    const inPlay = !!(g0 && g0.mode === 'play');
-    const both = btn(MAP.cast) && btn(MAP.light);
-    if (inPlay && tap.down && typeof mouse !== 'undefined') mouse.wheel = 1;
-    if (inPlay && tap.up && window.__summon) window.__summon.padUp(1);
-    if (inPlay && pad.nextTab && window.__summon) window.__summon.padSummon(1);
-    if (inPlay && both && !bothHeld && window.__summon) {
-      pad.cast = false;
-      window.__summon.call();
-    }
-    bothHeld = both;
-
-    for (let i = 0; i < 16; i++) prev[i] = btn(i);
-
-    // menus read these key edges directly
-    const g = g0;
-    const mode = g ? g.mode : '';
-    const playing = mode === 'play';
-    const padmap = mode === 'padmap';
-    // the summon panel is a menu of its own: D-pad steps, A picks, RB calls, B closes
-    let handedOver = false;
-    if (mode === 'summon' && window.__summon) {
-      if (tap.up) window.__summon.padUp(1);
-      if (tap.down) window.__summon.padDown(1);
-      if (pad.jump) { window.__summon.confirm(1); handedOver = true; }
-      if (pad.roll) { window.__summon.closePanel(); handedOver = true; }
-      if (pad.nextTab) window.__summon.padSummon(1);
-    }
-    if (!playing && !padmap && !handedOver) {
-      // the armaments screen picks rows in buildPad, so it gets no up/down here
-      if (mode !== 'build') {
-        if (tap.up) just.ArrowUp = true;
-        if (tap.down) just.ArrowDown = true;
-      }
-      if (tap.left) just.ArrowLeft = true;
-      if (tap.right) just.ArrowRight = true;
-      if (pad.prevTab) just.ArrowLeft = true;
-      if (pad.nextTab) just.ArrowRight = true;
-    }
-    if (!playing && !padmap && !handedOver && mode !== 'paused') {
-      // A picks, B backs out of the open menu
-      if (pad.jump) just.Enter = true;
-      if (pad.roll) just.Escape = true;
-    }
-    if (mode === 'paused' && g && g.level) {
-      const pm = window.__pausemenu;
-      const n = (pm && pm.options) ? Math.max(1, pm.options().length) : 2;
-      if (pauseSel >= n) pauseSel = 0;
-      if (tap.up || tap.down) pauseSel = (pauseSel + 1) % n;
-    }
-    if (mode === 'padmap') {
-      if (pad.pause) just.Escape = true;
-    }
-  }
-
-  // ---- armaments screen: pick a row and equip it without a mouse
-  function buildPad(g) {
-    if (!g || g.mode !== 'build' || !g.run) {
-      if (buildSel !== -1) buildSel = -1;
-      return;
-    }
-    // another knight's armaments screen belongs to that knight's pad
-    if (g.menuWho && g.menuWho !== 1) { if (buildSel !== -1) buildSel = -1; return; }
-    if (!connected) return;
-    if (tap.up || tap.down) {
-      const dir = tap.down ? 1 : -1;
-      if (buildSel < 0) {
-        buildSel = 0;
-      } else if (buildSel + dir >= 0 && buildSel + dir < 10) {
-        buildSel += dir;
-      } else if (typeof hvBuildScroll === 'function') {
-        // at the edge of the screen, keep the cursor and move the list
-        hvBuildScroll(g, dir);
-      }
-      try { sfx('swing'); } catch (e) { /* no audio */ }
-      return;
-    }
-    if (pad.jump && buildSel >= 0) {
-      // the open tab decides which rows the pad can pick
-      const rows = typeof hvBuildList === 'function' ? hvBuildList(g) : g.run.inventory.slice(0, 10);
-      const it = rows[buildSel];
-      if (it && it.kind === 'key') {
-        g.buildKeySel = it.uid;           // A selects a key item, never spends it
-        return;
-      }
-      if (it && typeof equipItem === 'function') equipItem(g, it);
-    }
-  }
-
-  // ---- the second pad: Player 2 only, never the menus, never Player 1
-  function pollB() {
-    const gp = secondPad();
-    lastGpB = gp;
-    if (!!gp !== connectedB) {
-      connectedB = !!gp;
-      if (connectedB) {
+  <script src="js/core.js"></script>
+  <script src="js/items.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/entities.js"></script>
+  <script src="js/pit.js"></script>
+  <script src="js/main.js"></script>
+  <script src="js/terrain.js"></script>
+  <script src="js/art.js"></script>
+  <script src="js/art2.js"></script>
+  <script src="js/weaponskin.js"></script>
+  <script src="js/art3.js"></script>
+  <script src="js/itemart.js"></script>
+  <script src="js/packs.js"></script>
+  <script src="js/shop.js"></script>
+  <script src="js/bosshud.js"></script>
+  <script src="js/touch.js"></script>
+  <script src="js/keymap.js"></script>
+  <script src="js/menu.js"></script>
+  <script src="js/runs.js"></script>
+  <script src="js/theme.js"></script>
+  <script src="js/pc.js"></script>
+  <script src="js/gamepad.js"></script>
+  <script src="js/rift.js"></script>
+  <script src="js/past.js"></script>
+  <script src="js/firearms.js"></script>
+  <script src="js/terminator.js"></script>
+  <script src="js/backdrops.js"></script>
+  <script src="js/spells.js"></script>
+  <script src="js/heaven.js"></script>
+  <script src="js/valhalla.js"></script>
+  <script src="js/quips.js"></script>
+  <script src="js/helmets.js"></script>
+  <script src="js/name.js"></script>
+  <script src="js/save.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="js/coop.js"></script>
+  <script src="js/party4.js"></script>
+  <script src="js/hazards.js"></script>
+  <script src="js/summon.js"></script>
+  <script src="js/companionhp.js"></script>
+  <script src="js/devmenu.js"></script>
+  <script src="js/eventtest.js"></script>
+  <script>
+    // The event diagnostic must wrap every event module, and those modules are
+    // added after the page is parsed: it loads last, when the page is ready.
+    (function () {
+      function add() {
         try {
-          if (GAME && GAME.level) GAME.banner = { text: 'PLAYER 2 PAD READY', sub: 'PAD 2 CONTROLS PLAYER 2', t: 2.4, color: '#a8ecff' };
-        } catch (e) { /* ignore */ }
+          if (document.querySelector('script[src="js/eventdiag.js"]')) return;
+          var s = document.createElement('script');
+          s.src = 'js/eventdiag.js';
+          document.body.appendChild(s);
+        } catch (e) { /* no page */ }
       }
-    }
-    if (!gp) { clearB(); return; }
+      if (document.readyState === 'complete') add();
+      else window.addEventListener('load', add);
+    })();
+  </script>
 
-    const btn = i => !!(gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.5));
-    const edge = i => btn(i) && !prevB[i];
-    const ax = gp.axes[0] || 0;
-    const ay = gp.axes[1] || 0;
-    const mag = Math.abs(ax);
-    padB.axisX = mag <= DEAD ? 0 : (ax < 0 ? -1 : 1) * Math.min(1, (mag - DEAD) / (1 - DEAD));
-    padB.axisY = ay <= DEAD && ay >= -DEAD ? 0 : (ay < 0 ? -1 : 1) * Math.min(1, (Math.abs(ay) - DEAD) / (1 - DEAD));
-    padB.left = btn(14) || ax < -DEAD;
-    padB.right = btn(15) || ax > DEAD;
-    padB.up = btn(12);
-    padB.down = btn(13);
-    padB.jumpHeld = btn(MAP.jump);
-    padB.jump = edge(MAP.jump);
-    padB.roll = edge(MAP.roll);
-    padB.light = edge(MAP.light);
-    padB.heavy = edge(MAP.heavy);
-    padB.cast = edge(MAP.cast);
-    padB.ability = edge(MAP.ability);
-    padB.flask = edge(MAP.flask);
-    padB.interact = edge(MAP.interact);
-    padB.build = edge(MAP.build);
-    padB.pause = edge(MAP.pause);
-    // Player 2's own summon controls: D-pad up opens and steps, RB calls
-    const upEdge = btn(12) && !prevB[12];
-    const downEdge = btn(13) && !prevB[13];
-    const rbEdge = btn(5) && !prevB[5];
-    const aEdge = btn(MAP.jump) && !prevB[MAP.jump];
-    const bEdge = btn(MAP.roll) && !prevB[MAP.roll];
-    for (let i = 0; i < 16; i++) prevB[i] = btn(i);
-    if (window.__summon && GAME && (GAME.mode === 'play' || GAME.mode === 'summon')) {
-      if (upEdge) window.__summon.padUp(2);
-      if (downEdge) window.__summon.padDown(2);
-      if (rbEdge) window.__summon.padSummon(2);
-      if (GAME.mode === 'summon') {
-        if (aEdge) window.__summon.confirm(2);
-        if (bEdge) window.__summon.closePanel();
+  <script>
+    // Home screen app: install button, iPhone hint, offline cache.
+    (function () {
+      var installBtn = document.getElementById('install');
+      var hint = document.getElementById('hint');
+      var installPrompt = null;
+
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        installPrompt = e;
+        if (installBtn) installBtn.classList.add('show');
+      });
+
+      window.addEventListener('appinstalled', function () {
+        installPrompt = null;
+        if (installBtn) installBtn.classList.remove('show');
+        if (hint) hint.classList.remove('show');
+      });
+
+      if (installBtn) {
+        installBtn.addEventListener('click', function () {
+          if (!installPrompt) return;
+          installPrompt.prompt();
+          installPrompt.userChoice.then(function () {
+            installPrompt = null;
+            installBtn.classList.remove('show');
+          }).catch(function () {});
+        });
       }
-    }
-  }
 
-  // add the pad to whatever the keyboard already does
-  function wrap(name, fn) {
-    const base = K[name];
-    K[name] = () => (typeof base === 'function' ? base() : false) || fn();
-  }
-  // the keyboard wins: an opposite stick must not cancel a held key
-  const baseLeft = K.left, baseRight = K.right;
-  K.left = () => baseLeft() || (keyboardX() === 0 && pad.left);
-  K.right = () => baseRight() || (keyboardX() === 0 && pad.right);
-  wrap('jumpHeld', () => pad.jumpHeld);
-  wrap('jump', () => pad.jump);
-  wrap('light', () => pad.light);
-  wrap('heavy', () => pad.heavy);
-  wrap('roll', () => pad.roll);
-  wrap('cast', () => pad.cast);
-  wrap('ability', () => pad.ability);
-  wrap('flask', () => pad.flask);
-  wrap('interact', () => pad.interact);
-  wrap('build', () => pad.build);
-  wrap('pause', () => pad.pause);
-
-  // one movement value: keyboard, then D-pad, then the analog stick
-  K.moveX = () => {
-    const k = keyboardX();
-    if (k !== 0) return k;
-    if (pad.dpadLeft) return -1;
-    if (pad.dpadRight) return 1;
-    return pad.axisX;
-  };
-
-  // The shipped player code has one walking speed. Keep its acceleration and
-  // cap the speed to how far the stick is pushed, so half a stick is half speed.
-  const baseUpdatePlayer = updatePlayer;
-  updatePlayer = function (g, dt, who) {
-    const p = who || (g && g.player);
-    baseUpdatePlayer(g, dt, who);
-    // the analog cap is Player 1's pad only; Player 2 uses its own state
-    if (who && who !== g.player) return;
-    if (!p || !connected || p.dead) return;
-    if (keyboardX() !== 0) return;              // a key always wins
-    if (p.state !== 'move' && p.state !== 'idle') return;
-    const a = pad.axisX;
-    if (a === 0) return;
-    const top = Math.abs(a) * 124 * (g.stats.moveSpd || 1);
-    p.vx = (a > 0 ? 1 : -1) * Math.min(Math.abs(p.vx), top);
-  };
-
-  let resumeNow = false;
-  let leaveNow = false;
-  let gbNow = false;
-  let keepNow = false;
-
-  const baseUpdate = update;
-  update = function (dt) {
-    poll();
-    pollB();
-    polled = true;
-    const g = GAME;
-    if (g && g.mode === 'paused' && g.level) {
-      if (pad.jump) {
-        const pm = window.__pausemenu;
-        const ids = (pm && pm.options) ? pm.options() : ['resume', 'menu'];
-        const pickId = ids[pauseSel] || 'resume';
-        if (pickId === 'menu') leaveNow = true;
-        else if (pickId === 'gb') gbNow = true;
-        else if (pickId === 'keep') keepNow = true;
-        else resumeNow = true;
+      function installed() {
+        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+          || window.navigator.standalone === true;
       }
-      if (pad.roll) resumeNow = true;
-    }
-    buildPad(g);
-    baseUpdate(dt);
-    if (gbNow) {
-      gbNow = false;
-      if (window.__pausemenu && window.__pausemenu.gameboy) window.__pausemenu.gameboy();
-    } else if (keepNow) {
-      keepNow = false;
-      if (window.__pausemenu && window.__pausemenu.keep) window.__pausemenu.keep();
-      pauseSel = 0;
-    } else if (leaveNow) {
-      leaveNow = false;
-      if (window.__pausemenu) window.__pausemenu.leave();
-      else if (GAME) GAME.mode = 'title';
-    } else if (resumeNow) {
-      resumeNow = false;
-      if (GAME && GAME.mode === 'paused') GAME.mode = 'play';
-      pauseSel = 0;
-    }
-  };
 
-  const baseRender = render;
-  render = function () {
-    // a co-op guest sends input from render time: read the pad there too
-    if (!polled) poll();
-    pollB();
-    polled = false;
-    baseRender();
-    const g = (typeof GAME === 'object' && GAME) ? GAME : null;
-    if (!connected || !g) return;
-    if (g.mode === 'build' && g.run && buildSel >= 0) {
-      const y = 78 + buildSel * 20;
-      rect(312, y - 4, 288, 19, 'rgba(232,189,99,0.16)');
-      rect(312, y - 4, 2, 19, '#e8bd63');
-      text('A EQUIP · LB / RB TAB', 596, 306, 7, '#e8bd63', 'right');
-    }
-    if (g.mode === 'paused' && g.level) {
-      const pm = window.__pausemenu;
-      const ids = (pm && pm.options) ? pm.options() : ['resume', 'menu'];
-      const id = ids[pauseSel] || 'resume';
-      const hi = id === 'menu' ? (pm && pm.box) || { x: 82, y: 288, w: 150, h: 20 }
-        : id === 'gb' ? (pm && pm.gbBox)
-          : id === 'keep' ? (pm && pm.keepBox)
-            : { x: 236, y: 287, w: 168, h: 18 };
-      if (!hi) return;
-      rect(hi.x, hi.y, hi.w, hi.h, 'rgba(232,189,99,0.14)');
-      rect(hi.x, hi.y, hi.w, 1, 'rgba(232,189,99,0.5)');
-      text('PAD  A PICK  ·  B BACK', W - 66, 306, 6, '#7bd88f', 'right');
-    }
-  };
-
-  window.addEventListener('gamepadconnected', () => {
-    try {
-      if (GAME && GAME.level) {
-        GAME.banner = { text: 'CONTROLLER READY', sub: 'XBOX PAD CONNECTED', t: 2.4, color: '#8fd6a0' };
+      // iPhone and iPad have no install prompt: point at the Share sheet, once.
+      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
+      if (hint && ios && !installed()) {
+        var seen = true;
+        try { seen = localStorage.getItem('hv-install-hint') === '1'; } catch (err) {}
+        if (!seen) {
+          setTimeout(function () { hint.classList.add('show'); }, 2500);
+          setTimeout(function () { hint.classList.remove('show'); }, 16000);
+          hint.addEventListener('click', function () {
+            hint.classList.remove('show');
+            try { localStorage.setItem('hv-install-hint', '1'); } catch (err) {}
+          });
+        }
       }
-    } catch (e) { /* ignore */ }
-  });
 
-  window.addEventListener('gamepaddisconnected', () => {
-    // a pad that leaves only takes its own knight's input with it
-    const list = padList();
-    connected = list.length > 1 || list.length === 1;
-    if (!list.length) { connected = false; lastGp = null; markPad(false); clear(); }
-    connectedB = padList().length > 1;
-    if (!connectedB) clearB();
-  });
-
-  // let the test harness drive a fake pad
-  window.__pad2 = {
-    state: padB,
-    get connected() { return connectedB; },
-    btn: i => { const gp = lastGpB; if (!gp) return false; const b = gp.buttons[i]; return !!(b && (b.pressed || b.value > 0.5)); }
-  };
-
-  window.__pad = {
-    state: pad,
-    get swapped() { return swapped; },
-    swap: () => { swapped = !swapped; writeSwap(); return swapped; },
-    info: () => {
-      const list = padList();
-      if (!list.length) return 'NO PADS  ·  PLAYER 2 USES THE SECOND KEYS';
-      if (list.length < 2) return 'ONE PAD  ·  PLAYER 2 USES THE SECOND KEYS';
-      return 'P1 = PAD ' + (swapped ? 2 : 1) + '  ·  P2 = PAD ' + (swapped ? 1 : 2);
-    },
-    poll: poll,
-    map: MAP,
-    defaults: DEFAULTS,
-    oldDefaults: OLD_DEFAULTS,
-    btn: held,
-    reload: readMap,
-    get connected() { return connected; },
-    get buildSel() { return buildSel; },
-    set buildSel(v) { buildSel = v; },
-    get pauseSel() { return pauseSel; },
-    set pauseSel(v) { pauseSel = v; }
-  };
-})();
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('sw.js').catch(function () {});
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

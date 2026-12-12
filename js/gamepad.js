@@ -252,6 +252,9 @@
     const mode = g ? g.mode : '';
     const playing = mode === 'play';
     const padmap = mode === 'padmap';
+    // The item and event tester reads the pad itself, as edges. Writing key
+    // edges as well would deliver every D-pad press twice, on two frames.
+    const dev = mode === 'dev' && !!(window.__dev && window.__dev.isOpen);
     // the summon panel is a menu of its own: D-pad steps, A picks, RB calls, B closes
     let handedOver = false;
     if (mode === 'summon' && window.__summon) {
@@ -261,7 +264,7 @@
       if (pad.roll) { window.__summon.closePanel(); handedOver = true; }
       if (pad.nextTab) window.__summon.padSummon(1);
     }
-    if (!playing && !padmap && !handedOver) {
+    if (!playing && !padmap && !dev && !handedOver) {
       // the armaments screen picks rows in buildPad, so it gets no up/down here
       if (mode !== 'build') {
         if (tap.up) just.ArrowUp = true;
@@ -272,7 +275,7 @@
       if (pad.prevTab) just.ArrowLeft = true;
       if (pad.nextTab) just.ArrowRight = true;
     }
-    if (!playing && !padmap && !handedOver && mode !== 'paused') {
+    if (!playing && !padmap && !dev && !handedOver && mode !== 'paused') {
       // A picks, B backs out of the open menu
       if (pad.jump) just.Enter = true;
       if (pad.roll) just.Escape = true;

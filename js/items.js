@@ -454,7 +454,7 @@ function computeStats(run) {
 }
 
 function itemColor(it) {
-  return it ? RARITY[it.rarity].color : '#6b7280';
+  return it ? (RARITY[it.rarity] || RARITY[0]).color : '#6b7280';
 }
 
 function itemSlotName(kind) {
@@ -483,6 +483,7 @@ function itemDesc(it) {
 // the top of this file, so a new weapon, armour piece or relic type appears in
 // the registry with no second list to keep in step.
 const NAMED_ITEMS = [];
+let ITEM_REG_VERSION = 0;   // grows whenever a named item joins the registry
 
 function registerItem(def) {
   if (!def || !def.id || typeof def.make !== 'function') return null;
@@ -498,9 +499,10 @@ function registerItem(def) {
     make: def.make
   };
   for (let i = 0; i < NAMED_ITEMS.length; i++) {
-    if (NAMED_ITEMS[i].id === entry.id) { NAMED_ITEMS[i] = entry; return entry; }
+    if (NAMED_ITEMS[i].id === entry.id) { NAMED_ITEMS[i] = entry; ITEM_REG_VERSION++; return entry; }
   }
   NAMED_ITEMS.push(entry);
+  ITEM_REG_VERSION++;
   return entry;
 }
 
@@ -584,6 +586,7 @@ function catalogItems(cat, opts) {
 
 window.itemRegistry = {
   register: registerItem,
+  get version() { return ITEM_REG_VERSION; },
   named: () => NAMED_ITEMS.map(n => ({ id: n.id, cat: n.cat, kind: n.kind, name: n.name, desc: n.desc, source: n.source, maxStack: n.maxStack, usable: n.usable, consumed: n.consumed, use: n.use, useWhere: n.useWhere })),
   has: id => !!(namedItemDef(id) || baseItemDef(id)),
   def: id => namedItemDef(id),

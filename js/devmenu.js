@@ -36,6 +36,10 @@
   let taps = [];
   let lastTap = 0;
   let kidnapTurn = 0;
+  let scanT = 0;            // discovery sweep while the menu is open
+  const padWas = {};        // pad edges, so one press is one step
+  let padDir = 0;
+  let padDirT = 0;
 
   // item testing screen (see "item testing" below)
   let view = 'events';      // events | items
@@ -540,7 +544,9 @@
       if (REG.some(e => e.id === id)) continue;
       const a = window[k];
       if (!a || typeof a !== 'object') continue;
-      const enter = a.enter || a.start;
+      // A module may call its opening move enter, start, spawn, place or meet.
+      // Missing any of them would hide a real event from the test list.
+      const enter = a.enter || a.start || a.spawn || a.place || a.meet;
       if (typeof enter !== 'function') continue;
       register({
         id, kind: 'EVENT', api: k,
@@ -548,13 +554,92 @@
         desc: 'Auto-registered event module.',
         enter: () => enter.call(a),
         exit: () => {
-          const f = a.leave || a.exit || a.clear;
+          const f = a.leave || a.exit || a.clear || a.stop;
           if (typeof f === 'function') f.call(a);
         },
         status: () => (a.active ? 'ACTIVE' : 'idle'),
         chance: a.chance
       });
     }
+  }
+
+  // One sweep adds any event module that loaded after the menu opened. The
+  // event files load in their own order, so a fixed snapshot would go stale.
+  function rescan() {
+    const was = REG.length;
+    const keep = current() ? current().id : null;
+    scan();
+    if (REG.length !== was) {
+      if (keep) { const i = REG.findIndex(e => e.id === keep); if (i >= 0) sel = i; }
+      if (sel >= REG.length) sel = Math.max(0, REG.length - 1);
+    }
+    return REG.length - was;
+  }
+
+  // ---------------------------------------------------------------- pad
+  // The pad opens the menu, so it must also drive it. These read the same
+  // buttons the game reads, but as edges: one press is one step.
+  function padNow() {
+    try {
+      if (typeof navigator === 'undefined' || !navigator.getGamepads) return null;
+      const list = navigator.getGamepads();
+      for (let i = 0; i < list.length; i++) if (list[i]) return list[i];
+    } catch (err) { /* no pad */ }
+    return null;
+  }
+
+  function padBtn(i) {
+    const p = padNow();
+    if (!p || !p.buttons || !p.buttons[i]) return false;
+    const b = p.buttons[i];
+    return b === true || b.pressed === true || (typeof b.value === 'number' && b.value > 0.5);
+  }
+
+  function padAxis(i) {
+    const p = padNow();
+    const v = (p && p.axes) ? p.axes[i] : 0;
+    return typeof v === 'number' ? v : 0;
+  }
+
+  function padEdge(i) {
+    const on = padBtn(i);
+    const was = !!padWas[i];
+    padWas[i] = on;
+    return on && !was;
+  }
+
+  // seed every button as held, so the combo that opened the menu cannot also
+  // press a control on the first frame
+  function resetPad() {
+    for (let i = 0; i < 16; i++) padWas[i] = padBtn(i);
+    padDir = 0;
+    padDirT = 0;
+  }
+
+  // a held D-pad or stick waits, then repeats at a steady rate
+  function padStep(dt, move) {
+    const y = padAxis(1);
+    const dir = (padBtn(12) || y < -0.6) ? -1 : ((padBtn(13) || y > 0.6) ? 1 : 0);
+    if (!dir) { padDir = 0; return; }
+    if (dir !== padDir) {
+      padDir = dir;
+      padDirT = -0.36;
+      move(dir);
+    } else {
+      padDirT += dt;
+      if (padDirT >= 0) { padDirT -= 0.09; move(dir); }
+    }
+  }
+
+  function showItems() {
+    view = 'items';
+    clearItemCache();
+    isel = 0;
+    iscroll = 0;
+    imsg = null;
+    const here = party();
+    if (here.indexOf(iwho) < 0) iwho = here[0];
+    resetPad();
   }
 
   // ---------------------------------------------------------------- test save
@@ -608,12 +693,19 @@
   // A test must be able to wake a module that normal play has switched off.
   // Some entries run through a second handle (the mirror and ghost rooms are
   // entered through __secret), so both handles are cleared.
+  // A test may wake a module that normal play switched off. The old value is
+  // returned so the exit can put the run's own eligibility back exactly.
   function enable(e) {
+    const touched = [];
     for (const name of [e.api, e.enable]) {
       if (!name) continue;
       const a = api(name);
-      if (a && 'disabled' in a) { try { a.disabled = false; } catch (err) { /* read only */ } }
+      if (a && 'disabled' in a) {
+        touched.push([a, a.disabled]);
+        try { a.disabled = false; } catch (err) { /* read only */ }
+      }
     }
+    return touched;
   }
 
   function trigger(id) {
@@ -622,11 +714,11 @@
     ensureBackup();
     if (!GAME.level) startNewGame();
     if (!GAME.level || !GAME.player) return false;
-    saved = { level: GAME.levelIndex, x: GAME.player.x, y: GAME.player.y };
+    saved = { level: GAME.levelIndex, x: GAME.player.x, y: GAME.player.y, disabled: [] };
     sel = REG.indexOf(e);
     GAME.devTest = true;
     GAME.mode = 'play';
-    enable(e);
+    saved.disabled = enable(e);
     let started = true;
     try { started = e.enter() !== false; } catch (err) { if (typeof console !== 'undefined') console.error(err); started = false; }
     if (!started) { GAME.mode = 'play'; return false; }
@@ -637,6 +729,11 @@
   function exitEvent() {
     const e = current();
     if (e && e.exit) { try { e.exit(); } catch (err) { /* event already gone */ } }
+    if (saved && saved.disabled) {
+      // put every eligibility flag back exactly as the run had it
+      for (const pair of saved.disabled) { try { pair[0].disabled = pair[1]; } catch (err) { /* read only */ } }
+      saved.disabled = [];
+    }
     if (saved) {
       GAME.devTest = true;
       loadLevel(saved.level, true);
@@ -727,7 +824,7 @@
   function catRows(cat) {
     const defs = window.__itemDefs;
     if (!defs) return [];
-    const key = cat + '|' + irar + '|' + (GAME.levelIndex || 0);
+    const key = cat + '|' + irar + '|' + (GAME.levelIndex || 0) + '|' + (defs.version || 0);
     if (!icache[key]) {
       let rows = [];
       try { rows = defs.catalog(cat, { rarity: irar, tier: GAME.levelIndex || 0 }); } catch (e) { rows = []; }
@@ -846,7 +943,23 @@
     iscroll = 0;
   }
 
-  function handleItems() {
+  function moveItem(d) {
+    const n = rows().length;
+    if (!n) return;
+    isel = (isel + d + n) % n;
+    if (isel < iscroll) iscroll = isel;
+    if (isel >= iscroll + IROWS) iscroll = isel - IROWS + 1;
+  }
+
+  function itemPage(d) {
+    const n = rows().length;
+    if (!n) return;
+    isel = Math.max(0, Math.min(n - 1, isel + d));
+    if (isel < iscroll) iscroll = isel;
+    if (isel >= iscroll + IROWS) iscroll = isel - IROWS + 1;
+  }
+
+  function handleItems(dt) {
     if (skip > 0) { skip--; return; }
     if (typeof just === 'undefined') return;
     const list = rows();
@@ -864,8 +977,12 @@
     if (just.Backspace && iq) { iq = iq.slice(0, -1); typed = true; }
     filterAfter(typed);
 
-    if (just.ArrowUp) { isel = (isel - 1 + list.length) % Math.max(1, list.length); }
-    if (just.ArrowDown) { isel = (isel + 1) % Math.max(1, list.length); }
+    if (just.ArrowUp) moveItem(-1);
+    if (just.ArrowDown) moveItem(1);
+    if (just.PageUp) itemPage(-IROWS);
+    if (just.PageDown) itemPage(IROWS);
+    if (just.Home) itemPage(-9999);
+    if (just.End) itemPage(9999);
     if (just.ArrowLeft) setCat(ITABS[(ITABS.findIndex(t => t[0] === icat) + ITABS.length - 1) % ITABS.length][0]);
     if (just.ArrowRight) setCat(ITABS[(ITABS.findIndex(t => t[0] === icat) + 1) % ITABS.length][0]);
     if (just.Tab) cyclePlayer(1);
@@ -873,6 +990,29 @@
     if (just.BracketLeft) setRarity(irar - 1);
     if (just.BracketRight) setRarity(irar + 1);
     if (just.Enter || just.KeyJ) addSelected();
+
+    // The pad drives the same screen: D-pad picks (a held direction repeats),
+    // left/right change the tab, A adds, B goes back, X moves the copy to the
+    // next knight, LB/RB change the tier. One press is always one step.
+    padStep(dt === undefined ? 1 / 60 : dt, d => moveItem(d));
+    if (padEdge(0)) addSelected();
+    if (padEdge(1)) {
+      if (iq) { iq = ''; isel = 0; iscroll = 0; }
+      else { view = 'events'; resetPad(); }
+    }
+    if (padEdge(2)) cyclePlayer(1);
+    if (padEdge(4)) setRarity(irar - 1);
+    if (padEdge(5)) setRarity(irar + 1);
+    if (padEdge(14)) setCat(ITABS[(ITABS.findIndex(t => t[0] === icat) + ITABS.length - 1) % ITABS.length][0]);
+    if (padEdge(15)) setCat(ITABS[(ITABS.findIndex(t => t[0] === icat) + 1) % ITABS.length][0]);
+
+    // a wheel is a scroll, not a pick: three rows, never an add
+    const wheel = (typeof mouse !== 'undefined') ? (mouse.wheel | 0) : 0;
+    if (wheel) {
+      itemPage(wheel * 3);
+      if (typeof mouse !== 'undefined') mouse.wheel = 0;
+    }
+
     if (just.Escape) {
       if (iq) { iq = ''; isel = 0; iscroll = 0; }
       else { view = 'events'; }
@@ -902,6 +1042,15 @@
         }
       }
     }
+  }
+
+  // a thin bar shows where the window sits inside a long list
+  function bar(x, y, h, first, shown, total) {
+    if (total <= shown || total <= 0) return;
+    const thumb = Math.max(10, Math.round(h * shown / total));
+    const at = Math.round((h - thumb) * Math.max(0, Math.min(1, first / Math.max(1, total - shown))));
+    rect(x, y, 3, h, 'rgba(255,255,255,0.08)');
+    rect(x, y + at, 3, thumb, 'rgba(232,189,99,0.55)');
   }
 
   function drawItems() {
@@ -952,9 +1101,10 @@
       }
       try { itemIcon(r.item, 15, y + 1, 14); } catch (e) { /* icon optional */ }
       text(r.name.toUpperCase(), 33, y + 2, 7, idx === isel ? '#fff2c8' : itemColor(r.item));
-      text(r.cat === 'weapon' ? 'W' : r.cat === 'armor' ? 'A' : 'R', 294, y + 2, 6, '#5f6879', 'right');
+      text(r.cat === 'weapon' ? 'W' : r.cat === 'armor' ? 'A' : r.cat === 'key' ? 'K' : 'R', 294, y + 2, 6, '#5f6879', 'right');
     }
-    text(list.length + ' ITEM' + (list.length === 1 ? '' : 'S'), 14, 322, 6, '#5f6879');
+    bar(303, 84, IROWS * 19, iscroll, IROWS, list.length);
+    if (list.length) text((iscroll + 1) + '-' + Math.min(iscroll + IROWS, list.length) + ' OF ' + list.length + (list.length === 1 ? ' ITEM' : ' ITEMS'), 14, 322, 6, '#5f6879');
 
     // detail panel
     rect(310, 34, 320, 288, 'rgba(255,255,255,0.03)');
@@ -1005,7 +1155,8 @@
       text('SELECT AN ITEM', 470, 140, 8, '#5f6879', 'center');
     }
 
-    text('LEFT/RIGHT TAB · UP/DOWN PICK · TYPE SEARCH · 1-4 PLAYER · [ ] RARITY · ENTER ADD · ESC BACK', W / 2, 344, 5, '#5f6879', 'center');
+    text('LEFT/RIGHT TAB · UP/DOWN PICK · PAGE KEYS SCROLL · TYPE SEARCH · 1-4 PLAYER · [ ] RARITY · ENTER ADD · ESC BACK', W / 2, 334, 5, '#5f6879', 'center');
+    text('PAD  D-PAD PICK · LEFT/RIGHT TAB · A ADD · B BACK · X PLAYER · LB/RB RARITY', W / 2, 346, 5, '#5f6879', 'center');
   }
 
   // ---------------------------------------------------------------- menu
@@ -1013,6 +1164,7 @@
     if (open) return;
     ensureBackup();
     scan();
+    scanT = 0;
     returnMode = GAME.mode;
     open = true;
     GAME.mode = 'dev';
@@ -1023,12 +1175,15 @@
     view = 'events';
     imsg = null;
     clearItemCache();
+    if (typeof mouse !== 'undefined') { mouse.wheel = 0; mouse.justDown = false; }
     if (party().indexOf(iwho) < 0) iwho = party()[0];
+    resetPad();
   }
 
   function closeMenu() {
     if (!open) return;
     open = false;
+    resetPad();
     GAME.mode = (returnMode && returnMode !== 'dev') ? returnMode : (GAME.level ? 'play' : 'title');
   }
 
@@ -1050,7 +1205,13 @@
     else if (act === 8) resetTest();
   }
 
-  function handleInput() {
+  function moveEvent(d) {
+    const n = REG.length;
+    if (!n) return;
+    sel = (sel + d + n) % n;
+  }
+
+  function handleInput(dt) {
     if (skip > 0) { skip--; return; }
     if (typeof just === 'undefined') return;
     const up = just.ArrowUp || just.KeyW;
@@ -1061,23 +1222,34 @@
     const back = just.Escape || just.KeyK;
 
     // I opens the item testing screen; the event list stays as it was
-    if (just.KeyI) {
-      view = 'items';
-      clearItemCache();
-      isel = 0;
-      iscroll = 0;
-      imsg = null;
-      const here = party();
-      if (here.indexOf(iwho) < 0) iwho = here[0];
-      return;
-    }
+    if (just.KeyI) { showItems(); return; }
 
     if (up) sel = (sel - 1 + REG.length) % REG.length;
     if (down) sel = (sel + 1) % REG.length;
+    if (just.PageUp) sel = Math.max(0, sel - 16);
+    if (just.PageDown) sel = Math.min(REG.length - 1, sel + 16);
+    if (just.Home) sel = 0;
+    if (just.End) sel = Math.max(0, REG.length - 1);
     if (left) act = (act - 1 + ACTIONS.length) % ACTIONS.length;
     if (right) act = (act + 1) % ACTIONS.length;
     if (run) doAction();
     if (back) closeMenu();
+
+    // The pad opens this menu, so it must drive it too.
+    padStep(dt === undefined ? 1 / 60 : dt, d => moveEvent(d));
+    if (padEdge(0)) doAction();
+    if (padEdge(1)) closeMenu();
+    if (padEdge(2)) { showItems(); return; }
+    if (padEdge(4)) sel = Math.max(0, sel - 16);
+    if (padEdge(5)) sel = Math.min(REG.length - 1, sel + 16);
+    if (padEdge(14)) act = (act - 1 + ACTIONS.length) % ACTIONS.length;
+    if (padEdge(15)) act = (act + 1) % ACTIONS.length;
+
+    const wheel = (typeof mouse !== 'undefined') ? (mouse.wheel | 0) : 0;
+    if (wheel) {
+      sel = Math.max(0, Math.min(REG.length - 1, sel + wheel * 3));
+      if (typeof mouse !== 'undefined') mouse.wheel = 0;
+    }
 
     if (typeof mouse !== 'undefined' && mouse.justDown) {
       if (mouse.x >= 10 && mouse.x <= 268 && mouse.y >= 40 && mouse.y <= 278) {
@@ -1124,6 +1296,7 @@
       text(e.name, 16, y, 7, idx === sel ? '#fff2c8' : '#c3cad8');
       text(e.kind, 262, y, 5, col, 'right');
     }
+    bar(264, 40, 240, scroll, rows, REG.length);
     text((sel + 1) + ' / ' + REG.length, 16, 282, 5, '#5f6879');
 
     // detail
@@ -1152,14 +1325,20 @@
       if (on) rect(x, 286, 66, 1, '#e8bd63');
       text(ACTIONS[i], x + 33, 292, 6, on ? '#fff2c8' : '#8b93a6', 'center');
     }
-    text('UP/DOWN PICK · LEFT/RIGHT ACTION · ENTER RUN · I ITEM TESTING · ESC CLOSE · CTRL+SHIFT+D', W / 2, 344, 5, '#5f6879', 'center');
+    text('UP/DOWN PICK · LEFT/RIGHT ACTION · ENTER RUN · I ITEM TESTING · ESC CLOSE · CTRL+SHIFT+D', W / 2, 334, 5, '#5f6879', 'center');
+    text('PAD  D-PAD PICK · LEFT/RIGHT ACTION · A RUN · X ITEMS · B CLOSE', W / 2, 346, 5, '#5f6879', 'center');
   }
 
   // ---------------------------------------------------------------- hooks
   const baseUpdate = update;
   update = function (dt) {
+    if (!(dt > 0)) dt = 1 / 60;
     if (open) {
-      if (view === 'items') handleItems(); else handleInput();
+      // Event files load in their own order. Look again while the menu is up,
+      // so a late module joins the list without a close and reopen.
+      scanT += dt;
+      if (scanT >= 0.25) { scanT = 0; rescan(); }
+      if (view === 'items') handleItems(dt); else handleInput(dt);
       if (imsg) { imsg.t -= dt; if (imsg.t <= 0) imsg = null; }
       // the base update clears the key edges; the menu replaces it, so clear them here
       if (typeof just !== 'undefined') for (const k of Object.keys(just)) just[k] = false;
@@ -1250,6 +1429,7 @@
     get saved() { return saved ? { level: saved.level, x: saved.x, y: saved.y } : null; },
     get backup() { return !!backup; },
     get current() { const e = current(); return e ? e.id : null; },
+    get count() { return REG.length; },
     register, open: openMenu, close: closeMenu, toggle,
     trigger, restart, exit: exitEvent,
     reward: (id) => reward(typeof id === 'string' ? REG.find(x => x.id === id) : id),
@@ -1273,6 +1453,12 @@
     get itemRarity() { return irar; },
     get itemCat() { return icat; },
     get itemMsg() { return imsg ? imsg.text : null; },
+    get itemSel() { return isel; },
+    get itemScroll() { return iscroll; },
+    get itemRows() { return IROWS; },
+    get menuScroll() { return scroll; },
+    get itemCount() { return rows().length; },
+    get padReady() { return !!padNow(); },
     itemSetCat: kind => { setCat(kind); return icat; },
     itemSetRarity: r => { setRarity(r); return irar; },
     itemSetPlayer: w => { if (!playerAt(w)) return false; iwho = w; return true; },
