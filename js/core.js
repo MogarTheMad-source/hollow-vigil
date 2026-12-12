@@ -192,6 +192,11 @@ function sfx(name) {
       // the card that comes back: a low rise into a bright, long shimmer
       case 'reborn': f = 160; f2 = 900; d = 0.9; vol = 0.06; type = 'sine'; break;
       case 'miss': f = 120; f2 = 80; d = 0.06; vol = 0.02; type = 'square'; break;
+      case 'engine': f = 58; f2 = 74; d = 0.18; vol = 0.018; type = 'sawtooth'; break;
+      case 'horn': f = 310; f2 = 290; d = 0.22; vol = 0.035; type = 'square'; break;
+      case 'siren': f = 520; f2 = 760; d = 0.4; vol = 0.035; type = 'triangle'; break;
+      case 'skid': f = 190; f2 = 88; d = 0.2; vol = 0.03; type = 'sawtooth'; break;
+      case 'shot': f = 240; f2 = 70; d = 0.12; vol = 0.05; type = 'square'; break;
     }
     o.type = type;
     o.frequency.setValueAtTime(f, t);

@@ -6,7 +6,7 @@
   if (typeof rect !== 'function') return;
 
   // items from a one-time event: they never merge and the shop will not buy them
-  const KEEPSAKE = ['laserblade', 'trident', 'revolver', 'sawedoff', 'shotgun', 'gameboy', 'monster', 'krakenmaw', 'ma5', 'godsbane', 'diplomaticfish', 't45', 'sai', 'bo', 'nunchaku', 'claw', 'keepsake', 'dragonball', 'monsterreborn'];
+  const KEEPSAKE = ['laserblade', 'trident', 'revolver', 'sawedoff', 'shotgun', 'gameboy', 'monster', 'krakenmaw', 'ma5', 'godsbane', 'diplomaticfish', 't45', 'sai', 'bo', 'nunchaku', 'claw', 'keepsake', 'dragonball', 'monsterreborn', 'uzi', 'whitepowder'];
 
   function keepsake(it) {
     return !!(it && (it.beatrix || it.clover || it.mimic || it.giant || it.turtle || it.rancor || KEEPSAKE.indexOf(it.base) >= 0));
@@ -109,6 +109,11 @@
           rect(4, 9, 3, 3, '#2a3a3a'); rect(8, 9, 2, 3, '#2a3a3a');
           rect(12, 6, 3, 2, '#2a3a3a'); rect(14, 6, 1, 1, '#8fe8ff');
           rect(5, 4, 5, 2, '#4a5a5a'); rect(9, 5, 2, 1, '#8fe8ff'); return;
+        case 'uzi':
+          rect(3, 6, 8, 3, '#3a3e48'); rect(3, 6, 8, 1, '#6a707c');
+          rect(10, 7, 4, 1, '#9aa3b2'); rect(11, 8, 2, 1, '#6a707c');
+          rect(5, 9, 3, 5, '#2a2e36'); rect(6, 10, 1, 3, '#4a505a');
+          rect(12, 7, 1, 1, '#ffd76a'); return;
         case 'godsbane':
           rect(7, 0, 4, 10, '#ffe9a8'); rect(7, 0, 2, 10, '#fffbe8'); rect(10, 1, 1, 9, '#c8a03a');
           rect(4, 10, 9, 2, '#e8bd63'); rect(7, 12, 2, 3, '#2c303b'); rect(6, 15, 4, 1, '#e8bd63');
@@ -177,6 +182,14 @@
       return;
     }
 
+    if (it.base === 'whitepowder') {
+      // a small paper bag, folded at the top. It is only a joke souvenir.
+      rect(4, 3, 8, 12, '#e8e2d2'); rect(4, 3, 8, 1, '#fff8e8');
+      rect(5, 5, 6, 8, '#f4eedc'); rect(4, 5, 8, 1, '#c8c0ac');
+      rect(6, 1, 4, 2, '#d8d0bc'); rect(7, 2, 2, 1, '#b8b0a0');
+      rect(6, 7, 4, 3, '#cfc8b8'); rect(7, 8, 2, 1, '#a8a090');
+      return;
+    }
     // story items: the orange orb with its stars
     if (it.base === 'dragonball') {
       rect(4, 3, 9, 1, '#ffb84a'); rect(3, 4, 11, 9, '#ff9a3d');

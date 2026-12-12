@@ -1,5 +1,5 @@
 /* Hollow Vigil service worker: makes the game installable and playable offline. */
-const VERSION = 'hv-v187';
+const VERSION = 'hv-v188';
 const CACHE = 'hollow-vigil-' + VERSION;
 
 const ASSETS = [
@@ -71,6 +71,7 @@ const ASSETS = [
   './js/ngplus.js',
   './js/ngrewards.js',
   './js/gatheringhall.js',
+  './js/hawaiian.js',
   './js/bossevolution.js',
   './js/bossscale.js',
   './js/hitcontext.js',

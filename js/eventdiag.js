@@ -30,6 +30,7 @@
     { id: 'clover', name: 'THE CLOVER KING', group: 'level', state: 'clover', hit: ['rainbow', 'taken', 'won'], chance: 0.01, trigger: 'LEVEL LOAD' },
     { id: 'pelican', name: 'THE PELICAN', group: 'level', state: 'pelican', hit: ['dormant', 'won'], chance: 0.01, trigger: 'LEVEL LOAD' },
     { id: 'wasteland', name: 'THE WASTELAND', group: 'level', plan: 'wastePlan', chance: 0.01, trigger: 'LEVEL LOAD' },
+    { id: 'hawaiian', name: 'THE HAWAIIAN SHIRT JOB', group: 'level', plan: 'hawaiianPlan', api: '__hawaiian', chance: 0.01, trigger: 'LEVEL LOAD' },
     { id: 'fish', name: 'THE DIPLOMATIC FISH', group: 'level', fish: true, chance: 0.001, trigger: 'LEVEL LOAD' },
     { id: 'secret', name: 'THE HIDDEN ROOM', group: 'level', secret: true, chance: 0.45, trigger: 'LEVEL LOAD' },
     { id: 'dragonball', name: 'THE SAIYAN CRATER', group: 'level', state: 'dragon', hit: ['waiting', 'taken', 'done'], chance: 0.01, trigger: 'LEVEL LOAD' },

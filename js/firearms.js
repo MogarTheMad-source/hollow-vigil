@@ -10,7 +10,8 @@
   const GUNS = {
     shotgun:  { pellets: 6,  spread: 0.085, jitter: 0.02, dmg: 0.52, cost: 20, life: 0.42, speed: 430, color: '#ffd76a', boom: 4 },
     sawedoff: { pellets: 10, spread: 0.125, jitter: 0.03, dmg: 0.62, cost: 24, life: 0.32, speed: 520, color: '#ffb35c', boom: 7 },
-    ma5:      { pellets: 1,  spread: 0.02,  jitter: 0.012, dmg: 0.62, cost: 0,  life: 0.7,  speed: 900, color: '#8fe8ff', boom: 2, ammo: 32, reload: 1.1 }
+    ma5:      { pellets: 1,  spread: 0.02,  jitter: 0.012, dmg: 0.62, cost: 0,  life: 0.7,  speed: 900, color: '#8fe8ff', boom: 2, ammo: 32, reload: 1.1 },
+    uzi:      { pellets: 1,  spread: 0.035, jitter: 0.018, dmg: 0.48, cost: 4,  life: 0.55, speed: 760, color: '#ffd76a', boom: 2 }
   };
 
   function isFirearm(it) {
@@ -178,7 +179,7 @@
       floatText(g, cx, cy - 10, 'BOOM', spec.color, 8);
     }
     g.shake = Math.max(g.shake, spec.boom);
-    sfx(w.base === 'ma5' ? 'hit' : 'boss');
+    sfx(w.base === 'ma5' ? 'hit' : (w.base === 'uzi' ? 'shot' : 'boss'));
   }
 
   // one gun, one action: both the strike and the cast fire it

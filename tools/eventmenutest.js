@@ -71,7 +71,7 @@ const files = [
   'concert.js', 'poker.js', 'devroom.js', 'aquarium.js', 'disco.js', 'fortune.js',
   'mirror.js', 'ghost.js', 'fnaf.js', 'lunar.js', 'kraken.js', 'giant.js',
   'mimic.js', 'pizza.js', 'leprechaun.js', 'fish.js', 'wasteland.js',
-  'rancor.js', 'godzilla.js', 'bard.js', 'kidnap.js',
+  'hawaiian.js', 'rancor.js', 'godzilla.js', 'bard.js', 'kidnap.js',
   'eventdiag.js', 'devmenu.js', 'eventtest.js'
 ];
 for (const f of files) {
@@ -118,7 +118,7 @@ const STOP = {
   '__wasteland': 'leave', '__bard': 'clear', '__rift': 'leave', '__past': 'leave',
   '__hunter': 'leave', '__pirates': 'leave', '__hell': 'leave', '__dragon': 'leave',
   '__west': 'leave', '__ufo': 'leave', '__sea': 'leave', '__gb': 'leave',
-  '__bride': 'leave', '__valhalla': 'leave'
+  '__bride': 'leave', '__valhalla': 'leave', '__hawaiian': 'leave'
 };
 
 function boot() {

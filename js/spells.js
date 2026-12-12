@@ -143,7 +143,8 @@
 
     if (gun) {
       text(gun.name.toUpperCase(), bx + 28, by + 3, 11, col);
-      const shot = gun.base === 'ma5' ? '32 ROUNDS · AUTO RELOAD' : (gun.base === 'sawedoff' ? '10' : '6') + ' PELLETS';
+      const shot = gun.base === 'ma5' ? '32 ROUNDS · AUTO RELOAD' :
+        (gun.base === 'uzi' ? 'RAPID FIRE' : (gun.base === 'sawedoff' ? '10' : '6') + ' PELLETS');
       text((TOUCH_UI ? 'TAP ATTACK TO SHOOT' : 'J / CLICK TO SHOOT') + ' · ' + shot, bx + 28, by + 18, 7, '#8c929e');
     } else {
       text(sp.name.toUpperCase(), bx + 28, by + 3, 12, col);

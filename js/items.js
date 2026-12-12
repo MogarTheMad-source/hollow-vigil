@@ -164,7 +164,7 @@ function makeStarterArmor() {
 // new run, so they must never go into a death drop: the corpse copy and the
 // restored copy would become two items. A plain event reward is NOT permanent
 // (the MA5, the shotgun, the laser blade and the rest still drop normally).
-const PERMANENT_ITEM_BASES = ['t45', 'keepsake', 'diplomaticfish', 'dragonball', 'godsbane', 'divinefavor'];
+const PERMANENT_ITEM_BASES = ['t45', 'keepsake', 'diplomaticfish', 'dragonball', 'godsbane', 'divinefavor', 'uzi', 'whitepowder'];
 function itemPermanent(it) {
   if (!it) return false;
   if (it.permanent === true || it.bound === true) return true;

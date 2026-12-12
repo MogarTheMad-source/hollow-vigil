@@ -70,7 +70,7 @@
     dpadLeft: false, dpadRight: false,
     jumpHeld: false, jump: false, light: false, heavy: false, roll: false,
     cast: false, flask: false, interact: false, ability: false, build: false, pause: false,
-    prevTab: false, nextTab: false, axisX: 0
+    prevTab: false, nextTab: false, axisX: 0, axisY: 0
   };
   let connected = false;
   let polled = false;         // did this frame already read the pad?
@@ -79,7 +79,7 @@
     left: false, right: false, up: false, down: false,
     jumpHeld: false, jump: false, light: false, heavy: false, roll: false,
     cast: false, flask: false, interact: false, ability: false, build: false, pause: false,
-    axisX: 0
+    axisX: 0, axisY: 0
   };
   const prevB = {};
   let connectedB = false;
@@ -91,14 +91,14 @@
 
   function clear() {
     for (const k in pad) {
-      if (k === 'axisX') pad[k] = 0;
+      if (k === 'axisX' || k === 'axisY') pad[k] = 0;
       else pad[k] = false;
     }
   }
 
   function clearB() {
     for (const k in padB) {
-      if (k === 'axisX') padB[k] = 0;
+      if (k === 'axisX' || k === 'axisY') padB[k] = 0;
       else padB[k] = false;
     }
     lastGpB = null;
@@ -193,6 +193,8 @@
     // smooth stick: nothing inside the deadzone, a gentle ramp after it
     const mag = Math.abs(ax);
     pad.axisX = mag <= DEAD ? 0 : (ax < 0 ? -1 : 1) * Math.min(1, (mag - DEAD) / (1 - DEAD));
+    const magY = Math.abs(ay);
+    pad.axisY = magY <= DEAD ? 0 : (ay < 0 ? -1 : 1) * Math.min(1, (magY - DEAD) / (1 - DEAD));
 
     const dUp = btn(12), dDown = btn(13), dLeft = btn(14), dRight = btn(15);
     pad.dpadLeft = dLeft;
@@ -335,6 +337,7 @@
     const ax = gp.axes[0] || 0;
     const mag = Math.abs(ax);
     padB.axisX = mag <= DEAD ? 0 : (ax < 0 ? -1 : 1) * Math.min(1, (mag - DEAD) / (1 - DEAD));
+    padB.axisY = ay <= DEAD && ay >= -DEAD ? 0 : (ay < 0 ? -1 : 1) * Math.min(1, (Math.abs(ay) - DEAD) / (1 - DEAD));
     padB.left = btn(14) || ax < -DEAD;
     padB.right = btn(15) || ax > DEAD;
     padB.up = btn(12);
