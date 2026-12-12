@@ -629,6 +629,7 @@ function damageBoss(g, b, dmg, srcX, crit, src) {
   if (!b || b.dead) return;
   b.hp -= dmg;
   b.hurt = 0.12;
+  if (src) b.lastPlayerHit = src;      // Bigfoot's machete is not a player counter
   const wepb = (g.run && g.run.equipped) ? g.run.equipped.weapon : null;
   const mythb = !!(wepb && (wepb.mythic || wepb.rarity >= 5));
   floatText(g, b.x + b.w / 2, b.y - 8, String(dmg), mythb ? '#ffb14a' : (crit ? '#ffd76a' : '#ffffff'), crit || mythb ? 10 : 8);

@@ -241,6 +241,158 @@ scenario('Rey Mysterio arrives, fights and is not an automatic win', () => {
   check('the fight did not complete itself', A.run('__lunar.done') === false);
 });
 
+// ---------------------------------------------------------------- the new move set
+scenario('Rey brings a full high-flying move set', () => {
+  const A = boot();
+  enterLunar(A);
+  A.run('GAME.player.x = GAME.level.arenaStart + 160; GAME.player.y = GAME.level.groundY - 40; GAME.player.hp = 9000; GAME.player.maxHp = 9000; __t(280);');
+  check('the champion is in the ring', A.run('!!GAME.boss && GAME.boss.rey === true') === true, A.run('GAME.boss && GAME.boss.name'));
+  const moves = A.run('__lunar.reyMoves()');
+  check('the move book has eleven attacks', Array.isArray(moves) && moves.length === 11, moves);
+  check('every aerial move is in the book', ['dropkick', 'crossbody', 'legdrop', 'springboard', 'toprope', 'moonsault', '619', 'rana'].every(m => moves.indexOf(m) >= 0), moves);
+
+  const flights = [
+    ['rana', ['rana']],
+    ['dropkick', ['dropkick']],
+    ['crossbody', ['crossbody']],
+    ['legdrop', ['legdrop']],
+    ['springboard', ['springboard']],
+    ['toprope', ['toprope', 'topdive']],
+    ['moonsault', ['moonsault']],
+    ['619', ['run619', 'spring619']]
+  ];
+  for (const [move, states] of flights) {
+    A.run(`
+      var b = GAME.boss;
+      b.x = GAME.level.arenaStart + 260; b.y = GAME.level.groundY - b.h;
+      b.vx = 0; b.vy = 0; b.state = 'idle'; b.t = 0; b.cool = 0; b.onGround = true;
+      b.staggerCool = 0; b.hp = b.maxHp; b.phase2 = true; b.enraged = true;
+      b.queue = []; b.chain = 0; b.spin = 0;
+      GAME.player.x = b.x + 110; GAME.player.y = GAME.level.groundY - GAME.player.h;
+      GAME.player.hp = 9000; GAME.player.maxHp = 9000; GAME.player.iframes = 0;
+      __lunar.forceReyMove('${move}');
+      window.__log = [];
+      for (var i = 0; i < 200; i++) {
+        __tick(1/60);
+        var r = __lunar.rey;
+        if (r) __log.push({ s: r.state, p: r.pose, air: r.air, y: r.y, x: r.x });
+      }
+    `);
+    const log = A.run('__log') || [];
+    check(move + ' runs its own state', log.some(x => states.indexOf(x.s) >= 0), log.map(x => x.s).filter((v, i, a) => a.indexOf(v) === i));
+    check(move + ' leaves the ground', log.some(x => x.air) === true);
+    check(move + ' gets real height', Math.min.apply(null, log.map(x => x.y)) < A.run('GAME.level.groundY') - 55, Math.min.apply(null, log.map(x => x.y)));
+  }
+});
+
+scenario('the aerial moves connect, and a knight can leave the landing zone', () => {
+  const A = boot();
+  enterLunar(A);
+  A.run('GAME.player.x = GAME.level.arenaStart + 160; GAME.player.hp = 9000; GAME.player.maxHp = 9000; __t(280);');
+
+  A.run(`
+    var b = GAME.boss;
+    b.x = GAME.level.arenaStart + 300; b.y = GAME.level.groundY - b.h;
+    b.vx = 0; b.vy = 0; b.state = 'idle'; b.t = 0; b.cool = 0; b.onGround = true; b.hp = b.maxHp;
+    GAME.player.x = b.x + 46; GAME.player.y = GAME.level.groundY - GAME.player.h;
+    GAME.player.hp = 9000; GAME.player.maxHp = 9000; GAME.player.iframes = 0;
+    window.__hp0 = GAME.player.hp;
+    __lunar.forceReyMove('dropkick');
+    for (var i = 0; i < 95; i++) __tick(1/60);
+  `);
+  check('a dropkick hurts a knight in front of it', A.run('GAME.player.hp < __hp0') === true, A.run('({hp:GAME.player.hp, boss:__lunar.rey})'));
+
+  A.run(`
+    var b = GAME.boss;
+    b.x = GAME.level.arenaStart + 300; b.y = GAME.level.groundY - b.h;
+    b.vx = 0; b.vy = 0; b.state = 'idle'; b.t = 0; b.cool = 0; b.onGround = true;
+    GAME.player.x = b.x + 330; GAME.player.y = GAME.level.groundY - GAME.player.h;
+    GAME.player.hp = 9000; GAME.player.maxHp = 9000; GAME.player.iframes = 0;
+    window.__hp1 = GAME.player.hp;
+    __lunar.forceReyMove('crossbody');
+    for (var i = 0; i < 50; i++) __tick(1/60);
+  `);
+  check('a crossbody misses a knight who is far away', A.run('GAME.player.hp === __hp1') === true, A.run('({hp:GAME.player.hp, boss:__lunar.rey})'));
+
+  A.run(`
+    var b = GAME.boss;
+    b.x = GAME.level.arenaStart + 300; b.y = GAME.level.groundY - b.h;
+    b.vx = 0; b.vy = 0; b.state = 'idle'; b.t = 0; b.cool = 0; b.onGround = true;
+    b.staggerCool = 0; b.hp = b.maxHp;
+    GAME.player.x = b.x + 80; GAME.player.y = GAME.level.groundY - GAME.player.h;
+    __lunar.forceReyMove('kick');
+    __tick(1/60);
+    window.__tell = __lunar.rey;
+    damageBoss(GAME, GAME.boss, 5, GAME.player.x, false, GAME.player);
+    __tick(1/60);
+  `);
+  check('the wind-up is a real cue, not an instant hit', A.run('__tell && __tell.state === "tell"') === true, A.run('__tell'));
+  check('a counter-hit during the cue breaks the move', A.run('__lunar.rey && __lunar.rey.state === "stagger"') === true, A.run('__lunar.rey'));
+  A.run('for (var i = 0; i < 60; i++) __tick(1/60);');
+  check('the stagger ends and Rey is back', A.run('__lunar.rey && __lunar.rey.state !== "stagger"') === true, A.run('__lunar.rey'));
+});
+
+scenario('Rey chains a grounded move into an aerial follow-up', () => {
+  const A = boot();
+  enterLunar(A);
+  A.run('GAME.player.x = GAME.level.arenaStart + 160; GAME.player.hp = 9000; GAME.player.maxHp = 9000; __t(280);');
+  A.run(`
+    var b = GAME.boss;
+    b.x = GAME.level.arenaStart + 300; b.y = GAME.level.groundY - b.h;
+    b.vx = 0; b.vy = 0; b.state = 'idle'; b.t = 0; b.cool = 0; b.onGround = true; b.hp = b.maxHp;
+    b.chain = 0; b.queue = ['springboard'];
+    GAME.player.x = b.x + 70; GAME.player.y = GAME.level.groundY - GAME.player.h;
+    GAME.player.hp = 9000; GAME.player.maxHp = 9000; GAME.player.iframes = 0;
+    __lunar.forceReyMove('dropkick');
+    window.__log = [];
+    for (var i = 0; i < 330; i++) {
+      __tick(1/60);
+      var r = __lunar.rey;
+      if (r) __log.push({ s: r.state, c: r.chain });
+    }
+  `);
+  const log = A.run('__log') || [];
+  const states = log.map(x => x.s);
+  check('the first move starts the chain', states.indexOf('dropkick') >= 0, states);
+  check('the second move is the aerial follow-up', states.indexOf('springrun') >= 0 || states.indexOf('springboard') >= 0, states);
+  check('the chain is counted', Math.max.apply(null, log.map(x => x.c)) >= 1, Math.max.apply(null, log.map(x => x.c)));
+  check('the chain respects its two-link limit', Math.max.apply(null, log.map(x => x.c)) <= 2, Math.max.apply(null, log.map(x => x.c)));
+  check('the follow-up has a recovery', states.indexOf('rec') >= 0, states);
+});
+
+scenario('Rey uses the whole ring and never gets lost or stuck', () => {
+  const A = boot();
+  enterLunar(A);
+  A.run(`
+    GAME.player.x = GAME.level.arenaStart + 180; GAME.player.y = GAME.level.groundY - GAME.player.h;
+    GAME.player.hp = 9000; GAME.player.maxHp = 9000;
+    window.__log = []; window.__hurt = 0;
+    var last = '', run = 0, worst = 0;
+    for (var i = 0; i < 900; i++) {
+      GAME.player.hp = 9000; GAME.player.iframes = 0;
+      GAME.player.x = GAME.level.arenaStart + 180;
+      __tick(1/60);
+      window.__hurt += Math.max(0, 9000 - GAME.player.hp);
+      var r = __lunar.rey;
+      if (!r) continue;
+      if (r.state === last) run++; else { last = r.state; run = 0; }
+      if (run > worst) worst = run;
+      window.__log.push({ s: r.state, p: r.pose, x: r.x, y: r.y, move: r.state === 'tell' ? r.pose : '' });
+    }
+    window.__worst = worst;
+  `);
+  const log = A.run('__log') || [];
+  const ground = A.run('GAME.level.groundY');
+  const left = A.run('GAME.level.arenaStart');
+  const right = A.run('GAME.level.width');
+  check('Rey stays inside the ring', log.every(x => x.x >= left - 2 && x.x <= right + 2) === true, [Math.min.apply(null, log.map(x => x.x)), Math.max.apply(null, log.map(x => x.x))]);
+  check('Rey never falls under the Moon', log.every(x => x.y < ground + 60) === true, Math.max.apply(null, log.map(x => x.y)));
+  check('Rey leaves the floor during the fight', log.some(x => x.y < ground - 60) === true, Math.min.apply(null, log.map(x => x.y)));
+  check('no single state locks him up', A.run('__worst') < 4 * 60, A.run('__worst'));
+  check('the fight is still running', A.run('!!GAME.boss && !GAME.boss.dead') === true && A.run('__lunar.done') === false);
+  check('the fight still hurts a knight who stands still', A.run('__hurt') > 0, A.run('__hurt'));
+});
+
 // ---------------------------------------------------------------- reward and return
 scenario('the wheel, the saved fields and the exact way home', () => {
   const A = boot();

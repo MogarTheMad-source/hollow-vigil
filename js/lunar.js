@@ -531,12 +531,220 @@
   }
 
   // ---------------------------------------------------------------- Rey
+  // Rey is a flyer, not a wall of health. Every move has a cue, a travel path
+  // and a recovery. The ring ropes and the cheese shelves are part of the
+  // fight: he runs to them, leaves them and dives back in.
+  const REY_MOVES = [
+    'kick', 'dash', 'rana', 'chair', 'dropkick', 'crossbody',
+    'legdrop', 'springboard', 'toprope', 'moonsault', '619'
+  ];
+  const REY_TELL = {
+    kick: 0.24, dash: 0.28, rana: 0.3, chair: 0.28, dropkick: 0.3,
+    crossbody: 0.26, legdrop: 0.32, springboard: 0.24, toprope: 0.34,
+    moonsault: 0.3, '619': 0.42
+  };
+  const REY_REC = {
+    kick: 0.34, dash: 0.46, rana: 0.52, chair: 0.66, dropkick: 0.48,
+    crossbody: 0.42, legdrop: 0.58, springboard: 0.44, toprope: 0.62,
+    moonsault: 0.5, '619': 0.95
+  };
+  const REY_CHAIN = {
+    kick: 'rana', dash: 'dropkick', dropkick: 'springboard',
+    crossbody: 'legdrop', springboard: 'moonsault', moonsault: 'legdrop',
+    rana: 'toprope', legdrop: '619', toprope: 'crossbody', chair: 'dash'
+  };
+
+  function reyCX(b) { return b.x + b.w / 2; }
+
+  // the rope he runs to is the one on his side of the knight, so the spring
+  // carries him back into the ring instead of into the back wall
+  function reyRope(b, p) {
+    const ropes = [ARENA + 26, ARENA + 430, WIDTH - 46];
+    const pc = p.x + p.w / 2, bc = reyCX(b);
+    let pick = null;
+    if (pc > bc) {
+      for (const rx of ropes) if (rx < pc - 24) pick = rx;
+    } else {
+      for (const rx of ropes) if (rx > pc + 24) { pick = rx; break; }
+    }
+    if (pick == null) {
+      let best = ropes[0];
+      for (const rx of ropes) if (Math.abs(rx - bc) < Math.abs(best - bc)) best = rx;
+      pick = best;
+    }
+    return clamp(pick, ARENA + 20, WIDTH - 60);
+  }
+
+  function reyRopeNear(p) {
+    const pc = p.x + p.w / 2;
+    return Math.abs(pc - (ARENA + 30)) < 95 || Math.abs(pc - (ARENA + 430)) < 95 ||
+      Math.abs(pc - (WIDTH - 46)) < 95;
+  }
+
+  // the highest shelf over the ring is a top rope he can actually stand on
+  function reyLedge(g, b, p) {
+    let best = null, score = 1e9;
+    for (const pl of g.level.plats || []) {
+      if (!pl.oneway) continue;
+      if (pl.x + pl.w < ARENA - 20 || pl.x > WIDTH + 20) continue;
+      if (pl.y < 140 || pl.y > GROUND - 30) continue;
+      const d = Math.abs((pl.x + pl.w / 2) - (p.x + p.w / 2)) + Math.abs(pl.y - (b.y + b.h)) * 0.4;
+      if (d < score) { score = d; best = pl; }
+    }
+    return best;
+  }
+
+  function reyPick(g, b, p) {
+    const adx = Math.abs((p.x + p.w / 2) - reyCX(b));
+    const above = (p.y + p.h) < b.y - 20;
+    let name;
+    if (reyRopeNear(p) && b.rey619Cool <= 0 && adx > 80 && Math.random() < 0.55) return '619';
+    // a knight who is already in hit-stun or winding up a swing is a target
+    if (adx < 135 && Math.random() < 0.5 && (p.state === 'hurt' || p.state === 'attack')) {
+      return p.state === 'hurt' && Math.random() < 0.55 ? 'rana' : 'kick';
+    }
+    if (above) {
+      name = Math.random() < 0.65 ? 'toprope' : 'springboard';
+    } else if (adx < 82) {
+      const r = Math.random();
+      name = r < 0.38 ? 'kick' : r < 0.56 ? 'rana' : r < 0.72 ? 'dropkick' : r < 0.86 ? 'chair' : 'dash';
+    } else if (adx < 215) {
+      const r = Math.random();
+      name = r < 0.25 ? 'dash' : r < 0.44 ? 'dropkick' : r < 0.62 ? 'crossbody'
+        : r < 0.78 ? 'springboard' : r < 0.9 ? 'moonsault' : 'toprope';
+    } else {
+      const r = Math.random();
+      name = r < 0.3 ? 'springboard' : r < 0.52 ? 'toprope' : r < 0.7 ? 'dash'
+        : r < 0.85 ? 'crossbody' : r < 0.94 ? 'moonsault' : 'chair';
+    }
+    if (name === b.lastMove) {
+      const alt = adx < 90 ? ['kick', 'chair', 'dash']
+        : adx < 200 ? ['crossbody', 'springboard', 'dash']
+          : ['toprope', 'springboard', 'moonsault'];
+      name = alt[(Math.random() * alt.length) | 0];
+    }
+    return name;
+  }
+
+  function reyQueue(g, b, p) {
+    if ((b.chain || 0) >= 2) return;
+    if (Math.random() > (b.enraged ? 0.62 : 0.45)) return;
+    const next = REY_CHAIN[b.move];
+    if (!next) return;
+    if (next === '619' && (b.rey619Cool > 0 || !reyRopeNear(p))) return;
+    b.queue = [next];
+  }
+
+  function reyStart(g, b, name) {
+    if (REY_MOVES.indexOf(name) < 0) name = 'kick';
+    b.next = name; b.move = name; b.lastMove = name;
+    b.state = 'tell'; b.t = 0; b.fired = false;
+    b.grab = false; b.slam = false; b.hung = false; b.hangT = 0;
+    b.dropping = false; b.ledgeY = null; b.springX = 0;
+    b.spin = 0; b.chain = b.chain || 0; b.pose = 'tell';
+    b.dur = Math.max(0.2, REY_TELL[name] * (b.enraged ? 0.78 : 1));
+  }
+
+  function reyRec(g, b) {
+    b.state = 'rec'; b.t = 0;
+    b.dur = REY_REC[b.move] || 0.45;
+    b.pose = b.onGround ? 'ground' : 'dive';
+    b.vy = Math.min(b.vy, 0);
+    b.vx *= 0.45;
+    if (b.onGround) spark(g, reyCX(b), b.y + b.h, 7, '#d8c890', 90, 0.3);
+  }
+
+  function reyHold(g, b, dt) {
+    // cancel the gravity that updateBoss adds after this function returns
+    b.vy = -(g.level.gravity || GRAV) * dt;
+  }
+
+  // aim the landing, not the launch: the knight's current spot is the target,
+  // and the flight time keeps the arc inside the ring and on the screen
+  function reyAim(dx, flight, max) {
+    return clamp(dx / (flight || 0.7), -max, max);
+  }
+
+  // a small lead punishes a straight run without homing onto the knight
+  function reyTarget(p) {
+    return p.x + p.w / 2 + clamp((p.vx || 0) * 0.16, -36, 36);
+  }
+
+  function reyDive(b, dt, after, extra) {
+    if (b.t > after) b.vy += (extra || 850) * dt;
+  }
+
+  // the camera does not move up: keep every leap under the boss bar so the
+  // wind-up and the landing stay readable
+  function reyJump(g, b, want) {
+    const grav = g.level.gravity || GRAV;
+    const room = Math.max(30, b.y - 112);
+    const cap = Math.sqrt(2 * grav * room);
+    b.vy = -Math.max(120, Math.min(want, cap));
+  }
+
+  function reyLaunch(g, b, p) {
+    b.t = 0; b.fired = false; b.grab = false; b.slam = false;
+        b.hung = false; b.hangT = 0; b.dropping = false;
+    const name = b.next || 'kick';
+    if (name === 'kick') {
+      b.state = 'kick'; b.pose = 'kick'; b.vx = b.face * 150;
+    } else if (name === 'dash') {
+      b.state = 'dash'; b.pose = 'dash'; b.vx = b.face * 620; say('swing');
+    } else if (name === 'rana') {
+      b.state = 'rana'; b.pose = 'rana'; reyJump(g, b, 430); b.vx = b.face * 330; say('jump');
+    } else if (name === 'chair') {
+      b.state = 'chair'; b.pose = 'chair'; b.vx = 0; say('swing');
+    } else if (name === 'dropkick') {
+      const dx = reyTarget(p) - reyCX(b);
+      b.state = 'dropkick'; b.pose = 'dropkick'; reyJump(g, b, 340);
+      b.vx = reyAim(dx, 0.7, 380);
+      if (Math.abs(b.vx) < 45) b.vx = b.face * 45;
+      say('jump');
+    } else if (name === 'crossbody') {
+      const dx = reyTarget(p) - reyCX(b);
+      b.state = 'crossbody'; b.pose = 'crossbody'; reyJump(g, b, 330);
+      b.vx = reyAim(dx, 0.7, 360);
+      if (Math.abs(b.vx) < 45) b.vx = b.face * 45;
+      say('jump');
+    } else if (name === 'legdrop') {
+      b.state = 'legdrop'; b.pose = 'rise'; reyJump(g, b, 360); b.vx = b.face * 150; say('jump');
+    } else if (name === 'springboard') {
+      b.state = 'springrun'; b.pose = 'run';
+      b.springX = reyRope(b, p); b.vx = 0;
+    } else if (name === 'toprope') {
+      const led = reyLedge(g, b, p);
+      b.state = 'toprope'; b.pose = 'rise';
+      b.ledgeY = led ? led.y : null;
+      b.ledgeX = led ? led.x : null;
+      b.ledgeW = led ? led.w : 0;
+      const tx = led ? (led.x + led.w / 2 - b.w / 2) : (reyTarget(p) - b.w / 2);
+      reyJump(g, b, 360);
+      b.vx = clamp((tx - b.x) * 2.4, -320, 320);
+      say('jump');
+    } else if (name === 'moonsault') {
+      b.state = 'moonsault'; b.pose = 'flip'; reyJump(g, b, 340); b.vx = -b.face * 220; say('jump');
+    } else if (name === '619') {
+      b.state = 'run619'; b.pose = 'run';
+      b.springX = reyRope(b, p);
+      b.rey619Cool = 9;
+      b.vx = 0;
+      if (!b.said619) {
+        b.said619 = true;
+        quip('619! HE IS GOING TO THE ROPES. DO NOT BE THERE.', 3.6);
+      }
+    } else {
+      b.state = 'kick'; b.pose = 'kick'; b.vx = b.face * 150;
+    }
+  }
+
   function reyAI(g, b, dt) {
     const p = nearestPlayer(g, b.x + b.w / 2) || g.player;
-    if (!p) return;
-    const dx = (p.x + p.w / 2) - (b.x + b.w / 2);
-    const adx = Math.abs(dx);
-    const fast = b.enraged;
+    if (!p || p.dead) { b.vx = approach(b.vx, 0, 500 * dt); return; }
+    if (b.rey619Cool > 0) b.rey619Cool -= dt;
+    if (b.staggerCool > 0) b.staggerCool -= dt;
+    if (b.lastHp === undefined) b.lastHp = b.hp;
+
     if (!b.reyStarted) {
       b.reyStarted = true;
       bossSeen = true;
@@ -548,69 +756,108 @@
       say('boss');
       g.shake = 10;
     }
+
+    // a real counter-hit during the wind-up breaks the next link. The short
+    // stagger can never loop because it has its own cooldown. Only a knight's
+    // blow counts: Bigfoot's machete must not stun-lock the champion.
+    const playerHit = !!b.lastPlayerHit;
+    b.lastPlayerHit = null;
+    if (playerHit && b.staggerCool <= 0 && b.state === 'tell') {
+      b.state = 'stagger'; b.t = 0; b.vx = 0; b.vy = 0;
+      b.queue = []; b.chain = 0; b.spin = 0; b.pose = 'stagger';
+      b.staggerCool = 1.25;
+      floatText(g, reyCX(b), b.y - 10, 'STAGGER', '#ffe9a8', 7);
+      spark(g, reyCX(b), b.y + 10, 8, '#ffe9a8', 90, 0.3);
+    }
+    b.lastHp = b.hp;
+
+    if (b.hp < b.maxHp * 0.5 && !b.phase2) {
+      b.phase2 = true;
+      b.state = 'idle'; b.t = 0; b.cool = 0.2;
+      banner('THE MASK COMES OFF THE ROPES', 'REY IS DONE PLAYING', '#ff8a6a');
+      quip('HE STOPPED SMILING. THAT IS BAD.', 3);
+      spark(g, reyCX(b), b.y + b.h / 2, 24, '#ffffff', 190, 0.7);
+    }
+
+    // safety net: a bad landing must never put the champion under the Moon
+    if (b.y > GROUND + 96 || b.x < ARENA - 40 || b.x > WIDTH + 40) {
+      b.x = clamp(reyCX(p) + (reyCX(b) < reyCX(p) ? -70 : 70), ARENA + 20, WIDTH - b.w - 20);
+      b.y = GROUND - b.h; b.vx = 0; b.vy = 0;
+      b.state = 'idle'; b.t = 0; b.cool = 0.25;
+      b.onGround = true; b.queue = []; b.chain = 0; b.spin = 0; b.pose = 'idle';
+      spark(g, reyCX(b), b.y + b.h, 10, '#d8c890', 100, 0.35);
+    }
+
+    // a dive is aimed at the floor, not at a cheese shelf: if one of the
+    // one-way ledges catches him, he rolls off and keeps the landing honest
+    const dives = ['dropkick', 'crossbody', 'springboard', 'moonsault', 'topdive', 'spring619', 'legdrop'];
+    if (b.state !== 'toprope' && dives.indexOf(b.state) >= 0 && b.onGround &&
+      b.y + b.h < GROUND - 2 && b.t > 0.1) {
+      b.onGround = false; b.y += 4; b.vy = Math.max(b.vy, 220);
+    }
+
+    const dx = reyCX(p) - reyCX(b);
+    const adx = Math.abs(dx);
+
     if (b.state === 'idle') {
       b.face = sign(dx);
-      b.vx = approach(b.vx, b.face * (fast ? 95 : 66), 500 * dt);
+      b.pose = 'idle';
+      b.spin *= Math.max(0, 1 - dt * 14);
+      if (b.onGround) b.vx = approach(b.vx, b.face * (b.enraged ? 128 : 94), 760 * dt);
+      else b.vx = approach(b.vx, b.face * 70, 300 * dt);
       b.cool -= dt;
       if (b.cool <= 0) {
-        b.next = adx < 90 ? (Math.random() < 0.5 ? 'kick' : 'rana')
-          : adx < 220 ? (Math.random() < 0.55 ? 'dash' : 'leap')
-            : (Math.random() < 0.6 ? 'leap' : 'chair');
-        b.dur = fast ? 0.22 : 0.34;
-        b.fired = false;
-        b.state = 'tell'; b.t = 0;
+        const wall = b.x < ARENA + 54 || b.x + b.w > WIDTH - 54;
+        if (wall && adx < 100 && Math.random() < 0.55) {
+          b.state = 'repos'; b.t = 0; b.face = sign(dx);
+          reyJump(g, b, 400); b.vx = b.face * 380; b.pose = 'flip';
+          b.onGround = false; b.fired = false; b.spin = 0;
+          say('jump');
+        } else {
+          reyStart(g, b, reyPick(g, b, p));
+        }
       }
     } else if (b.state === 'tell') {
-      b.face = sign(dx);
-      b.vx = approach(b.vx, 0, 800 * dt);
-      if (b.t >= b.dur) {
-        b.state = b.next; b.t = 0; b.fired = false;
-        if (b.state === 'leap') { b.vy = -430; b.vx = b.face * 260; say('jump'); }
-        if (b.state === 'dash') { b.vx = b.face * 560; say('swing'); }
-        if (b.state === 'chair') say('swing');
-      }
-    } else if (b.state === 'dash') {
-      if (b.t < 0.42) b.vx = b.face * 560;
-      else b.vx = approach(b.vx, 0, 900 * dt);
-      if (!b.fired && b.t > 0.06) {
-        b.fired = true;
-        hitPlayers(g, { x: b.x - 10, y: b.y + 6, w: b.w + 20, h: b.h - 8 }, b.dmg, 1.1, b.x + b.w / 2);
-      }
-      if (b.t > 0.62) { b.state = 'rec'; b.t = 0; b.dur = fast ? 0.4 : 0.65; }
-    } else if (b.state === 'leap') {
-      if (!b.fired && b.onGround && b.t > 0.18) {
-        b.fired = true;
-        hitPlayers(g, { x: b.x - 26, y: b.y + b.h - 34, w: b.w + 52, h: 38 }, b.dmg, 1.05, b.x + b.w / 2);
-        g.shake = 6;
-        say('hit');
-      }
-      if (b.onGround && b.t > 0.35) { b.state = 'rec'; b.t = 0; b.dur = fast ? 0.35 : 0.55; }
+      if (b.t < b.dur * 0.6) b.face = sign(dx);
+      b.vx = approach(b.vx, 0, 1200 * dt);
+      b.pose = b.next === 'springboard' || b.next === 'toprope' || b.next === '619' ? 'crouch' : 'tell';
+      if (b.t >= b.dur) reyLaunch(g, b, p);
     } else if (b.state === 'kick') {
-      b.vx = b.face * 90;
-      if (!b.fired && b.t > 0.1) {
-        b.fired = true;
-        const box = b.face > 0 ? { x: b.x + b.w - 4, y: b.y + 10, w: 48, h: 24 } : { x: b.x - 44, y: b.y + 10, w: 48, h: 24 };
-        hitPlayers(g, box, b.dmg, 0.95, b.x + b.w / 2);
-        say('hit');
+      b.pose = 'kick';
+      b.vx = b.face * 150;
+      if (!b.fired && b.t > 0.09) {
+        const box = b.face > 0
+          ? { x: b.x + b.w - 6, y: b.y + 8, w: 50, h: 40 }
+          : { x: b.x - 44, y: b.y + 8, w: 50, h: 40 };
+        if (playersInHit(g, box).length) {
+          b.fired = true;
+          hitPlayers(g, box, b.dmg, 0.95, reyCX(b));
+          spark(g, reyCX(b) + b.face * 18, b.y + 16, 8, '#e8f0ff', 110, 0.3);
+          say('hit');
+        }
       }
-      if (b.t > 0.42) { b.state = 'rec'; b.t = 0; b.dur = fast ? 0.3 : 0.45; }
-    } else if (b.state === 'rana') {
-      b.vx = 0;
-      if (!b.fired && b.t > 0.28) {
-        b.fired = true;
-        const side = p.x > b.x ? -1 : 1;
-        b.x = clamp(p.x + side * 22, ARENA + 18, WIDTH - b.w - 18);
-        b.face = -side;
-        hitPlayers(g, { x: b.x - 26, y: b.y + 4, w: b.w + 52, h: b.h - 2 }, b.dmg, 1.05, b.x + b.w / 2);
-        spark(g, b.x + b.w / 2, b.y + b.h / 2, 18, '#e8f0ff', 150, 0.5);
-        say('hit');
+      if (b.t > 0.4) reyRec(g, b);
+    } else if (b.state === 'dash') {
+      b.pose = 'dash';
+      if (b.t < 0.4) b.vx = b.face * 620;
+      else b.vx = approach(b.vx, 0, 1200 * dt);
+      if (!b.fired && b.t > 0.05) {
+        const box = { x: b.x - 20, y: b.y + 6, w: b.w + 40, h: b.h - 6 };
+        if (playersInHit(g, box).length) {
+          b.fired = true;
+          hitPlayers(g, box, b.dmg, 1.08, reyCX(b));
+          g.shake = 4;
+          spark(g, reyCX(b), b.y + 12, 9, '#e8f0ff', 120, 0.3);
+          say('hit');
+        }
       }
-      if (b.t > 0.75) { b.state = 'rec'; b.t = 0; b.dur = fast ? 0.3 : 0.5; }
+      if (b.t > 0.64) reyRec(g, b);
     } else if (b.state === 'chair') {
-      b.vx = 0;
-      if (!b.fired && b.t > 0.22) {
+      b.pose = 'chair';
+      b.vx = approach(b.vx, 0, 800 * dt);
+      if (!b.fired && b.t > 0.18) {
         b.fired = true;
-        const n = fast ? 5 : 3;
+        const n = b.enraged ? 5 : 3;
         for (let i = 0; i < n; i++) {
           const a = Math.atan2((p.y + p.h / 2) - (b.y + 12), (p.x + p.w / 2) - (b.x + b.w / 2)) + (i - (n - 1) / 2) * 0.22;
           proj(g, {
@@ -621,23 +868,244 @@
         }
         say('cast');
       }
-      if (b.t > 0.9) { b.state = 'rec'; b.t = 0; b.dur = fast ? 0.45 : 0.7; }
+      if (b.t > 0.92) reyRec(g, b);
+    } else if (b.state === 'rana') {
+      b.pose = 'rana';
+      b.spin += b.face * dt * 11;
+      if (!b.grab && b.t > 0.1) {
+        const box = { x: b.x - 20, y: b.y + 2, w: b.w + 40, h: b.h + 4 };
+        if (playersInHit(g, box).length) {
+          b.grab = true; b.fired = true;
+          hitPlayers(g, box, b.dmg, 0.7, reyCX(b));
+          b.vx = -b.face * 260; b.vy = -220; b.face = -b.face;
+          spark(g, reyCX(b), b.y + 18, 14, '#e8f0ff', 150, 0.4);
+          say('hit');
+        }
+      }
+      if (b.grab && !b.slam && b.t > 0.42) {
+        b.slam = true; b.vx = 0; b.vy = 280;
+        const box = { x: b.x - 20, y: b.y + b.h - 22, w: b.w + 40, h: 34 };
+        hitPlayers(g, box, b.dmg, 0.85, reyCX(b));
+        g.shake = 8;
+        spark(g, reyCX(b), b.y + b.h, 18, '#e8f0ff', 170, 0.5);
+      }
+      if (b.onGround && b.t > 0.35) reyRec(g, b);
+      else if (b.t > 1.3) reyRec(g, b);
+    } else if (b.state === 'dropkick') {
+      b.pose = 'dropkick';
+      reyDive(b, dt, 0.22, 850);
+      if (!b.fired && b.t > 0.06) {
+        const box = { x: b.x - 12, y: b.y + 6, w: b.w + 34, h: 38 };
+        if (playersInHit(g, box).length) {
+          b.fired = true;
+          hitPlayers(g, box, b.dmg, 1.15, reyCX(b));
+          g.shake = 6;
+          spark(g, reyCX(b) + b.face * 24, b.y + 20, 12, '#e8f0ff', 140, 0.35);
+          say('hit');
+        }
+      }
+      if (b.onGround && b.t > 0.2) reyRec(g, b);
+      else if (b.t > 1.4) reyRec(g, b);
+    } else if (b.state === 'crossbody') {
+      b.pose = 'crossbody';
+      reyDive(b, dt, 0.22, 850);
+      if (!b.fired && b.t > 0.08) {
+        const box = { x: b.x - 10, y: b.y, w: b.w + 20, h: b.h };
+        if (playersInHit(g, box).length) {
+          b.fired = true;
+          hitPlayers(g, box, b.dmg, 1.05, reyCX(b));
+          g.shake = 5;
+          spark(g, reyCX(b), b.y + 18, 10, '#e8f0ff', 120, 0.35);
+          say('hit');
+        }
+      }
+      if (b.onGround && b.t > 0.2) reyRec(g, b);
+      else if (b.t > 1.4) reyRec(g, b);
+    } else if (b.state === 'legdrop') {
+      if (!b.hung) {
+        b.pose = 'rise';
+        b.vx = approach(b.vx, b.face * 120, 260 * dt);
+        if (b.t > 0.15 && (b.vy >= -20 || b.t > 1.05)) {
+          b.hung = true; b.hangT = 0; b.pose = 'ropetop';
+        }
+      } else if (!b.dropping) {
+        b.pose = 'ropetop';
+        b.hangT += dt;
+        reyHold(g, b, dt);
+        if (b.hangT >= 0.22) {
+          b.dropping = true; b.vy = 620; b.vx = b.face * 150;
+          b.spin = 0; say('swing');
+        }
+      }
+      if (b.dropping) {
+        b.pose = 'legdrop';
+        b.vx = approach(b.vx, 0, 200 * dt);
+        if (!b.fired && b.vy > 80) {
+          const box = { x: b.x - 8, y: b.y + b.h - 26, w: b.w + 16, h: 36 };
+          if (playersInHit(g, box).length) {
+            b.fired = true;
+            hitPlayers(g, box, b.dmg, 1.2, reyCX(b));
+            g.shake = 8;
+            spark(g, reyCX(b), b.y + b.h, 16, '#e8f0ff', 160, 0.45);
+            say('hit');
+          }
+        }
+        if (b.onGround && b.t > 0.3) reyRec(g, b);
+      }
+      if (b.t > 1.7) reyRec(g, b);
+    } else if (b.state === 'springrun') {
+      b.pose = 'run';
+      const tx = b.springX || reyRope(b, p);
+      b.face = sign(tx - reyCX(b));
+      b.vx = b.face * 480;
+      if (Math.abs(reyCX(b) - tx) < 28 || b.t > 0.55) {
+        b.state = 'springboard'; b.t = 0; b.fired = false;
+        b.face = sign(reyCX(p) - reyCX(b));
+        reyJump(g, b, 330);
+        b.vx = reyAim(reyTarget(p) - reyCX(b), 0.55, 420);
+        if (Math.abs(b.vx) < 140) b.vx = b.face * 140;
+        b.pose = 'dive'; b.spin = -b.face * 0.35;
+        spark(g, reyCX(b), b.y + 8, 10, '#ffd76a', 130, 0.35);
+        say('jump');
+      }
+    } else if (b.state === 'springboard') {
+      b.pose = 'dive';
+      reyDive(b, dt, 0.22, 850);
+      if (!b.fired && b.t > 0.08) {
+        const box = { x: b.x - 8, y: b.y + 2, w: b.w + 16, h: b.h - 2 };
+        if (playersInHit(g, box).length) {
+          b.fired = true;
+          hitPlayers(g, box, b.dmg, 1.1, reyCX(b));
+          g.shake = 6;
+          spark(g, reyCX(b), b.y + 20, 14, '#e8f0ff', 150, 0.4);
+          say('hit');
+        }
+      }
+      if (b.onGround && b.t > 0.25) reyRec(g, b);
+      else if (b.t > 1.5) reyRec(g, b);
+    } else if (b.state === 'toprope') {
+      if (!b.hung) {
+        b.pose = 'rise';
+        if (b.ledgeY != null && b.ledgeX != null && b.vy <= 0 &&
+          b.y + b.h <= b.ledgeY + 3 && reyCX(b) > b.ledgeX - 10 && reyCX(b) < b.ledgeX + b.ledgeW + 10) {
+          b.y = b.ledgeY - b.h; b.vy = 0; b.vx = 0;
+          b.hung = true; b.hangT = 0; b.onGround = true; b.pose = 'ropetop';
+        } else if (b.ledgeY == null && b.t > 0.34) {
+          b.hung = true; b.hangT = 0;
+        } else if (b.t > 0.95) {
+          b.hung = true; b.hangT = 0;
+        }
+      }
+      if (b.hung) {
+        b.pose = 'ropetop';
+        b.hangT += dt;
+        reyHold(g, b, dt);
+        if (b.hangT >= 0.3) {
+          b.state = 'topdive'; b.t = 0; b.fired = false;
+          b.face = sign(reyCX(p) - reyCX(b));
+          b.vy = 520; b.vx = b.face * 300;
+          b.spin = -b.face * 0.4; b.pose = 'dive';
+          say('swing');
+        }
+      }
+    } else if (b.state === 'topdive') {
+      b.pose = 'dive';
+      if (!b.fired && b.t > 0.02) {
+        const box = { x: b.x - 8, y: b.y + 2, w: b.w + 16, h: b.h };
+        if (playersInHit(g, box).length) {
+          b.fired = true;
+          hitPlayers(g, box, b.dmg, 1.3, reyCX(b));
+          g.shake = 8;
+          spark(g, reyCX(b), b.y + 20, 16, '#e8f0ff', 170, 0.45);
+          say('hit');
+        }
+      }
+      if (b.onGround && b.t > 0.15) reyRec(g, b);
+      else if (b.t > 1.3) reyRec(g, b);
+    } else if (b.state === 'moonsault') {
+      b.pose = 'flip';
+      b.spin += dt * 9;
+      if (b.t < 0.2) b.vx = -b.face * 200;
+      else b.vx = reyAim(reyTarget(p) - reyCX(b), 0.45, 360);
+      reyDive(b, dt, 0.2, 850);
+      if (!b.fired && b.t > 0.16) {
+        const box = { x: b.x - 8, y: b.y + 2, w: b.w + 16, h: b.h };
+        if (playersInHit(g, box).length) {
+          b.fired = true;
+          hitPlayers(g, box, b.dmg, 1.1, reyCX(b));
+          g.shake = 6;
+          spark(g, reyCX(b), b.y + 20, 14, '#e8f0ff', 150, 0.4);
+          say('hit');
+        }
+      }
+      if (b.onGround && b.t > 0.25) reyRec(g, b);
+      else if (b.t > 1.5) reyRec(g, b);
+    } else if (b.state === 'run619') {
+      b.pose = 'run';
+      const tx = b.springX || reyRope(b, p);
+      b.face = sign(tx - reyCX(b));
+      b.vx = b.face * 520;
+      if (Math.abs(reyCX(b) - tx) < 28 || b.t > 0.5) {
+        b.state = 'spring619'; b.t = 0; b.fired = false;
+        b.face = sign(reyCX(p) - reyCX(b));
+        reyJump(g, b, 340);
+        b.vx = reyAim(reyTarget(p) - reyCX(b), 0.45, 470);
+        if (Math.abs(b.vx) < 180) b.vx = b.face * 180;
+        b.pose = '619'; b.spin = 0;
+        spark(g, reyCX(b), b.y + 8, 14, '#ffd76a', 160, 0.4);
+        say('jump');
+      }
+    } else if (b.state === 'spring619') {
+      b.pose = '619';
+      reyDive(b, dt, 0.18, 900);
+      if (!b.fired && b.t > 0.1) {
+        const box = { x: b.x - 24, y: b.y + 4, w: b.w + 48, h: b.h - 2 };
+        if (playersInHit(g, box).length) {
+          b.fired = true;
+          hitPlayers(g, box, b.dmg, 1.35, reyCX(b));
+          g.shake = 12;
+          floatText(g, reyCX(p), p.y - 12, '619!', '#ffd76a', 12);
+          spark(g, reyCX(b), b.y + 20, 22, '#ffd76a', 200, 0.55);
+          say('hit');
+        }
+      }
+      if (b.onGround && b.t > 0.3) reyRec(g, b);
+      else if (b.t > 1.3) reyRec(g, b);
+    } else if (b.state === 'repos') {
+      b.pose = 'flip';
+      b.spin += dt * 8;
+      if (b.t < 0.16) b.vx = b.face * 380;
+      if (b.onGround && b.t > 0.25) {
+        b.state = 'idle'; b.t = 0; b.cool = 0.3; b.spin = 0; b.pose = 'idle';
+      }
+    } else if (b.state === 'stagger') {
+      b.pose = 'stagger';
+      b.vx = approach(b.vx, 0, 1400 * dt);
+      b.spin *= Math.max(0, 1 - dt * 16);
+      if (b.t > 0.3) {
+        b.state = 'idle'; b.t = 0; b.cool = 0.22; b.chain = 0;
+      }
     } else if (b.state === 'rec') {
-      b.vx = approach(b.vx, 0, 700 * dt);
+      b.pose = b.onGround ? 'ground' : 'dive';
+      b.vx = approach(b.vx, 0, 900 * dt);
+      b.spin *= Math.max(0, 1 - dt * 10);
       if (b.t >= b.dur) {
-        b.state = 'idle'; b.t = 0;
-        b.cool = rand(0.55, 1.25) * (fast ? 0.6 : 1);
+        if (b.queue && b.queue.length && (b.chain || 0) < 2) {
+          const next = b.queue.shift();
+          b.chain = (b.chain || 0) + 1;
+          reyStart(g, b, next);
+          b.dur = Math.max(0.17, b.dur * 0.62);   // faster, but still cued
+        } else {
+          b.state = 'idle'; b.t = 0; b.chain = 0; b.queue = [];
+          b.cool = rand(0.32, 0.95) * (b.enraged ? 0.55 : 1);
+        }
       }
     } else {
-      b.state = 'idle'; b.t = 0;
+      b.state = 'idle'; b.t = 0; b.pose = 'idle';
     }
-    if (b.hp < b.maxHp * 0.5 && !b.phase2) {
-      b.phase2 = true;
-      b.state = 'idle'; b.t = 0; b.cool = 0.3;
-      banner('THE MASK COMES OFF THE ROPES', 'REY IS DONE PLAYING', '#ff8a6a');
-      quip('HE STOPPED SMILING. THAT IS BAD.', 3);
-      spark(g, b.x + b.w / 2, b.y + b.h / 2, 24, '#ffffff', 190, 0.7);
-    }
+
+    // a finished move earns a follow-up while the knight is still close
+    if (b.state === 'rec' && b.t < 0.02) reyQueue(g, b, p);
   }
 
   BOSS_AI.rey = reyAI;
@@ -1297,11 +1765,30 @@
     const col = hurt ? '#ffffff' : b.color;
     const dark = '#1a1f2c';
     const gold = '#ffd76a';
-    const lean = b.state === 'dash' ? 8 : b.state === 'leap' ? -4 : 0;
-    const bob = b.state === 'idle' ? Math.sin(b.anim * 6) * 2 : 0;
+    const pose = b.pose || b.state;
+    const air = !b.onGround;
+    const lean = pose === 'dash' ? 8 : pose === 'dive' || pose === 'crossbody' ? -6
+      : pose === 'legdrop' ? 5 : pose === 'crouch' ? 4 : 0;
+    const tilt = pose === 'crossbody' || pose === 'dive' ? b.face * 1.1
+      : pose === 'dropkick' ? -b.face * 0.55
+        : pose === '619' ? b.face * 0.35 : 0;
+    const bob = pose === 'idle' ? Math.sin(b.anim * 6) * 2 : 0;
+
+    // speed lines make a leap read as a leap, even at a glance
+    if (air && Math.abs(b.vx) > 150) {
+      ctx.globalAlpha = 0.3;
+      for (let i = 0; i < 3; i++) {
+        rect(x + (b.face > 0 ? -12 - i * 8 : b.w + 12 + i * 8), y + 12 + i * 9, 12, 2, '#bfe8ff');
+      }
+      ctx.globalAlpha = 1;
+    }
+
     ctx.save();
     ctx.translate(x + (b.face > 0 ? 0 : b.w), y + bob);
     if (b.face < 0) ctx.scale(-1, 1);
+    ctx.translate(b.w / 2, b.h / 2);
+    ctx.rotate((b.spin || 0) + tilt);
+    ctx.translate(-b.w / 2, -b.h / 2);
     ctx.scale(b.w / 32, b.h / 48);
     // cape and legs
     rect(-5, 10 + lean, 7, 24, '#7a1a2a');
@@ -1317,12 +1804,39 @@
     rect(6, 30, 20, 5, gold);
     rect(11, 30, 10, 5, dark);
     text('619', 16, 31, 5, gold, 'center');
-    // arms
-    const punch = b.state === 'kick' || b.state === 'dash' ? 9 : 0;
+    // arms: a forearm leads a kick, a crossbody opens both arms wide
+    const punch = pose === 'kick' || pose === 'dash' || pose === 'dropkick' || pose === '619' ? 9 : 0;
     rect(-2, 15 + lean, 6, 16, col);
     rect(28 + punch, 15 + lean, 6, 16, col);
     rect(-3, 29 + lean, 7, 5, '#c83232');
     rect(29 + punch, 29 + lean, 7, 5, '#c83232');
+    if (pose === 'crossbody') {
+      rect(-9, 14 + lean, 9, 4, col);
+      rect(32, 14 + lean, 9, 4, col);
+      rect(-11, 13 + lean, 4, 6, '#c83232');
+      rect(39, 13 + lean, 4, 6, '#c83232');
+    }
+    if (pose === 'ropetop' || pose === 'rise') {
+      rect(2, -10 + lean, 6, 13, col);
+      rect(24, -10 + lean, 6, 13, col);
+      rect(1, -13 + lean, 8, 5, '#c83232');
+      rect(23, -13 + lean, 8, 5, '#c83232');
+    }
+    if (pose === 'dropkick') {
+      rect(27, 31, 12, 6, dark);
+      rect(37, 29, 7, 10, '#e8e8f0');
+      rect(27, 39, 12, 6, dark);
+      rect(37, 37, 7, 10, '#e8e8f0');
+    }
+    if (pose === 'legdrop') {
+      rect(11, 44, 8, 16, dark);
+      rect(9, 59, 12, 5, '#e8e8f0');
+      rect(11, 45, 8, 3, gold);
+    }
+    if (pose === '619') {
+      rect(28, 26, 15, 6, dark);
+      rect(41, 24, 7, 10, '#e8e8f0');
+    }
     // mask: silver, black cross, white eyes
     rect(6, 1 + lean, 20, 14, col);
     rect(6, 1 + lean, 20, 2, '#ffffff');
@@ -1529,6 +2043,16 @@
       b.rey = true;
       b.phase2 = false;
       b.reyStarted = false;
+      b.queue = [];
+      b.chain = 0;
+      b.lastHp = b.hp;
+      b.lastMove = '';
+      b.rey619Cool = 0;
+      b.staggerCool = 0;
+      b.spin = 0;
+      b.pose = 'idle';
+      b.move = '';
+      b.said619 = false;
     }
     return b;
   };
@@ -1632,6 +2156,24 @@
     board: () => board(GAME),
     get boss() { return GAME && GAME.boss && GAME.boss.rey ? GAME.boss : null; },
     get bosses() { return !!bossSeen; },
+    get rey() {
+      const b = GAME && GAME.boss && GAME.boss.rey ? GAME.boss : null;
+      if (!b) return null;
+      return {
+        state: b.state, move: b.move || '', pose: b.pose || '', air: !b.onGround,
+        x: b.x, y: b.y, vx: b.vx, vy: b.vy, spin: b.spin || 0,
+        queue: (b.queue || []).slice(), chain: b.chain || 0,
+        hp: b.hp, maxHp: b.maxHp, phase2: !!b.phase2
+      };
+    },
+    reyMoves: () => REY_MOVES.slice(),
+    forceReyMove(name) {
+      const g = GAME;
+      const b = g && g.boss && g.boss.rey ? g.boss : null;
+      if (!inRoom || !b || b.dead) return false;
+      reyStart(g, b, name);
+      return true;
+    },
     get done() { return !!(done || profile().done || (GAME && GAME.run && GAME.run.lunarDone)); },
     get prize() { return prize; },
     get bigfoot() { return bigfoot ? { x: Math.round(bigfoot.x), y: Math.round(bigfoot.y), swing: +bigfoot.swing.toFixed(2), cool: +bigfoot.cool.toFixed(2), ground: !!bigfoot.onGround } : null; },
