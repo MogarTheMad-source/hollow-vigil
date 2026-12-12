@@ -20,7 +20,7 @@
   // 0 A  1 B  2 X  3 Y  4 LB  5 RB  6 LT  7 RT  8 VIEW  9 MENU  10 LS  11 RS
   const DEFAULTS = {
     jump: 0, roll: 1, light: 2, heavy: 7, cast: 3,
-    flask: 6, interact: 4, build: 8, pause: 9
+    flask: 6, interact: 4, ability: 10, build: 8, pause: 9
   };
   const MAP = Object.assign({}, DEFAULTS);
 
@@ -69,7 +69,7 @@
     left: false, right: false, up: false, down: false,
     dpadLeft: false, dpadRight: false,
     jumpHeld: false, jump: false, light: false, heavy: false, roll: false,
-    cast: false, flask: false, interact: false, build: false, pause: false,
+    cast: false, flask: false, interact: false, ability: false, build: false, pause: false,
     prevTab: false, nextTab: false, axisX: 0
   };
   let connected = false;
@@ -78,7 +78,7 @@
   const padB = {
     left: false, right: false, up: false, down: false,
     jumpHeld: false, jump: false, light: false, heavy: false, roll: false,
-    cast: false, flask: false, interact: false, build: false, pause: false,
+    cast: false, flask: false, interact: false, ability: false, build: false, pause: false,
     axisX: 0
   };
   const prevB = {};
@@ -219,6 +219,7 @@
     pad.light = edge(MAP.light);
     pad.heavy = edge(MAP.heavy);
     pad.cast = edge(MAP.cast);
+    pad.ability = edge(MAP.ability);
     pad.flask = edge(MAP.flask);
     pad.interact = edge(MAP.interact);
     pad.build = edge(MAP.build);
@@ -344,6 +345,7 @@
     padB.light = edge(MAP.light);
     padB.heavy = edge(MAP.heavy);
     padB.cast = edge(MAP.cast);
+    padB.ability = edge(MAP.ability);
     padB.flask = edge(MAP.flask);
     padB.interact = edge(MAP.interact);
     padB.build = edge(MAP.build);
@@ -369,7 +371,7 @@
   // add the pad to whatever the keyboard already does
   function wrap(name, fn) {
     const base = K[name];
-    K[name] = () => base() || fn();
+    K[name] = () => (typeof base === 'function' ? base() : false) || fn();
   }
   // the keyboard wins: an opposite stick must not cancel a held key
   const baseLeft = K.left, baseRight = K.right;
@@ -381,6 +383,7 @@
   wrap('heavy', () => pad.heavy);
   wrap('roll', () => pad.roll);
   wrap('cast', () => pad.cast);
+  wrap('ability', () => pad.ability);
   wrap('flask', () => pad.flask);
   wrap('interact', () => pad.interact);
   wrap('build', () => pad.build);

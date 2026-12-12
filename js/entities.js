@@ -283,6 +283,10 @@ function updatePlayer(g, dt, who) {
     p.stamDelay = 0.5;
   }
   p.mp = Math.min(p.maxMp, p.mp + (2.4 + st.manaRegen) * dt);
+  if (p.foresight > 0) p.foresight = Math.max(0, p.foresight - dt);
+  if (p.abilityCd) {
+    for (const k in p.abilityCd) if (p.abilityCd[k] > 0) p.abilityCd[k] = Math.max(0, p.abilityCd[k] - dt);
+  }
 
   const ax = (held('right') ? 1 : 0) - (held('left') ? 1 : 0);
 
@@ -313,6 +317,7 @@ function updatePlayer(g, dt, who) {
     if (press('light')) startAttack(g, p, 'light');
     else if (press('heavy')) startAttack(g, p, 'heavy');
     else if (press('roll')) startRoll(g, p);
+    else if (press('ability') && typeof startWeaponAbility === 'function') startWeaponAbility(g, p);
     else if (press('cast')) startCast(g, p);
     else if (press('flask')) drinkFlask(g, p);
   } else if (p.state === 'attack') {
@@ -325,13 +330,22 @@ function updatePlayer(g, dt, who) {
           p.hitSet.add(e);
           const d = playerDamage(g, p.attackType === 'heavy', p);
           damageEnemy(g, e, d.dmg, p.x + p.w / 2, d.crit, p);
+          p.lastAttack = { dmg: d.dmg, heavy: p.attackType === 'heavy' };
         }
       }
       if (g.boss && !g.boss.dead && !p.hitSet.has(g.boss) && overlap(hb, g.boss)) {
         p.hitSet.add(g.boss);
         const d = playerDamage(g, p.attackType === 'heavy', p);
         damageBoss(g, g.boss, d.dmg, p.x + p.w / 2, d.crit, p);
+        p.lastAttack = { dmg: d.dmg, heavy: p.attackType === 'heavy' };
       }
+    }
+    if (p.t >= p.dur) { p.state = 'idle'; p.t = 0; }
+  } else if (p.state === 'ability') {
+    p.vx = approach(p.vx, 0, 1600 * dt);
+    if (!p.ablyDone && p.t >= (p.ablyAt || 0.18)) {
+      p.ablyDone = true;
+      if (typeof useWeaponAbility === 'function') useWeaponAbility(g, p);
     }
     if (p.t >= p.dur) { p.state = 'idle'; p.t = 0; }
   } else if (p.state === 'roll') {
@@ -415,11 +429,21 @@ function updateEnemy(g, e, dt) {
   const p = nearestPlayer(g, e.x);
   if (e.iframes > 0) e.iframes -= dt;
   if (e.hurt > 0) e.hurt -= dt;
+  if (e.rootT > 0) e.rootT = Math.max(0, e.rootT - dt);
+  if (e.staggerT > 0) e.staggerT = Math.max(0, e.staggerT - dt);
+  if (e.slowT > 0) {
+    e.slowT = Math.max(0, e.slowT - dt);
+    if (e.slowT <= 0 && e.slowBase) { e.speed = e.slowBase; e.slowBase = 0; }
+  }
   e.t += dt;
   e.anim += dt;
 
+  const locked = e.rootT > 0 || e.staggerT > 0;
   if (!p || p.dead) {
     e.vx = approach(e.vx, 0, 300 * dt);
+  } else if (locked) {
+    e.vx = approach(e.vx, 0, 600 * dt);
+    if (e.type === 'bat') e.vy = approach(e.vy, 0, 600 * dt);
   } else if (e.state === 'idle' && Math.abs(p.x - e.x) > 360) {
     e.vx = approach(e.vx, 0, 300 * dt);
   } else if (e.type === 'husk') aiHusk(g, e, dt);
@@ -596,16 +620,18 @@ function updateProjectile(g, pr, dt) {
       break;
     }
   } else {
+    const hitSet = pr.hitSet || (pr.hitSet = new Set());
     for (const e of g.enemies) {
-      if (!e.dead && overlap(box, e)) {
+      if (!e.dead && !hitSet.has(e) && overlap(box, e)) {
+        hitSet.add(e);
         damageEnemy(g, e, pr.dmg, pr.x, false, pr.src);
-        pr.dead = true;
-        break;
+        if (!pr.pierce) { pr.dead = true; break; }
       }
     }
-    if (!pr.dead && g.boss && !g.boss.dead && overlap(box, g.boss)) {
+    if (!pr.dead && g.boss && !g.boss.dead && !hitSet.has(g.boss) && overlap(box, g.boss)) {
+      hitSet.add(g.boss);
       damageBoss(g, g.boss, pr.dmg, pr.x, false, pr.src);
-      pr.dead = true;
+      if (!pr.pierce) pr.dead = true;
     }
   }
 

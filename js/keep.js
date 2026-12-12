@@ -58,6 +58,9 @@
   const BACK = { x: P.x + P.w - 96, y: P.y + P.h - 26, w: 82, h: 18 };
   const NAME_BTN = { x: 402, y: H - 20, w: 88, h: 16 };
   const RETURN_BTN = { x: 496, y: H - 20, w: 128, h: 16 };
+  const SMITH_X = P.x + 116, SMITH_W = P.w - 132;
+  const SMITH_GOD_Y = P.y + 52, SMITH_GOD_H = 34;
+  const SMITH_ROW_Y = P.y + 90, SMITH_ROW_H = 18;
 
   let open = false;
   let panel = null;            // station id or null
@@ -72,6 +75,7 @@
   let smithLine = 0;
   let smithMsg = '';
   let smithMsgT = 0;
+  let smithIdx = 0;             // 0 = Godsbane, 1..n = rotating stock
 
   // merchant
   let shopIdx = 0;
@@ -268,6 +272,10 @@
     GAME.banner = null;
     GAME.cam.x = clamp(p.x - W * 0.45, 0, HALL_W - W);
 
+    // every successful entry is a return: the smith turns over his stock here
+    // and nowhere else. Saving, loading or walking inside the hall never rolls.
+    if (window.__smith && window.__smith.rotate) window.__smith.rotate();
+    smithIdx = 0;
     open = true;
     panel = null;
     talk = null;
@@ -490,6 +498,38 @@
     return saleStep >= 0;
   }
 
+  function smithList() {
+    const s = window.__smith;
+    return (s && s.stock) ? s.stock() : [];
+  }
+
+  function smithRowAt(mx, my) {
+    if (mx >= SMITH_X && mx <= SMITH_X + SMITH_W && my >= SMITH_GOD_Y && my <= SMITH_GOD_Y + SMITH_GOD_H) return 0;
+    const n = smithList().length;
+    const rel = my - SMITH_ROW_Y;
+    if (mx >= SMITH_X && mx <= SMITH_X + SMITH_W && rel >= 0 && rel < n * SMITH_ROW_H) return 1 + Math.floor(rel / SMITH_ROW_H);
+    return -1;
+  }
+
+  function buySmith(i) {
+    if (i <= 0) return buyGodsbane();
+    const list = smithList();
+    const s = list[i - 1];
+    if (!s || !window.__smith) return false;
+    const res = window.__smith.buy(s.base);
+    smithMsg = res.msg || '';
+    smithMsgT = 2.8;
+    if (res.ok) {
+      smithIdx = i;
+      saleStep = -1;
+      say('pickup');
+      saveHere();
+      return true;
+    }
+    say('miss');
+    return false;
+  }
+
   // ---------------------------------------------------------------- merchant
   function openShop() {
     const shop = window.__shop;
@@ -703,7 +743,15 @@
         if (just.Enter || just.Space || just.KeyR || (K.interact && K.interact())) { nextSaleLine(); }
         return;
       }
-      if (just.Enter || just.Space) { buyGodsbane(); return; }
+      const rows = 1 + smithList().length;
+      if (smithIdx >= rows) smithIdx = Math.max(0, rows - 1);
+      if (just.ArrowUp || just.KeyW) { smithIdx = (smithIdx + rows - 1) % rows; say('swing'); return; }
+      if (just.ArrowDown || just.KeyS) { smithIdx = (smithIdx + 1) % rows; say('swing'); return; }
+      if (mouse.justDown) {
+        const hit = smithRowAt(mouse.x, mouse.y);
+        if (hit >= 0) { smithIdx = hit; say('swing'); return; }
+      }
+      if (just.Enter || just.Space) { buySmith(smithIdx); return; }
       if (just.ArrowRight || just.ArrowLeft || just.KeyR) {
         smithLine = (smithLine + 1) % SMITH_LINES.length;
         say('swing');
@@ -757,7 +805,7 @@
   function openPanel(id) {
     if (id === 'journal') { openJournal(); return true; }
     if (id === 'merchant') openShop();
-    if (id === 'smith') { smithMsg = ''; saleStep = -1; }
+    if (id === 'smith') { smithMsg = ''; saleStep = -1; smithIdx = 0; }
     if (id === 'friends') friendSel = 0;
     if (id === 'training') { postFlash = 0; }
     panel = id;
@@ -1319,96 +1367,128 @@
     return (typeof RARITY !== 'undefined' && RARITY[MYTHIC]) ? RARITY[MYTHIC].color : '#ff8a2b';
   }
 
+  function drawSmithIcon(base, color, x, y, scale) {
+    if (typeof hvWeaponVisual !== 'function') return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(-0.72);
+    ctx.scale(scale || 0.8, scale || 0.8);
+    hvWeaponVisual(base, { reach: 17, idle: true, gem: color, accent: color });
+    ctx.restore();
+  }
+
   function drawSmith() {
     panelHead('THE BLACKSMITH', 'HE HAS BEEN AT THIS FORGE LONGER THAN THE CASTLE HAS STOOD');
-    const bx = P.x + 18, by = P.y + 52;
+    const list = smithList();
+    const bx = P.x + 14, by = P.y + 52;
 
-    // ---- the forge: coals, chimney, anvil, tools on the wall
-    rect(bx, by, 96, 152, 'rgba(0,0,0,0.45)');
-    rect(bx, by, 96, 1, 'rgba(232,189,99,0.35)');
-    rect(bx + 60, by + 2, 28, 112, '#17131a');
-    rect(bx + 62, by + 2, 24, 1, '#2c2430');
+    // ---- the forge and the smith, kept as the same corner of the shop
+    rect(bx, by, 94, 138, 'rgba(0,0,0,0.45)');
+    rect(bx, by, 94, 1, 'rgba(232,189,99,0.35)');
+    rect(bx + 58, by + 2, 28, 100, '#17131a');
+    rect(bx + 60, by + 2, 24, 1, '#2c2430');
     const fl = Math.sin(t * 8) * 1.6;
-    rect(bx + 62, by + 96, 24, 26, '#241610');
-    rect(bx + 64, by + 104 + fl, 20, 16, '#ff6a2b');
-    rect(bx + 68, by + 98 + fl, 12, 20, '#ff8a3d');
-    rect(bx + 71, by + 92 + fl, 6, 18, '#ffd76a');
-    rect(bx + 73, by + 100, 3, 8, '#fff2c0');
-    try { hvGlow(bx + 74, by + 106, 52, '#ff8a4d', 0.24); } catch (e) { /* ignore */ }
+    rect(bx + 60, by + 86, 24, 24, '#241610');
+    rect(bx + 62, by + 94 + fl, 20, 14, '#ff6a2b');
+    rect(bx + 66, by + 88 + fl, 12, 18, '#ff8a3d');
+    rect(bx + 69, by + 82 + fl, 6, 16, '#ffd76a');
+    rect(bx + 71, by + 90, 3, 8, '#fff2c0');
+    try { hvGlow(bx + 72, by + 96, 46, '#ff8a4d', 0.24); } catch (e) { /* ignore */ }
     // tools
-    rect(bx + 6, by + 12, 2, 18, '#5a4632'); rect(bx + 2, by + 8, 10, 4, '#7b8497');
-    rect(bx + 16, by + 20, 14, 2, '#6b4a2f'); rect(bx + 28, by + 16, 4, 8, '#8a8a98');
+    rect(bx + 6, by + 10, 2, 18, '#5a4632'); rect(bx + 2, by + 6, 10, 4, '#7b8497');
+    rect(bx + 16, by + 18, 14, 2, '#6b4a2f'); rect(bx + 28, by + 14, 4, 8, '#8a8a98');
     // the smith
-    rect(bx + 22, by + 28, 34, 22, '#3a2f28');
-    rect(bx + 26, by + 46, 26, 46, '#4a3a30');
-    rect(bx + 28, by + 32, 22, 16, '#0b0d13');
-    rect(bx + 32, by + 37, 5, 3, '#ffb35c');
-    rect(bx + 42, by + 37, 5, 3, '#ffb35c');
-    rect(bx + 33, by + 45, 13, 2, '#2a1e18');
-    rect(bx + 22, by + 70, 34, 34, '#2a2e3c');
-    rect(bx + 22, by + 70, 34, 1, '#3a3e4e');
-    rect(bx + 22, by + 84, 34, 3, '#6b4a2f');
-    // hammer arm
-    rect(bx + 56, by + 52, 4, 28, '#6b4a2f');
-    rect(bx + 48, by + 46, 18, 7, '#8a8a98');
-    rect(bx + 54, by + 46, 4, 7, '#5f6879');
+    rect(bx + 20, by + 24, 34, 22, '#3a2f28');
+    rect(bx + 24, by + 42, 26, 44, '#4a3a30');
+    rect(bx + 26, by + 28, 22, 16, '#0b0d13');
+    rect(bx + 30, by + 33, 5, 3, '#ffb35c');
+    rect(bx + 40, by + 33, 5, 3, '#ffb35c');
+    rect(bx + 31, by + 41, 13, 2, '#2a1e18');
+    rect(bx + 20, by + 66, 34, 34, '#2a2e3c');
+    rect(bx + 20, by + 66, 34, 1, '#3a3e4e');
+    rect(bx + 20, by + 80, 34, 3, '#6b4a2f');
+    rect(bx + 54, by + 48, 4, 26, '#6b4a2f');
+    rect(bx + 46, by + 42, 18, 7, '#8a8a98');
+    rect(bx + 52, by + 42, 4, 7, '#5f6879');
     // anvil and cooling blade
-    rect(bx + 6, by + 118, 26, 7, '#3a3e4e');
-    rect(bx + 12, by + 125, 14, 12, '#2a2e38');
-    rect(bx + 10, by + 112, 18, 2, '#ffb14a');
-    try { hvGlow(bx + 19, by + 113, 20, mythicColor(), 0.2); } catch (e) { /* ignore */ }
+    rect(bx + 6, by + 108, 26, 7, '#3a3e4e');
+    rect(bx + 12, by + 115, 14, 10, '#2a2e38');
+    rect(bx + 10, by + 102, 18, 2, '#ffb14a');
+    try { hvGlow(bx + 19, by + 103, 18, mythicColor(), 0.2); } catch (e) { /* ignore */ }
 
-    // ---- what he says
-    const dx = bx + 112;
+    // ---- one line from the smith, then two kinds of stock
     const dw = P.w - 148;
     if (saleStep >= 0) {
       const s = SALE_LINES[saleStep];
-      rect(dx - 6, P.y + 50, dw + 12, 96, 'rgba(232,189,99,0.06)');
-      rect(dx - 6, P.y + 50, 1, 96, 'rgba(232,189,99,0.5)');
-      text(s.who, dx, P.y + 54, 7, s.who === 'KNIGHT' ? '#8fd8ff' : '#ffb35c');
-      const lines = wrap(s.text, dw, 7);
-      let y = P.y + 70;
-      for (const l of lines) { text(l, dx, y, 7, '#e8e0d0'); y += 11; }
-      text('ENTER  ·  GO ON', dx, P.y + 132, 6, '#5f6879');
+      text(s.who, bx + 102, P.y + 34, 6, s.who === 'KNIGHT' ? '#8fd8ff' : '#ffb35c');
+      const lines = wrap(s.text, dw, 6);
+      text(lines[0] || '', bx + 102, P.y + 44, 6, '#e8e0d0');
+      text('ENTER  \u00b7  GO ON', bx + 102, P.y + 54, 6, '#5f6879');
     } else {
       const lines = wrap(SMITH_LINES[smithLine], dw, 7);
-      let y = P.y + 54;
-      for (const l of lines) { text(l, dx, y, 7, '#c8d0e0'); y += 11; }
-      text('R  \u00b7  ANOTHER WORD', dx, P.y + 132, 6, '#5f6879');
+      text(lines[0] || '', bx + 102, P.y + 34, 7, '#c8d0e0');
+      text('R  \u00b7  ANOTHER WORD', bx + 102, P.y + 44, 7, '#5f6879');
     }
 
-    // ---- the blade on the bench
-    const ox = P.x + 18, oy = P.y + 176, ow = P.w - 36;
-    const owned = ownsGodsbane();
+    // ---- Godsbane never leaves the bench
     const mc = mythicColor();
-    rect(ox, oy, ow, 74, 'rgba(30,16,6,0.75)');
-    rect(ox, oy, ow, 2, mc);
-    rect(ox, oy, 2, 74, mc);
-    rect(ox + ow - 2, oy, 2, 74, mc);
-    rect(ox, oy + 72, ow, 2, 'rgba(255,138,43,0.5)');
-    try { hvGlow(ox + 26, oy + 40, 70, mc, 0.14); } catch (e) { /* ignore */ }
-    // the sword itself
-    rect(ox + 16, oy + 16, 3, 44, '#ffd9a0');
-    rect(ox + 14, oy + 12, 7, 5, mc);
-    rect(ox + 12, oy + 58, 11, 3, '#8a6a3a');
-    text('GODSBANE', ox + 34, oy + 6, 12, mc);
-    text('DMG ' + fmtGold(GODSBANE_DMG) + '   \u00b7   SPD 0.95   \u00b7   REACH 1.12', ox + 34, oy + 24, 7, '#e8d6b8');
-    text('THE SWORD THAT KILLED A GOD', ox + 34, oy + 36, 6, '#b08a3a');
-    // the rarity badge
-    rect(ox + ow - 82, oy + 6, 72, 15, mc);
-    text('MYTHIC', ox + ow - 46, oy + 9, 8, '#1a0f04', 'center');
-    if (owned) {
-      text(carried() ? 'IN YOUR PACK' : 'FORGED  \u00b7  FREE TO TAKE', ox + ow - 10, oy + 30, 7, '#7fd2a0', 'right');
-      text('ENTER  \u00b7  TAKE IT', ox + ow - 10, oy + 46, 7, '#e8bd63', 'right');
-    } else {
-      const can = (GAME.run.gold | 0) >= GODSBANE_PRICE;
-      text(fmtGold(GODSBANE_PRICE) + ' GOLD', ox + ow - 10, oy + 30, 9, can ? '#ffd76a' : '#ff9a6a', 'right');
-      text('ENTER  \u00b7  FORGE IT', ox + ow - 10, oy + 46, 7, '#e8bd63', 'right');
-      if (!can) text('YOU CANNOT AFFORD IT', ox + 34, oy + 50, 6, '#c06060');
+    const gOwned = ownsGodsbane();
+    const gSel = smithIdx === 0;
+    rect(SMITH_X, SMITH_GOD_Y, SMITH_W, SMITH_GOD_H, gSel ? 'rgba(60,34,8,0.9)' : 'rgba(30,16,6,0.62)');
+    rect(SMITH_X, SMITH_GOD_Y, 2, SMITH_GOD_H, mc);
+    if (gSel) rect(SMITH_X, SMITH_GOD_Y, SMITH_W, 1, mc);
+    drawSmithIcon('godsbane', mc, SMITH_X + 13, SMITH_GOD_Y + 23, 0.72);
+    text('GODSBANE', SMITH_X + 28, SMITH_GOD_Y + 3, 8, mc);
+    text('MYTHIC  \u00b7  PERMANENT', SMITH_X + 28, SMITH_GOD_Y + 14, 6, '#b08a3a');
+    text('DMG ' + fmtGold(GODSBANE_DMG), SMITH_X + 142, SMITH_GOD_Y + 4, 7, '#e8d6b8');
+    text(gOwned ? (carried() ? 'IN PACK' : 'OWNED \u00b7 FREE') : fmtGold(GODSBANE_PRICE) + ' GOLD',
+      SMITH_X + SMITH_W - 6, SMITH_GOD_Y + 4, 7, gOwned ? '#7fd2a0' : '#ffd76a', 'right');
+    text(gOwned ? 'ENTER \u00b7 TAKE IT' : 'ENTER \u00b7 FORGE IT', SMITH_X + SMITH_W - 6, SMITH_GOD_Y + 20, 6, '#e8bd63', 'right');
+
+    // ---- rotating exclusive stock, four to six blades
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      const ry = SMITH_ROW_Y + i * SMITH_ROW_H;
+      const on = smithIdx === i + 1;
+      if (on) {
+        rect(SMITH_X - 2, ry - 1, SMITH_W + 4, SMITH_ROW_H - 1, 'rgba(232,189,99,0.10)');
+        rect(SMITH_X - 2, ry - 1, 2, SMITH_ROW_H - 1, s.tierColor);
+      }
+      rect(SMITH_X, ry + 2, 2, SMITH_ROW_H - 6, s.tierColor);
+      drawSmithIcon(s.base, s.color, SMITH_X + 14, ry + 10, 0.52);
+      text(s.name, SMITH_X + 28, ry + 3, 8, on ? '#ffe6a8' : s.tierColor);
+      text(s.tier, SMITH_X + 166, ry + 5, 6, s.tierColor);
+      text('DMG ' + fmtGold(s.dmg), SMITH_X + 252, ry + 5, 7, '#c3cad8');
+      text(s.owned ? 'OWNED' : fmtGold(s.price) + 'g', SMITH_X + SMITH_W - 4, ry + 5, 7, s.owned ? '#7fd2a0' : '#ffd76a', 'right');
+    }
+    if (!list.length) text('THE ROTATING RACK IS EMPTY', SMITH_X + 6, SMITH_ROW_Y + 8, 7, '#8b93a6');
+
+    // ---- the chosen blade in detail
+    const sel = smithIdx === 0 ? {
+      name: 'Godsbane', tier: 'MYTHIC', tierColor: mc, dmg: GODSBANE_DMG, spd: 0.95, reach: 1.12,
+      ability: 'FORGED TO KILL A GOD', abilityDesc: 'The smith will not say which god.',
+      desc: 'It hangs warm by the forge. It is the only Mythic blade in the world.',
+      price: GODSBANE_PRICE, owned: gOwned
+    } : list[smithIdx - 1];
+    const ox = P.x + 18, oy = P.y + 202, ow = P.w - 36;
+    rect(ox, oy, ow, 56, 'rgba(10,12,18,0.86)');
+    rect(ox, oy, ow, 1, sel ? sel.tierColor : '#2a2f3c');
+    if (sel) {
+      text(sel.name.toUpperCase(), ox + 8, oy + 4, 9, sel.tierColor);
+      text(sel.tier + '  \u00b7  DMG ' + fmtGold(sel.dmg) + '  \u00b7  ' + fmtGold(sel.price) + 'g',
+        ox + ow - 8, oy + 6, 6, sel.owned ? '#7fd2a0' : '#9aa3b2', 'right');
+      text(sel.owned ? 'ABILITY  \u00b7  ' + sel.ability + '  \u00b7  OWNED' : 'ABILITY  \u00b7  ' + sel.ability,
+        ox + 8, oy + 20, 7, sel.tierColor);
+      const dl = wrap(sel.abilityDesc, ow - 16, 7);
+      text(dl[0] || '', ox + 8, oy + 31, 7, '#c8d0e0');
+      const de = wrap(sel.desc, ow - 16, 7);
+      text(de[0] || '', ox + 8, oy + 42, 7, '#8b93a6');
+      if (sel.owned) text('OWNED  \u00b7  NO SECOND COPY', ox + ow - 8, oy + 50, 6, '#7fd2a0', 'right');
+      else text(fmtGold(sel.price) + ' GOLD', ox + ow - 8, oy + 50, 6, (GAME.run.gold | 0) >= sel.price ? '#ffd76a' : '#ff9a6a', 'right');
     }
 
-    if (smithMsgT > 0 && smithMsg) text(smithMsg, P.x + P.w / 2, P.y + 264, 7, '#ffd76a', 'center');
-    else text('GOLD  ' + fmtGold(GAME.run.gold | 0), P.x + 18, P.y + 264, 6, '#7b8497');
+    if (smithMsgT > 0 && smithMsg) text(smithMsg, P.x + P.w / 2, P.y + 268, 8, '#ffd76a', 'center');
+    else text('GOLD  ' + fmtGold(GAME.run.gold | 0) + '     \u00b7     \u2191\u2193 CHOOSE     ENTER BUY', P.x + 18, P.y + 268, 7, '#7b8497');
   }
 
   function drawGate() {
@@ -1747,6 +1827,16 @@
     enter: enterCampaign,
     buy: buyGodsbane,
     owns: ownsGodsbane,
+    smithStock: () => smithList().map(s => ({
+      base: s.base, name: s.name, tier: s.tier, dmg: s.dmg, price: s.price,
+      ability: s.ability, owned: s.owned
+    })),
+    get smithIndex() { return smithIdx; },
+    set smithIndex(v) { smithIdx = Math.max(0, Math.min(1 + smithList().length, v | 0)); },
+    buySmith: i => buySmith(i === undefined ? smithIdx : i),
+    smithRotate: () => (window.__smith ? window.__smith.rotate() : []),
+    smithLast: () => (window.__smith ? window.__smith.last() : []),
+    smithOwns: base => !!(window.__smith && window.__smith.owns(base)),
     godsbanePrice: GODSBANE_PRICE,
     godsbaneDmg: GODSBANE_DMG,
     godsbaneRarity: MYTHIC,

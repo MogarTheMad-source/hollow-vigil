@@ -324,6 +324,194 @@
         rect(3, -4, 2, 1, gem);
         break;
       }
+      case 'frostmourne': {
+        guard();
+        const c = o.accent || '#8fe8ff';
+        rect(6, -2, Math.round(L * 1.08), 3, '#3a4c66');
+        rect(6, -2, Math.round(L * 1.08), 1, c);
+        rect(6, 1, Math.round(L * 1.08), 1, '#1c2a40');
+        rect(6 + Math.round(L * 1.08), -1, 4, 3, '#d8f4ff');
+        for (let i = 0; i < 4; i++) rect(10 + i * 4, -5 + (i % 2), 2, 3, c);
+        rect(9, -6, 4, 2, '#d8f4ff');
+        break;
+      }
+      case 'yamato': {
+        rect(3, -2, 3, 4, '#2a3040');
+        rect(6, -1, Math.round(L * 1.25), 1, '#e8f0ff');
+        rect(6, 0, Math.round(L * 1.25), 1, o.accent || '#a8b8ff');
+        rect(6 + Math.round(L * 1.25), -1, 2, 2, '#ffffff');
+        rect(6, -3, 2, 2, o.accent || '#a8b8ff');
+        break;
+      }
+      case 'excalibur': {
+        guard();
+        const c = o.accent || '#ffe28a';
+        rect(6, -2, Math.round(L * 1.15), 3, '#f4f0d8');
+        rect(6, -2, Math.round(L * 1.15), 1, '#ffffff');
+        rect(6, 1, Math.round(L * 1.15), 1, c);
+        rect(6 + Math.round(L * 1.15), -1, 4, 3, '#ffffff');
+        rect(8, -6, 3, 4, c);
+        rect(15, -5, 2, 3, c);
+        break;
+      }
+      case 'dragonslayer': {
+        rect(0, -2, Math.round(L * 0.7), 4, '#2a2a2c');
+        rect(5, -7, Math.round(L * 1.15), 14, '#6a6a70');
+        rect(5, -7, Math.round(L * 1.15), 2, '#b8b8c0');
+        rect(5, 5, Math.round(L * 1.15), 2, '#3a3a40');
+        rect(4, -8, 4, 16, '#8a5a2a');
+        rect(5 + Math.round(L * 1.15), -5, 3, 10, '#d8d8e0');
+        break;
+      }
+      case 'chaoseater': {
+        rect(2, -2, Math.round(L * 0.55), 4, '#3a1a18');
+        rect(4, -7, Math.round(L * 0.85), 14, '#7a2a20');
+        rect(4, -7, Math.round(L * 0.85), 2, o.accent || '#ff6a6a');
+        rect(4, -1, Math.round(L * 0.85), 2, '#2a0a08');
+        for (let i = 0; i < 5; i++) rect(6 + i * 5, -9 + (i % 2) * 2, 2, 3, '#d85a3a');
+        break;
+      }
+      case 'soulcalibur': {
+        guard();
+        const c = o.accent || '#d8f4ff';
+        rect(6, -1, Math.round(L * 1.2), 2, '#f8ffff');
+        rect(6, 0, Math.round(L * 1.2), 1, c);
+        rect(6, -4, Math.round(L * 0.7), 1, c);
+        rect(6 + Math.round(L * 1.2), -1, 3, 2, '#ffffff');
+        rect(1, -3, 2, 2, c);
+        break;
+      }
+      case 'thunderfury': {
+        rect(3, -2, Math.round(L * 0.6), 3, '#3a3020');
+        const c = o.accent || '#9fd8ff';
+        rect(5, -2, Math.round(L * 0.95), 3, '#8a94a8');
+        rect(5, -2, Math.round(L * 0.95), 1, c);
+        for (let i = 0; i < 5; i++) rect(7 + i * 4, -4 + (i % 2) * 3, 2, 3, '#d8f4ff');
+        rect(5 + Math.round(L * 0.95), -2, 3, 4, '#e8f8ff');
+        break;
+      }
+      case 'masamune': {
+        rect(3, -2, 4, 4, '#2a3028');
+        rect(7, -1, Math.round(L * 1.5), 1, '#f0fff4');
+        rect(7, 0, Math.round(L * 1.5), 1, o.accent || '#c8e8d8');
+        rect(7 + Math.round(L * 1.5), -1, 3, 2, '#ffffff');
+        rect(4, -3, 3, 2, '#8a6a3a');
+        break;
+      }
+      case 'soulreaver': {
+        const c = o.accent || '#b8a0ff';
+        rect(2, -2, Math.round(L * 0.5), 4, '#2a2038');
+        rect(4, -2, Math.round(L * 1.0), 2, c);
+        rect(4, 0, Math.round(L * 1.0), 1, '#6a4a9a');
+        rect(4 + Math.round(L * 1.0), -2, 3, 3, '#e8d8ff');
+        rect(5, -5, Math.round(L * 0.5), 1, '#8a6ac8');
+        break;
+      }
+      case 'monado': {
+        rect(2, -2, 5, 4, '#3a3a44');
+        const c = o.accent || '#8fd8ff';
+        rect(7, -1, Math.round(L * 1.2), 2, c);
+        rect(7, -1, Math.round(L * 1.2), 1, '#ffffff');
+        rect(6, -4, 2, 8, '#e8f8ff');
+        rect(7 + Math.round(L * 1.2), -2, 2, 4, c);
+        break;
+      }
+      case 'alucard': {
+        rect(3, -2, 3, 4, '#2a1820');
+        rect(6, -1, Math.round(L * 1.05), 2, '#e8e0e8');
+        rect(6, 0, Math.round(L * 1.05), 1, o.accent || '#ff8a9a');
+        rect(5, -4, 2, 6, '#8a2a3a');
+        rect(6 + Math.round(L * 1.05), -1, 2, 2, '#ffffff');
+        break;
+      }
+      case 'grass': {
+        const c = o.accent || '#8fe8a0';
+        rect(3, -1, Math.round(L * 0.55), 2, '#3a5a2a');
+        rect(5, -2, Math.round(L * 0.9), 2, c);
+        rect(5, -2, Math.round(L * 0.9), 1, '#c8ffb0');
+        rect(5 + Math.round(L * 0.9), -3, 3, 2, c);
+        for (let i = 0; i < 4; i++) rect(7 + i * 4, 1, 2, 2 + (i % 2), '#5a9a3a');
+        break;
+      }
+      case 'sandslicer': {
+        const c = o.accent || '#e8c890';
+        rect(2, -1, 4, 2, '#5a3a1a');
+        rect(5, -1, Math.round(L * 1.1), 2, c);
+        rect(5, -1, Math.round(L * 1.1), 1, '#fff0c8');
+        rect(7, -4, Math.round(L * 0.55), 2, c);
+        rect(5 + Math.round(L * 1.1), -2, 3, 2, '#fff0c8');
+        break;
+      }
+      case 'anduril': {
+        guard();
+        const c = o.accent || '#ffb35c';
+        rect(6, -2, Math.round(L * 1.1), 3, '#d8c8a8');
+        rect(6, -2, Math.round(L * 1.1), 1, '#fff4d8');
+        rect(6, 1, Math.round(L * 1.1), 1, c);
+        rect(7, -6, Math.round(L * 0.5), 2, '#ff8a2b');
+        rect(6 + Math.round(L * 1.1), -1, 3, 3, c);
+        break;
+      }
+      case 'prismere': {
+        const c = o.accent || '#d8a0ff';
+        rect(2, -1, 5, 2, '#3a2a4a');
+        for (let i = 0; i < 4; i++) {
+          const x = 5 + i * 4;
+          rect(x, -3 + (i % 2), 3, 4, i % 2 ? '#b07aff' : c);
+          rect(x, -3 + (i % 2), 3, 1, '#ffffff');
+        }
+        rect(5 + Math.round(L * 0.9), -2, 3, 3, '#f0e0ff');
+        break;
+      }
+      case 'chronicle': {
+        const c = o.accent || '#c8b08a';
+        rect(1, -4, 5, 8, '#5a4028');
+        rect(1, -4, 5, 1, '#e8d0a0');
+        rect(4, -1, Math.round(L * 1.0), 2, c);
+        rect(4, -1, Math.round(L * 1.0), 1, '#f0e0c0');
+        ctx.save();
+        ctx.translate(6, 0);
+        ctx.strokeStyle = c;
+        ctx.beginPath();
+        ctx.arc(4, 0, 5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        break;
+      }
+      case 'sting': {
+        const c = o.accent || '#8fd8ff';
+        rect(4, -2, 3, 4, '#2a4a3a');
+        rect(7, -1, Math.round(L * 0.95), 2, '#e8f8ff');
+        rect(7, -1, Math.round(L * 0.95), 1, c);
+        rect(6, -4, 2, 6, '#c8a84a');
+        rect(7 + Math.round(L * 0.95), -1, 2, 2, '#ffffff');
+        break;
+      }
+      case 'fool': {
+        rect(2, -1, 4, 3, '#8a4a2a');
+        rect(5, -2, Math.round(L * 0.9), 4, '#c8a06a');
+        rect(5, -2, Math.round(L * 0.9), 1, '#f0d8a0');
+        rect(5 + Math.round(L * 0.9), -3, 4, 3, '#e8c86a');
+        rect(2, -4, 2, 2, '#e8c86a');
+        rect(1, -5, 3, 1, '#c84a4a');
+        ctx.save();
+        ctx.translate(2, 5);
+        ctx.rotate(-0.5);
+        rect(0, 0, 4, 2, '#e8c86a');
+        ctx.restore();
+        break;
+      }
+      case 'shovel': {
+        rect(0, -1, Math.round(L * 1.15), 2, '#8a5a2a');
+        rect(0, -1, Math.round(L * 1.15), 1, '#b07a4a');
+        rect(0, -3, 4, 6, '#5a3a1a');
+        const sx = Math.round(L * 0.92);
+        rect(sx, -5, 10, 10, '#8a94a8');
+        rect(sx, -5, 10, 2, '#c8d2e2');
+        rect(sx + 1, 4, 8, 2, '#5f6879');
+        rect(sx + 3, -7, 4, 2, '#c8d2e2');
+        break;
+      }
       default: {
         guard();
         rect(6, -1, Math.round(L), 2, metal);
@@ -376,23 +564,26 @@
       const held = (g.run && g.run.equipped) ? g.run.equipped.weapon : null;
       const wbase = (held && held.base) || 'chipped';
       const gem = held ? itemColor(held) : '#e8bd63';
+      const smith = (held && window.__smith && window.__smith.data) ? window.__smith.data(held.base) : null;
+      const wcol = smith ? smith.color : accent;
       const shot = p.state === 'attack' && p.attackType === 'shot';
+      const shovel = wbase === 'shovel';
       void look;
       if (p.state === 'attack') {
         const prog = clamp(p.t / p.dur, 0, 1);
-        const swing = lerp(-1.5, 1.35, prog);
+        const swing = shovel ? lerp(-2.2, 1.05, prog) : lerp(-1.5, 1.35, prog);
         const reach = 18 * g.stats.reach;
         // arc sweep (a gun does not swing)
         if (!shot) {
           // every tip draws its own trail: a katana cuts, a staff sweeps wide,
           // a nunchaku spins a full circle, a sai stabs short and fast
           const myth = wbase === 'godsbane';
-          const wide = wbase === 'bo' ? 1.7 : wbase === 'nunchaku' ? Math.PI * 1.35 : wbase === 'sai' ? 0.45 : wbase === 'claw' ? 1.15 : myth ? 1.25 : 0.9;
-          const far = wbase === 'bo' ? reach + 14 : wbase === 'sai' ? reach - 3 : wbase === 'claw' ? reach + 8 : myth ? reach + 12 : reach + 5;
+          const wide = shovel ? 0.75 : wbase === 'bo' ? 1.7 : wbase === 'nunchaku' ? Math.PI * 1.35 : wbase === 'sai' ? 0.45 : wbase === 'claw' ? 1.15 : myth ? 1.25 : 0.9;
+          const far = shovel ? reach - 2 : wbase === 'bo' ? reach + 14 : wbase === 'sai' ? reach - 3 : wbase === 'claw' ? reach + 8 : myth ? reach + 12 : reach + 5;
           ctx.save();
           ctx.translate(10, 12);
           ctx.globalAlpha = myth ? 0.30 : 0.20;
-          ctx.fillStyle = myth ? '#ff8a2b' : (p.attackType === 'heavy' ? '#ffe6b0' : accent);
+          ctx.fillStyle = myth ? '#ff8a2b' : (wcol !== accent ? wcol : (p.attackType === 'heavy' ? '#ffe6b0' : accent));
           ctx.beginPath();
           ctx.moveTo(0, 0);
           ctx.arc(0, 0, far, swing - wide, swing);
@@ -412,15 +603,42 @@
         ctx.rotate(shot ? -0.12 + prog * 0.3 : swing);
         hvWeaponVisual(wbase, {
           reach: reach,
-          heavy: p.attackType === 'heavy',
+          heavy: p.attackType === 'heavy' || shovel,
           gem: gem,
-          accent: accent
+          accent: wcol
         });
         ctx.restore();
-        if (p.attackType === 'heavy') {
+        if (p.attackType === 'heavy' || shovel) {
           ctx.globalAlpha = 0.7;
-          rect(10 + reach * 0.8, 10, 3, 1, '#fff6d8');
-          rect(10 + reach * 0.6, 12, 2, 1, '#fff6d8');
+          rect(10 + reach * 0.8, shovel ? 16 : 10, 3, 1, shovel ? '#c8a06a' : '#fff6d8');
+          rect(10 + reach * 0.6, shovel ? 18 : 12, 2, 1, shovel ? '#8a6a44' : '#fff6d8');
+          ctx.globalAlpha = 1;
+        }
+      } else if (p.state === 'ability') {
+        const prog = clamp(p.t / (p.dur || 0.48), 0, 1);
+        const swing = shovel ? lerp(-2.4, 1.1, prog) : lerp(-2.0, 1.2, prog);
+        const reach = 18 * g.stats.reach;
+        if (!shovel) {
+          ctx.save();
+          ctx.translate(10, 12);
+          ctx.globalAlpha = 0.34;
+          ctx.fillStyle = wcol;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.arc(0, 0, reach + 14, swing - 1.4, swing);
+          ctx.closePath();
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          ctx.restore();
+        }
+        ctx.save();
+        ctx.translate(10, 12);
+        ctx.rotate(swing);
+        hvWeaponVisual(wbase, { reach: reach, heavy: true, gem: gem, accent: wcol });
+        ctx.restore();
+        if (shovel) {
+          ctx.globalAlpha = 0.7;
+          for (let k = 0; k < 4; k++) rect(14 + k * 4, 22 + (k % 2) * 2, 2, 2, '#c8a06a');
           ctx.globalAlpha = 1;
         }
       } else if (p.state === 'cast') {
@@ -440,7 +658,7 @@
         ctx.save();
         ctx.translate(wbase === 'ma5' ? 9 : 11, 12);
         ctx.rotate(wbase === 'ma5' ? -0.35 : gun ? -0.9 : -1.35);
-        hvWeaponVisual(wbase, { reach: 15, idle: true, gem: gem, accent: accent });
+        hvWeaponVisual(wbase, { reach: 15, idle: true, gem: gem, accent: wcol });
         ctx.restore();
       }
     }

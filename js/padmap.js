@@ -20,6 +20,7 @@
     { id: 'cast', label: 'CAST SPELL' },
     { id: 'flask', label: 'DRINK FLASK' },
     { id: 'interact', label: 'INTERACT' },
+    { id: 'ability', label: 'WEAPON ABILITY' },
     { id: 'build', label: 'ARMAMENTS' },
     { id: 'pause', label: 'PAUSE' }
   ];

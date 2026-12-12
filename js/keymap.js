@@ -10,7 +10,7 @@
   const DEFAULTS = {
     left: 'KeyA', right: 'KeyD', jump: 'Space', light: 'KeyJ', heavy: 'KeyK',
     roll: 'ShiftLeft', cast: 'KeyC', flask: 'KeyX', interact: 'KeyE',
-    build: 'Tab', pause: 'Escape'
+    ability: 'KeyB', build: 'Tab', pause: 'Escape'
   };
 
   // Player 2's own keys. The arrows are free for Player 2 during local co-op,
@@ -18,7 +18,7 @@
   const DEFAULTS2 = {
     left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', light: 'Period',
     heavy: 'Slash', roll: 'Comma', cast: 'Semicolon', flask: 'Quote',
-    interact: 'Backslash', build: 'Numpad0', pause: 'NumpadEnter'
+    interact: 'Backslash', ability: 'NumpadDecimal', build: 'Numpad0', pause: 'NumpadEnter'
   };
 
   const ACTIONS = [
@@ -31,6 +31,7 @@
     { id: 'cast', label: 'CAST SPELL' },
     { id: 'flask', label: 'DRINK FLASK' },
     { id: 'interact', label: 'INTERACT' },
+    { id: 'ability', label: 'WEAPON ABILITY' },
     { id: 'build', label: 'ARMAMENTS' },
     { id: 'pause', label: 'PAUSE' }
   ];
@@ -112,6 +113,7 @@
   K.heavy = () => pressed(BINDS.heavy);
   K.roll = () => pressed(BINDS.roll);
   K.cast = () => pressed(BINDS.cast);
+  K.ability = () => pressed(BINDS.ability);
   K.flask = () => pressed(BINDS.flask);
   K.interact = () => pressed(BINDS.interact);
   K.build = () => pressed(BINDS.build);
@@ -342,6 +344,7 @@
       heavy: () => p2pressed('heavy'),
       roll: () => p2pressed('roll'),
       cast: () => p2pressed('cast'),
+      ability: () => p2pressed('ability'),
       flask: () => p2pressed('flask'),
       interact: () => p2pressed('interact'),
       build: () => p2pressed('build'),

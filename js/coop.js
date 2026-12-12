@@ -338,6 +338,7 @@
       heavy: () => { const k = keySet(); return !!(k && k.heavy()) || !!(padState() && padState().heavy); },
       roll: () => { const k = keySet(); return !!(k && k.roll()) || !!(padState() && padState().roll); },
       cast: () => { const k = keySet(); return !!(k && k.cast()) || !!(padState() && padState().cast); },
+      ability: () => { const k = keySet(); return !!(k && k.ability()) || !!(padState() && padState().ability); },
       flask: () => { const k = keySet(); return !!(k && k.flask()) || !!(padState() && padState().flask); },
       interact: () => { const k = keySet(); return !!(k && k.interact()) || !!(padState() && padState().interact); },
       s1: () => false, s2: () => false, s3: () => false
@@ -360,6 +361,7 @@
       heavy: () => tap('heavy'),
       roll: () => tap('roll'),
       cast: () => tap('cast'),
+      ability: () => tap('ability'),
       flask: () => tap('flask'),
       interact: () => tap('interact'),
       s1: () => false, s2: () => false, s3: () => false
@@ -397,6 +399,7 @@
           guestEdge.heavy = guestEdge.heavy || !!d.he;
           guestEdge.roll = guestEdge.roll || !!d.ro;
           guestEdge.cast = guestEdge.cast || !!d.ca;
+          guestEdge.ability = guestEdge.ability || !!d.ab;
           guestEdge.flask = guestEdge.flask || !!d.fl;
           guestEdge.interact = guestEdge.interact || !!d.in;
         }
@@ -572,6 +575,7 @@
     if (K.heavy()) guestEdge.heavy = true;
     if (K.roll()) guestEdge.roll = true;
     if (K.cast()) guestEdge.cast = true;
+    if (K.ability()) guestEdge.ability = true;
     if (K.flask()) guestEdge.flask = true;
     if (K.interact()) guestEdge.interact = true;
   }
@@ -585,6 +589,7 @@
         (keys[window.__keys.binds.light] || keys[window.__keys.binds.cast])) ? 1 : 0,
       j: guestEdge.jump ? 1 : 0, li: guestEdge.light ? 1 : 0, he: guestEdge.heavy ? 1 : 0,
       ro: guestEdge.roll ? 1 : 0, ca: guestEdge.cast ? 1 : 0,
+      ab: guestEdge.ability ? 1 : 0,
       fl: guestEdge.flask ? 1 : 0, in: guestEdge.interact ? 1 : 0
     });
     guestEdge = {};
