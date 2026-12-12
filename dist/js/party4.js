@@ -816,6 +816,8 @@
     pollPads();
     const g = GAME;
     if (!g || !g.level) return;
+    // a network guest only sends input: no local knight joins this screen
+    if (window.__coop && window.__coop.role === 'guest') return;
     isTouch = (typeof TOUCH_UI !== 'undefined' && TOUCH_UI);
 
     // join: a pad with no knight joins that slot with A
@@ -945,6 +947,7 @@
   };
 
   function drawJoinHints(g) {
+    if (window.__coop && window.__coop.role === 'guest') return;
     let row = 0;
     for (const w of [3, 4]) {
       if (!pads[w] || g[slot(w)]) continue;

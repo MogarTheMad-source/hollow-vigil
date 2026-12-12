@@ -22,6 +22,7 @@
   const REVIVE_RANGE = 46;      // how close a friend must stand
   const REVIVE_TIME = 2.2;      // seconds beside a fallen friend
   const HP_SCALE = 1.5;         // two blades, tougher enemies
+  const JOIN_TIMEOUT_MS = 15000; // how long a guest waits for the host's first word
 
   let role = null;              // 'host', 'guest' or 'local'
   let peer = null;
@@ -31,12 +32,16 @@
   let remote = false;           // guest: the world comes from the host
   let sendT = 0, inputT = 0;
   let seq = 1, lastInN = -1;
+  let lastHostMode = 'play';       // the guest says so when the host pauses or enters an event
   let guestIn = null;
   let guestEdge = {};
   let reviveT = 0;
   let lastLevel = -1;
   let padSwap = readPadSwap();
-  let statusEl = null, passEl = null, panel = null;
+  let statusEl = null, passEl = null, panel = null, toastEl = null;
+  let statusTxt = '', statusHide = null;
+  let joinTimer = null, helloTimer = null;
+  let tok = 0;                  // one number for the live session; stale callbacks stop
   // guest: the character and world it left behind. host: the guest's own
   // character sheet, so its gear and upgrades fight in the host's world.
   let guestHome = null;
@@ -183,7 +188,13 @@
       '#coop-status{margin-top:12px;min-height:16px;font-size:11px;color:#e8bd63;line-height:1.4}' +
       '#coop-pads{display:flex;gap:8px;margin-top:8px}' +
       '#coop-pads button{flex:1;padding:8px 0;font:bold 10px "Courier New",monospace;' +
-      'border-radius:8px;cursor:pointer;color:#c3cad8;background:#151b26;border:1px solid #2a3446}';
+      'border-radius:8px;cursor:pointer;color:#c3cad8;background:#151b26;border:1px solid #2a3446}' +
+      '#coop-toast{position:absolute;z-index:26;left:50%;top:6px;transform:translateX(-50%);' +
+      'max-width:84%;padding:6px 12px;display:none;text-align:center;font:bold 10px "Courier New",monospace;' +
+      'letter-spacing:1px;line-height:1.35;color:#a8ecff;background:rgba(6,10,16,0.92);' +
+      'border:1px solid rgba(168,236,255,0.45);border-radius:8px;pointer-events:none}' +
+      '#coop-toast.show{display:block}' +
+      '#coop-toast.bad{color:#ff9a6a;border-color:rgba(255,154,106,0.55)}';
     document.head.appendChild(style);
 
     const btn = document.createElement('button');
@@ -212,6 +223,13 @@
       '</div>';
     frame.appendChild(panel);
 
+    // The panel closes before a room opens, so the room's words also go here.
+    toastEl = document.createElement('div');
+    toastEl.id = 'coop-toast';
+    toastEl.setAttribute('role', 'status');
+    toastEl.setAttribute('aria-live', 'polite');
+    frame.appendChild(toastEl);
+
     passEl = document.getElementById('coop-pass');
     statusEl = document.getElementById('coop-status');
     const nameEl = document.getElementById('coop-name');
@@ -239,7 +257,20 @@
     });
   }
 
-  function setStatus(s) { if (statusEl) statusEl.textContent = s; }
+  // An error must never be written into a box that is already hidden.
+  function setStatus(s, bad, sticky) {
+    statusTxt = s ? String(s) : '';
+    if (statusEl) statusEl.textContent = statusTxt;
+    if (statusHide) { clearTimeout(statusHide); statusHide = null; }
+    if (!toastEl) return;
+    toastEl.textContent = statusTxt;
+    const cl = toastEl.classList;
+    if (cl) {
+      if (typeof cl.toggle === 'function') { cl.toggle('show', !!statusTxt); cl.toggle('bad', !!bad); }
+      else { (statusTxt ? cl.add : cl.remove).call(cl, 'show'); (bad ? cl.add : cl.remove).call(cl, 'bad'); }
+    }
+    if (statusTxt && !sticky) statusHide = setTimeout(() => { toastEl.classList.remove('show'); }, bad ? 9000 : 4500);
+  }
   function closePanel() { if (panel) panel.classList.remove('show'); }
 
   // Player 2's own knight name. It sits above the second knight in the world
@@ -405,20 +436,79 @@
     say('level');
   }
 
-  function stopCoop() {
-    const wasGuest = role === 'guest';
-    remote = false;
+  function cleanupNet() {
+    if (joinTimer) { clearTimeout(joinTimer); joinTimer = null; }
+    if (helloTimer) { clearInterval(helloTimer); helloTimer = null; }
+    lastHostMode = 'play';
     if (conn) { try { conn.close(); } catch (e) { /* ignore */ } }
     conn = null;
+    if (peer) { try { if (typeof peer.destroy === 'function') peer.destroy(); } catch (e) { /* ignore */ } }
     peer = null;
+    guestIn = null;
+    guestEdge = {};
+    guestPack = null;
+    lastInN = -1;
+    remote = false;
+  }
+
+  function stopCoop() {
+    const wasGuest = role === 'guest';
+    tok++;                              // every callback of the old room is stale now
+    cleanupNet();
     GAME.p2 = null;
     p2 = null;
     other = null;
-    guestPack = null;
     role = null;
     reviveT = 0;
+    setStatus('');
     if (wasGuest) returnHome();
     else setWorld(GAME.run ? (GAME.run.ng || 0) : null);
+  }
+
+  // the world returns to one pair of shoulders when a guest leaves
+  function restoreSolo(g) {
+    if (!g || g.p3 || g.p4) return;
+    for (const e of (g.enemies || [])) {
+      if (!e.coopScaled || e.dead) continue;
+      e.hp = Math.max(1, Math.round(e.hp / HP_SCALE));
+      e.maxHp = Math.max(1, Math.round(e.maxHp / HP_SCALE));
+      e.coopScaled = false;
+    }
+    g.partyPrevN = 1;
+  }
+
+  // a join that never reached the host: close everything and let the knight
+  // walk their own road again. The home run was never touched.
+  function failJoin() {
+    tok++;
+    cleanupNet();
+    if (role === 'guest') role = null;
+    guestHome = null;
+  }
+
+  function packetHello() {
+    return { t: 'hello', lv: GAME.levelIndex, ng: worldNg(), tier: (window.__ng && window.__ng.tier) ? window.__ng.tier() : Math.min(20, worldNg()) };
+  }
+
+  function sendHello() {
+    if (!conn || !conn.open) return;
+    try { conn.send(packetHello()); } catch (e) { /* a closing connection */ }
+  }
+
+  // The first hello can leave before the guest's channel is listening. Repeat
+  // it until the guest's own sheet arrives, then stop.
+  function startHello() {
+    stopHello();
+    sendHello();
+    let n = 0;
+    helloTimer = setInterval(() => {
+      if (!conn || !conn.open || guestPack || n++ >= 12) { stopHello(); return; }
+      sendHello();
+    }, 400);
+  }
+
+  function stopHello() {
+    if (helloTimer) { clearInterval(helloTimer); helloTimer = null; }
   }
 
   // ---------------------------------------------------------------- input
@@ -480,8 +570,10 @@
   // ---------------------------------------------------------------- network host
   function startHost(passArg) {
     const pass = String(passArg || (passEl ? passEl.value : '')).trim();
-    if (pass.length < 3) { setStatus('USE AT LEAST 3 LETTERS'); return; }
-    if (!window.Peer) { setStatus('NO NETWORK: CHECK YOUR INTERNET'); return; }
+    if (pass.length < 3) { setStatus('USE AT LEAST 3 LETTERS', true); return; }
+    if (!window.Peer) { setStatus('NO NETWORK: CHECK YOUR INTERNET', true); return; }
+    if (role === 'host' && conn && conn.open) { setStatus('PLAYER 2 IS ALREADY HERE', true); return; }
+    if (role) stopCoop();
     closePanel();
     if (!GAME.run || GAME.mode === 'title') startNewGame();
     role = 'host';
@@ -489,16 +581,23 @@
     p2 = null;
     guestPack = null;
     setWorld(worldNg());
-    setStatus('OPENING ROOM…');
+    setStatus('OPENING ROOM…', false, true);
+    const mine = ++tok;
     peer = new window.Peer(roomId(pass), { debug: 0 });
-    peer.on('open', () => setStatus('ROOM OPEN · WAITING FOR PLAYER 2'));
-    peer.on('error', e => setStatus('ROOM ERROR: ' + (e && e.type ? e.type : 'unknown')));
+    peer.on('open', () => { if (mine === tok) setStatus('ROOM OPEN · WAITING FOR PLAYER 2', false, true); });
+    peer.on('error', e => {
+      if (mine !== tok) return;
+      const t = (e && e.type) ? e.type : 'unknown';
+      setStatus('ROOM ERROR: ' + (t === 'unavailable-id' ? 'THAT PASSWORD IS IN USE · TRY ANOTHER' : t.toUpperCase()), true);
+      if (!conn || !conn.open) { tok++; cleanupNet(); role = null; }
+    });
     peer.on('connection', c => {
-      if (conn) { try { c.close(); } catch (e) { /* ignore */ } return; }
+      if (mine !== tok) { try { c.close(); } catch (e) { /* a stale room */ } return; }
+      if (conn) { try { c.close(); } catch (e) { /* one guest only */ } return; }
       conn = c;
       c.on('open', () => {
         if (!p2) makeP2(GAME, GAME.player.x + 26, GAME.player.y);
-        c.send({ t: 'hello', lv: GAME.levelIndex, ng: worldNg(), tier: (window.__ng && window.__ng.tier) ? window.__ng.tier() : Math.min(20, worldNg()) });
+        startHello();
         banner('PLAYER 2 JOINED', 'FIGHT TOGETHER', '#a8ecff');
         say('level');
       });
@@ -507,6 +606,8 @@
         if (d.t === 'join' && d.pack) {
           guestPack = d.pack;
           applyGuestPack(GAME);
+          stopHello();
+          setStatus('PLAYER 2 IS IN THE WORLD', false);
           return;
         }
         if (d.t !== 'in') return;
@@ -524,10 +625,17 @@
         }
       });
       c.on('close', () => {
+        if (conn !== c) return;
         conn = null;
         guestPack = null;
+        guestIn = null;
+        guestEdge = {};
+        lastInN = -1;
+        stopHello();
         GAME.p2 = null;
         p2 = null;
+        restoreSolo(GAME);
+        if (role === 'host') setStatus('PLAYER 2 LEFT · THE ROOM IS STILL OPEN', true, true);
         banner('PLAYER 2 LEFT', 'THE ROOM IS STILL OPEN', '#9aa3b2');
       });
     });
@@ -539,7 +647,8 @@
       x: Math.round(p.x), y: Math.round(p.y), f: p.face, s: p.state,
       a: +(p.anim || 0).toFixed(2), hp: Math.round(p.hp), mh: p.maxHp,
       mp: Math.round(p.mp), mm: p.maxMp, st: Math.round(p.stam), ms: p.maxStam,
-      fl: p.flash > 0 ? 1 : 0, d: p.dead ? 1 : 0, sp: p.spell
+      fl: p.flash > 0 ? 1 : 0, d: p.dead ? 1 : 0, sp: p.spell,
+      ob: (p.odinBuff || (p.guestPack && p.guestPack.odinBuff)) ? 1 : 0
     };
   }
 
@@ -579,10 +688,10 @@
       t: 'state', lv: g.levelIndex, cam: Math.round(g.cam.x), ng: worldNg(),
       p1: packPlayer(g.player), p2: packPlayer(p2), en: en, pr: pr, b: b,
       n1: p1Name(), n2: p2 ? p2.name : '',
-      gate: g.level.gateOpen ? 1 : 0,
-      bn: g.banner ? { text: g.banner.text, sub: g.banner.sub, t: +g.banner.t.toFixed(2), color: g.banner.color } : null,
-      ch: g.level.chests.map(c => (c.opened ? 1 : 0)),
-      em: g.level.ember.used ? 1 : 0,
+      gate: g.level && g.level.gateOpen ? 1 : 0,
+      bn: g.banner ? { text: g.banner.text, sub: g.banner.sub, t: +(g.banner.t || 0).toFixed(2), color: g.banner.color } : null,
+      ch: (g.level && Array.isArray(g.level.chests)) ? g.level.chests.map(c => (c.opened ? 1 : 0)) : [],
+      em: (g.level && g.level.ember && g.level.ember.used) ? 1 : 0,
       mode: g.mode
     });
   }
@@ -612,52 +721,85 @@
 
   function startJoin(passArg) {
     const pass = String(passArg || (passEl ? passEl.value : '')).trim();
-    if (pass.length < 3) { setStatus('USE AT LEAST 3 LETTERS'); return; }
-    if (!window.Peer) { setStatus('NO NETWORK: CHECK YOUR INTERNET'); return; }
+    if (pass.length < 3) { setStatus('USE AT LEAST 3 LETTERS', true); return; }
+    if (!window.Peer) { setStatus('NO NETWORK: CHECK YOUR INTERNET', true); return; }
+    if (role === 'guest' && conn && conn.open && remote) { setStatus('YOU ARE ALREADY IN A ROOM', true); return; }
+    if (role) stopCoop();
     closePanel();
     role = 'guest';
     guestHome = null;
     hostNg = null;
-    setStatus('LOOKING FOR THE ROOM…');
+    remote = false;
+    const mine = ++tok;
+    setStatus('LOOKING FOR THE ROOM…', false, true);
     peer = new window.Peer({ debug: 0 });
     peer.on('open', () => {
+      if (mine !== tok) return;
       conn = peer.connect(roomId(pass), { reliable: true });
-      conn.on('open', () => setStatus('CONNECTED'));
-      conn.on('data', onGuestData);
+      conn.on('open', () => { if (mine === tok) setStatus('CONNECTED · WAITING FOR THE HOST', false, true); });
+      conn.on('data', d => { if (mine === tok) onGuestData(d); });
       conn.on('close', () => {
-        if (remote) { remote = false; returnHome(); }
-        banner('THE HOST LEFT', 'THE ROOM IS CLOSED', '#9aa3b2');
+        if (mine !== tok) return;
+        if (remote) {
+          setStatus('THE HOST LEFT · YOUR OWN RUN IS BACK', true);
+          returnHome();
+          cleanupNet();
+        } else {
+          setStatus('THE HOST CLOSED THE ROOM BEFORE THE GAME STARTED', true);
+          failJoin();
+        }
       });
+      joinTimer = setTimeout(() => {
+        if (mine !== tok || remote) return;
+        setStatus('NO ANSWER FROM THE ROOM · CHECK THE PASSWORD AND THE HOST', true);
+        failJoin();
+      }, JOIN_TIMEOUT_MS);
     });
-    peer.on('error', e => setStatus('CANNOT JOIN: ' + (e && e.type ? e.type : 'unknown')));
+    peer.on('error', e => {
+      if (mine !== tok || remote) return;
+      const t = (e && e.type) ? e.type : 'unknown';
+      setStatus(t === 'peer-unavailable' ? 'NO ROOM WITH THAT PASSWORD · CHECK IT AND TRY AGAIN'
+        : 'CANNOT JOIN: ' + t.toUpperCase(), true);
+      failJoin();
+    });
   }
 
   function onGuestData(d) {
     if (!d) return;
-    if (d.t === 'hello') {
-      // Keep the guest's own character. If there is no live run, wake the
-      // saved one; only a completely new profile starts a new run.
-      if (!GAME.run) {
-        if (window.__save && window.__save.has && window.__save.has()) window.__save.load();
-        if (!GAME.run) startNewGame();
-      }
-      if (GAME.run && GAME.run.ng === undefined) GAME.run.ng = (window.__ng && window.__ng.level) ? window.__ng.level() : 0;
-      rememberHome();
+    if (d.t === 'hello') { joinAsGuest(d); return; }
+    if (d.t !== 'state') return;
+    if (!remote) joinAsGuest(d);        // a lost hello never strands the guest
+    if (!remote) return;
+    if (d.ng !== undefined && d.ng !== null) {
       hostNg = Math.max(0, parseInt(d.ng, 10) || 0);
       setWorld(hostNg);
-      if (d.lv !== GAME.levelIndex) loadLevel(d.lv, false);
-      GAME.mode = 'play';
-      remote = true;
-      sendJoinPack();
-      banner('YOU JOINED  ·  NG+' + hostNg, 'YOUR OWN KNIGHT  ·  THE HOST\'S WORLD', '#a8ecff');
-      say('level');
-    } else if (d.t === 'state') {
-      if (d.ng !== undefined && d.ng !== null) {
-        hostNg = Math.max(0, parseInt(d.ng, 10) || 0);
-        setWorld(hostNg);
-      }
-      applyState(d);
     }
+    applyState(d);
+  }
+
+  // Keep the guest's own character. If there is no live run, wake the saved
+  // one; only a completely new profile starts a new run. A level must always
+  // exist: a guest who joined from the title screen used to stare at the title.
+  function joinAsGuest(d) {
+    if (joinTimer) { clearTimeout(joinTimer); joinTimer = null; }
+    if (remote) { sendJoinPack(); return; }   // a repeated hello only asks for the pack
+    if (!GAME.run) {
+      if (window.__save && window.__save.has && window.__save.has()) window.__save.load();
+      if (!GAME.run) startNewGame();
+    }
+    if (GAME.run && GAME.run.ng === undefined) GAME.run.ng = (window.__ng && window.__ng.level) ? window.__ng.level() : 0;
+    rememberHome();
+    hostNg = Math.max(0, parseInt(d && d.ng, 10) || 0);
+    setWorld(hostNg);
+    const want = (d && d.lv !== undefined && d.lv !== null) ? (d.lv | 0) : (GAME.levelIndex | 0);
+    const lv = (want >= 0 && want < LEVEL_TOTAL) ? want : 0;
+    if (!GAME.level || GAME.levelIndex !== lv) loadLevel(lv, false);
+    GAME.mode = 'play';
+    remote = true;
+    sendJoinPack();
+    setStatus('YOU JOINED · NG+' + hostNg, false);
+    banner('YOU JOINED  ·  NG+' + hostNg, 'YOUR OWN KNIGHT  ·  THE HOST\'S WORLD', '#a8ecff');
+    say('level');
   }
 
   function applyPlayer(p, s) {
@@ -675,17 +817,32 @@
     p.flash = s.fl ? 0.1 : 0;
     p.dead = !!s.d;
     p.spell = s.sp;
+    p.odinBuff = !!s.ob;          // the guest's own screen shows its own +70%
   }
 
   function applyState(s) {
     const g = GAME;
     if (!g.run) return;
-    if (s.lv !== g.levelIndex) loadLevel(s.lv, false);
-    g.mode = s.mode === 'dead' ? 'dead' : 'play';
+    // an event may set levelIndex to -1 or a hall number: only a real campaign
+    // level is loaded on this screen
+    const lv = (typeof s.lv === 'number' && s.lv >= 0 && s.lv < LEVEL_TOTAL) ? s.lv : null;
+    if (lv !== null && (!g.level || lv !== g.levelIndex)) loadLevel(lv, false);
+    const hostMode = s.mode || 'play';
+    g.mode = hostMode === 'dead' ? 'dead' : 'play';
     g.banner = s.bn ? { text: s.bn.text, sub: s.bn.sub, t: s.bn.t, color: s.bn.color } : null;
-    g.level.gateOpen = !!s.gate;
-    if (s.ch) for (let i = 0; i < g.level.chests.length; i++) g.level.chests[i].opened = !!s.ch[i];
-    g.level.ember.used = !!s.em;
+    // The guest sends input but does not run the world. While the host is
+    // paused or inside an event, keep one clear line on the guest's screen so
+    // a still picture never looks like a broken game.
+    if (hostMode !== 'play' && hostMode !== 'dead') {
+      banner(hostMode === 'paused' ? 'PLAYER 1 IS PAUSED' : 'PLAYER 1 IS IN AN EVENT',
+        hostMode === 'paused' ? 'THE FIGHT WAITS' : 'WAIT FOR THEM TO RETURN', '#e8bd63');
+    }
+    lastHostMode = hostMode;
+    if (g.level) {
+      g.level.gateOpen = !!s.gate;
+      if (s.ch && Array.isArray(g.level.chests)) for (let i = 0; i < g.level.chests.length; i++) g.level.chests[i].opened = !!s.ch[i];
+      if (g.level.ember) g.level.ember.used = !!s.em;
+    }
 
     g.p2 = null;
     if (!other) other = createPlayer(g);
@@ -754,24 +911,34 @@
     g.cam.x = lerp(g.cam.x, target, 0.25);
   }
 
+  // The guest's own pad. A hosted screen skips the normal update chain, so the
+  // pad is read here too, next to the keyboard, and not only by the poll.
+  function padNow() {
+    return (window.__pad && window.__pad.state) ? window.__pad.state : null;
+  }
+
   function collectPresses() {
-    if (K.jump()) guestEdge.jump = true;
-    if (K.light()) guestEdge.light = true;
-    if (K.heavy()) guestEdge.heavy = true;
-    if (K.roll()) guestEdge.roll = true;
-    if (K.cast()) guestEdge.cast = true;
-    if (K.ability()) guestEdge.ability = true;
-    if (K.flask()) guestEdge.flask = true;
-    if (K.interact()) guestEdge.interact = true;
+    const P = padNow();
+    if (K.jump() || (P && P.jump)) guestEdge.jump = true;
+    if (K.light() || (P && P.light)) guestEdge.light = true;
+    if (K.heavy() || (P && P.heavy)) guestEdge.heavy = true;
+    if (K.roll() || (P && P.roll)) guestEdge.roll = true;
+    if (K.cast() || (P && P.cast)) guestEdge.cast = true;
+    if (K.ability() || (P && P.ability)) guestEdge.ability = true;
+    if (K.flask() || (P && P.flask)) guestEdge.flask = true;
+    if (K.interact() || (P && P.interact)) guestEdge.interact = true;
   }
 
   function sendInput() {
     if (!conn || !conn.open) return;
+    const P = padNow();
+    const held = n => !!(K[n] && K[n]()) || !!(P && P[n]);
     conn.send({
       t: 'in', n: seq++,
-      l: K.left() ? 1 : 0, r: K.right() ? 1 : 0, jh: K.jumpHeld() ? 1 : 0,
-      lh: (typeof keys !== 'undefined' && window.__keys && window.__keys.binds &&
-        (keys[window.__keys.binds.light] || keys[window.__keys.binds.cast])) ? 1 : 0,
+      l: held('left') ? 1 : 0, r: held('right') ? 1 : 0, jh: held('jumpHeld') ? 1 : 0,
+      lh: ((typeof keys !== 'undefined' && window.__keys && window.__keys.binds &&
+        (keys[window.__keys.binds.light] || keys[window.__keys.binds.cast])) ||
+        (P && (P.light || P.cast))) ? 1 : 0,
       j: guestEdge.jump ? 1 : 0, li: guestEdge.light ? 1 : 0, he: guestEdge.heavy ? 1 : 0,
       ro: guestEdge.roll ? 1 : 0, ca: guestEdge.cast ? 1 : 0,
       ab: guestEdge.ability ? 1 : 0,
@@ -841,6 +1008,9 @@
   update = function (dt) {
     const g = GAME;
     if (role === 'guest' && remote) {
+      // The guest's own pad must still be read: the normal update chain, which
+      // polls it, does not run while the host's world plays on this screen.
+      if (window.__pad && typeof window.__pad.poll === 'function') { try { window.__pad.poll(); } catch (e) { /* no pad */ } }
       g.time += dt;
       if (g.banner) { g.banner.t -= dt; if (g.banner.t <= 0) g.banner = null; }
       collectPresses();
@@ -853,6 +1023,12 @@
     }
     baseUpdate(dt);
     if ((role === 'local' || role === 'host') && p2 && g.mode === 'play') coopTick(g, dt);
+    // The guest must keep receiving the world while the host pauses, opens the
+    // armaments or dies. Otherwise the guest's screen freezes with no word.
+    if (role === 'host' && p2 && conn && conn.open && g.mode !== 'play') {
+      sendT += dt;
+      if (sendT >= 1 / STATE_HZ) { sendT = 0; sendState(g); }
+    }
     // on the pause screen, 9 hands the two pads over without unplugging them
     if (p2 && g.mode === 'paused' && just.Digit9) {
       const on = window.__coop.swapPads();
@@ -997,8 +1173,25 @@
   const baseDrawHUD = drawHUD;
   drawHUD = function (g) {
     baseDrawHUD(g);
-    if (!p2 || (role !== 'local' && role !== 'host')) return;
     if (g.mode !== 'play') return;
+    // guest: the vitals above are its own knight; the host's knight gets its
+    // own plate, so the guest can see how Player 1 is faring
+    if (role === 'guest') {
+      if (!other) return;
+      const bossOn = !!(g.boss && !g.boss.dead && g.boss.state !== 'intro');
+      const gy = (TOUCH_UI ? 76 : 72) + (bossOn ? 54 : 0);
+      rect(8, gy, 240, 34, 'rgba(8,10,14,0.78)');
+      rect(8, gy, 240, 1, 'rgba(232,189,99,0.45)');
+      text(String(other.name || 'PLAYER 1').toUpperCase(), 16, gy + 5, 6, '#e8bd63');
+      if (other.dead) {
+        text('DOWN  ·  THEY WILL RISE', 16, gy + 15, 6, '#ff9a6a');
+      } else {
+        bar(16, gy + 13, 200, 8, other.hp, other.maxHp, '#c9a24a', '#1a140a');
+        text(Math.ceil(other.hp) + ' / ' + other.maxHp, 16, gy + 24, 6, '#c3cad8');
+      }
+      return;
+    }
+    if (!p2 || (role !== 'local' && role !== 'host')) return;
     // the arcade boss plate owns the band under the vitals: step below it
     const bossOn = !!(g.boss && !g.boss.dead && g.boss.state !== 'intro');
     const y = (TOUCH_UI ? 76 : 72) + (bossOn ? 54 : 0);
@@ -1027,7 +1220,10 @@
   window.__coop = {
     get role() { return role; },
     get connected() { return !!(conn && conn.open); },
+    get status() { return statusTxt; },
+    get joining() { return !!(role === 'guest' && !remote); },
     get p2() { return p2; },
+    get other() { return other; },
     get remote() { return remote; },
     get local() { return role === 'local'; },
     get reviveT() { return reviveT; },
