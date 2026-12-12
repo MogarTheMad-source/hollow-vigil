@@ -59,7 +59,10 @@
       plats.push(seg);
       x += LENS[i];
       if (i < LENS.length - 1) {
-        const gap = 92 + ((i * 37) % 3) * 18;
+        // one plain jump at a run carries the knight about 68 px. Every gap
+        // stays well inside that reach so the leap is tight, never impossible,
+        // and the far edge is a real landing, not a scrape.
+        const gap = 40;
         gaps.push({ x: x, w: gap });
         // a broken road slab over some gaps: the safe line, or the fast line
         if (i % 2 === 0) {
