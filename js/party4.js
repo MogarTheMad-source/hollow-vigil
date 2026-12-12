@@ -159,7 +159,7 @@
 
   function readPad(gp) {
     if (!gp) return null;
-    const map = (window.__pad && window.__pad.map) || { jump: 0, roll: 1, light: 2, heavy: 7, cast: 3, flask: 6, interact: 4, build: 8, pause: 9 };
+    const map = (window.__pad && window.__pad.map) || { jump: 0, roll: 1, light: 2, heavy: 7, cast: 3, flask: 6, interact: 4, ability: 10, build: 8, pause: 9 };
     const ax = (gp.axes && gp.axes[0]) || 0;
     const s = {
       gp: gp,
@@ -171,6 +171,7 @@
       light: button(gp, map.light), heavy: button(gp, map.heavy),
       roll: button(gp, map.roll), cast: button(gp, map.cast),
       flask: button(gp, map.flask), interact: button(gp, map.interact),
+      ability: button(gp, map.ability),
       build: button(gp, map.build), pause: button(gp, map.pause),
       map: map
     };
@@ -209,6 +210,7 @@
       left: !!s.left, right: !!s.right, up: !!s.up, down: !!s.down,
       jumpHeld: !!s.jumpHeld, jump: !!s.jump, light: !!s.light, heavy: !!s.heavy,
       roll: !!s.roll, cast: !!s.cast, flask: !!s.flask, interact: !!s.interact,
+      ability: !!s.ability,
       build: !!s.build, pause: !!s.pause, map: (window.__pad && window.__pad.map) || null
     };
   }
@@ -218,7 +220,7 @@
     const s = pads[who];
     if (!s || !s.gp) return false;
     const map = s.map || {};
-    const idx = { jump: map.jump, roll: map.roll, light: map.light, heavy: map.heavy, cast: map.cast, flask: map.flask, interact: map.interact, build: map.build, pause: map.pause, up: 12, down: 13, left: 14, right: 15 }[key];
+    const idx = { jump: map.jump, roll: map.roll, light: map.light, heavy: map.heavy, cast: map.cast, flask: map.flask, interact: map.interact, ability: map.ability, build: map.build, pause: map.pause, up: 12, down: 13, left: 14, right: 15 }[key];
     if (typeof idx !== 'number') return false;
     const now = button(s.gp, idx);
     const was = !!prevBtn[who][key];
@@ -231,7 +233,7 @@
     const s = pads[2];
     if (!s || !window.__pad2 || !window.__pad2.btn) return false;
     const map = s.map || {};
-    const idx = { jump: map.jump, roll: map.roll, build: map.build, pause: map.pause, up: 12, down: 13, left: 14, right: 15 }[key];
+    const idx = { jump: map.jump, roll: map.roll, ability: map.ability, build: map.build, pause: map.pause, up: 12, down: 13, left: 14, right: 15 }[key];
     if (typeof idx !== 'number') return false;
     const now = window.__pad2.btn(idx);
     const was = !!prevBtn[2][key];
@@ -273,6 +275,7 @@
       heavy: () => edgeFor(who, 'heavy'),
       roll: () => edgeFor(who, 'roll'),
       cast: () => edgeFor(who, 'cast'),
+      ability: () => edgeFor(who, 'ability'),
       flask: () => edgeFor(who, 'flask'),
       interact: () => edgeFor(who, 'interact'),
       s1: () => false, s2: () => false, s3: () => false
@@ -295,6 +298,7 @@
       heavy: () => onPad ? edgeP2('heavy') : k('heavy'),
       roll: () => onPad ? edgeP2('roll') : k('roll'),
       cast: () => onPad ? edgeP2('cast') : k('cast'),
+      ability: () => onPad ? edgeP2('ability') : k('ability'),
       flask: () => onPad ? edgeP2('flask') : k('flask'),
       interact: () => onPad ? edgeP2('interact') : k('interact'),
       s1: () => false, s2: () => false, s3: () => false
