@@ -120,14 +120,16 @@
   function bagItem() {
     return {
       uid: (typeof ITEM_UID === 'number' ? ITEM_UID++ : 9101),
-      kind: 'special', rarity: 4, base: 'whitepowder', special: true,
-      name: 'Bag of Fine White Powder', effect: 'none', v: 0, permanent: true,
+      kind: 'key', rarity: 4, base: 'whitepowder', n: 1, maxStack: 1,
+      name: 'Bag of Fine White Powder', shortName: 'FINE WHITE POWDER', special: true, effect: 'none', v: 0, permanent: true,
+      usable: false, consumed: false,
       desc: 'A silly souvenir. It does nothing at all.'
     };
   }
   if (window.__itemDefs) window.__itemDefs.register({
-    id: 'whitepowder', kind: 'special', name: 'Bag of Fine White Powder',
+    id: 'whitepowder', kind: 'key', name: 'Bag of Fine White Powder', shortName: 'FINE WHITE POWDER',
     source: 'THE HAWAIIAN SHIRT JOB', desc: 'A five-star souvenir. It does nothing at all.',
+    maxStack: 1, usable: false, consumed: false,
     make: bagItem
   });
 

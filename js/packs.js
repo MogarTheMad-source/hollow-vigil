@@ -1,5 +1,5 @@
 /* Hollow Vigil: the armaments screen.
-   The pack is split into three parts: weapons, armor and relics.
+   The pack is split into four parts: weapons, armor, relics and key items.
    Each tab lists only its own kind, so a full bag stays easy to read. */
 (function () {
   'use strict';
@@ -8,11 +8,12 @@
   const TABS = [
     { kind: 'weapon', label: 'WEAPONS' },
     { kind: 'armor', label: 'ARMOR' },
-    { kind: 'relic', label: 'RELICS' }
+    { kind: 'relic', label: 'RELICS' },
+    { kind: 'key', label: 'KEY ITEMS' }
   ];
   const ROWS = 10;   // rows that fit on screen; the list scrolls past them
   const LIST_X = 316, ROW_Y = 78, ROW_H = 20, ROW_W = 288;
-  const TAB_Y = 52, TAB_H = 22, TAB_W = 92, TAB_GAP = 4;
+  const TAB_Y = 52, TAB_H = 22, TAB_W = 70, TAB_GAP = 4;
 
   // the armaments screen belongs to the knight whose menu is open
   function uiP(g) {
@@ -39,9 +40,10 @@
 
   function listFor(g, kind) {
     const run = g ? uiRun(g) : null;
+    if (run && typeof normalizeKeyItems === 'function') normalizeKeyItems(run);
     const inv = (run && run.inventory) || [];
-    // a story item is not a relic, but it lives beside them: one tab for the
-    // things the knight carries and cannot wear
+    // an old story item still lives beside the relics; key items have their own
+    // tab and are never equipable
     return inv.filter(it => it && (it.kind === kind || (kind === 'relic' && it.kind === 'special')));
   }
 
@@ -104,6 +106,46 @@
     return r >= 0 && r < ROWS ? r : -1;
   }
 
+  function selectedKey(g) {
+    const list = listFor(g, 'key');
+    if (!list.length) return null;
+    allKeySelection(g, list);
+    for (const it of list) if (it.uid === g.buildKeySel) return it;
+    return list[0];
+  }
+
+  function allKeySelection(g, list) {
+    if (!g.buildKeySel || !list.some(it => it.uid === g.buildKeySel)) {
+      g.buildKeySel = list[0] ? list[0].uid : 0;
+    }
+    return g.buildKeySel;
+  }
+
+  function selectKey(g, it) {
+    if (!g || !it) return false;
+    g.buildKeySel = it.uid || 0;
+    try { sfx('swing'); } catch (e) { /* no audio */ }
+    return true;
+  }
+
+  function keyUseBox() { return { x: 542, y: 304, w: 48, h: 14 }; }
+
+  function tryUseKey(g, it) {
+    if (!g || !it) return false;
+    const run = uiRun(g);
+    const p = uiP(g);
+    const who = p && p.who;
+    const res = (typeof useKeyItem === 'function') ? useKeyItem(g, it, run, who) : { ok: false };
+    if (res && res.ok) return true;
+    if (typeof msg === 'function') msg(g, (res && res.reason) || 'NO USE HERE', '#ff9a6a');
+    return false;
+  }
+
+  function useSelectedKey(g) {
+    if (!g || activeTab(g) !== 'key') return false;
+    return tryUseKey(g, selectedKey(g));
+  }
+
   // the screen opens on the weapons tab the first time and keeps the last one after
   const baseUpdate = update;
   update = function (dt) {
@@ -130,6 +172,17 @@
     if (K.scrollUp()) window.hvBuildScroll(g, -1);
     if (K.scrollDown()) window.hvBuildScroll(g, 1);
 
+    // a key item is used on purpose, never by selecting it
+    if (cur === 'key' && (just.KeyU || just.Enter)) {
+      if (useSelectedKey(g)) return;
+    }
+    if (cur === 'key' && mouse.justDown) {
+      const b = keyUseBox();
+      if (mouse.x >= b.x && mouse.x <= b.x + b.w && mouse.y >= b.y && mouse.y <= b.y + b.h) {
+        if (useSelectedKey(g)) return;
+      }
+    }
+
     // the < > buttons move a whole screen
     if (mouse.justDown && mouse.y > 26 && mouse.y < 48) {
       if (mouse.x > 548 && mouse.x < 576) { setOffset(g, cur, offsetFor(g, cur) - ROWS); return; }
@@ -150,7 +203,10 @@
       const r = rowAt(mouse.x, mouse.y);
       if (r >= 0) {
         const it = visible(g)[r];
-        if (it) equipItem(g, it, uiP(g));
+        if (it) {
+          if (cur === 'key') selectKey(g, it);
+          else equipItem(g, it, uiP(g));
+        }
         return;
       }
     }
@@ -158,7 +214,9 @@
     for (let i = 1; i <= 9; i++) {
       if (just['Digit' + i]) {
         const it = visible(g)[i - 1];
-        if (it) equipItem(g, it, uiP(g));
+        if (!it) continue;
+        if (cur === 'key') selectKey(g, it);
+        else equipItem(g, it, uiP(g));
       }
     }
   };
@@ -287,8 +345,8 @@
       rect(b.x, b.y, b.w, b.h, on ? 'rgba(232,189,99,0.18)' : 'rgba(20,24,33,0.9)');
       rect(b.x, b.y, b.w, 1, on ? '#e8bd63' : 'rgba(255,255,255,0.10)');
       rect(b.x, b.y + b.h - 1, b.w, 1, 'rgba(0,0,0,0.55)');
-      text(TABS[i].label, b.x + 10, b.y + 5, 8, on ? '#ffe6a8' : '#9aa3b2');
-      text(String(n), b.x + b.w - 10, b.y + 5, 8, on ? '#e8bd63' : '#5f6879', 'right');
+      text(TABS[i].label, b.x + 7, b.y + 6, 7, on ? '#ffe6a8' : '#9aa3b2');
+      text(String(n), b.x + b.w - 7, b.y + 6, 7, on ? '#e8bd63' : '#5f6879', 'right');
     }
 
     rect(ix - 4, 76, 288, 1, 'rgba(120,132,156,0.22)');
@@ -311,11 +369,28 @@
       const equipped = it.kind === 'relic'
         ? ((typeof relicList === 'function' ? relicList(run) : [run.equipped.relic]).indexOf(it) >= 0)
         : run.equipped[it.kind] === it;
+      const keyRow = kind === 'key';
+      const sel = keyRow ? selectedKey(g) : null;
+      if (keyRow && sel && sel.uid === it.uid) {
+        rect(ix - 4, y - 4, 288, 19, 'rgba(168,236,255,0.12)');
+        rect(ix - 4, y - 4, 2, 19, '#a8ecff');
+      }
       text(String(i + 1), ix + 2, y + 3, 7, '#5c6478');
       itemIcon(it, ix + 14, y + 1, 16);
       const many = itemCount(it);
-      text(it.name.toUpperCase() + (many > 1 ? '  x' + many : ''), ix + 36, y, 14, itemColor(it));
-      if (equipped) text('EQUIPPED', 596, y + 4, 7, '#7fd2a0', 'right');
+      if (keyRow) {
+        let name = (it.shortName || it.name).toUpperCase();
+        if (textWidth(name, 14) > 215) {
+          while (name.length > 6 && textWidth(name + '..', 14) > 215) name = name.slice(0, -1);
+          name = name.replace(/[ ,.;:]+$/, '') + '..';
+        }
+        text(name, ix + 36, y, 14, itemColor(it));
+        const max = (typeof keyItemRule === 'function' && keyItemRule(it)) ? keyItemRule(it).maxStack : 1;
+        text(many + ' / ' + max, 596, y + 4, 7, '#a8ecff', 'right');
+      } else {
+        text(it.name.toUpperCase() + (many > 1 ? '  x' + many : ''), ix + 36, y, 14, itemColor(it));
+        if (equipped) text('EQUIPPED', 596, y + 4, 7, '#7fd2a0', 'right');
+      }
     }
 
     // a scroll bar shows where you are in a long list
@@ -329,15 +404,44 @@
       rect(610, thumbY, 4, 1, '#ffe6a8');
     }
 
-    // rarity legend, or the detail of the row under the pointer
-    if (!hovered) {
+    if (kind === 'key') {
+      const it = selectedKey(g);
+      rect(ix - 2, 278, 284, 42, 'rgba(8,12,18,0.94)');
+      rect(ix - 2, 278, 284, 1, 'rgba(168,236,255,0.45)');
+      if (it) {
+        const rule = keyItemRule(it);
+        const status = keyItemStatus(g, it, run);
+        const can = keyItemCanUse(g, it, run);
+        let name = it.name.toUpperCase();
+        if (textWidth(name, 14) > 258) {
+          while (name.length > 6 && textWidth(name + '..', 14) > 258) name = name.slice(0, -1);
+          name = name.replace(/[ ,.;:]+$/, '') + '..';
+        }
+        text(name, ix + 4, 279, 14, '#e8fbff');
+        let desc = String(itemDesc(it)).toUpperCase();
+        if (textWidth(desc, 7) > 212) {
+          while (desc.length > 6 && textWidth(desc + '..', 7) > 212) desc = desc.slice(0, -1);
+          desc = desc.replace(/[ ,.;:]+$/, '') + '..';
+        }
+        text(desc, ix + 4, 302, 7, '#9fb4c8');
+        text(status, ix + 4, 294, 7, can ? '#7fd2a0' : '#ffb08a');
+        let stack = 'STACK ' + itemCount(it) + ' / ' + rule.maxStack + (rule.consumed ? '  CONSUMED' : '  KEPT');
+        text(stack, ix + 4, 311, 7, '#7b8497');
+        const b = keyUseBox();
+        rect(b.x, b.y, b.w, b.h, can ? 'rgba(127,210,160,0.22)' : 'rgba(255,255,255,0.04)');
+        rect(b.x, b.y, b.w, 1, can ? '#7fd2a0' : 'rgba(255,255,255,0.08)');
+        text(can ? 'USE' : 'NO USE', b.x + b.w / 2, b.y + 3, 7, can ? '#dfffee' : '#5f6879', 'center');
+      } else {
+        text('NO KEY ITEMS YET', ix + 4, 290, 7, '#5f6879');
+      }
+    } else if (!hovered) {
       text('RARITY', ix, 288, 7, '#6f7a90');
       for (let i = 0; i < RARITY.length; i++) {
         rect(ix + 44 + i * 44, 290, 3, 3, RARITY[i].color);
         text(RARITY[i].name.toUpperCase(), ix + 50 + i * 44, 288, 7, RARITY[i].color);
       }
     }
-    if (hovered) {
+    if (kind !== 'key' && hovered) {
       // The description of a card is longer than one row: wrap it to a block of
       // small lines. The pixel font does not report its real width, so wrap by
       // characters, in the same fixed steps the font draws.
@@ -359,14 +463,27 @@
         for (let i = 0; i < outLines.length; i++) text(outLines[i], ix, 284 + i * 9, size, '#c9d2e4');
       }
     }
-    text(TOUCH_UI ? 'TAP < > FOR MORE  ·  TAP A ROW TO EQUIP' : 'LEFT / RIGHT TAB  ·  UP / DOWN OR WHEEL SCROLLS  ·  TAB / ESC CLOSE',
-      px + pw / 2, 322, 7, '#5f6879', 'center');
+    const hint = kind === 'key'
+      ? (TOUCH_UI ? 'TAP A ROW TO SELECT  ·  TAP USE  ·  TAP < > FOR MORE' : 'LEFT / RIGHT TAB  ·  UP / DOWN SELECT  ·  U USE  ·  TAB / ESC CLOSE')
+      : (TOUCH_UI ? 'TAP < > FOR MORE  ·  TAP A ROW TO EQUIP' : 'LEFT / RIGHT TAB  ·  UP / DOWN OR WHEEL SCROLLS  ·  TAB / ESC CLOSE');
+    text(hint, px + pw / 2, 322, 7, '#5f6879', 'center');
   };
 
   window.__packs = {
     tabs: TABS.map(t => t.kind),
     tab: () => activeTab(GAME),
     list: g => visible(g || GAME),
+    keys: g => listFor(g || GAME, 'key'),
+    key: g => selectedKey(g || GAME),
+    status: (g, it) => keyItemStatus(g || GAME, it || selectedKey(g || GAME), uiRun(g || GAME)),
+    useKey: id => {
+      const g = GAME;
+      const list = listFor(g, 'key');
+      const it = id ? list.find(x => x.base === id || x.uid === id) : selectedKey(g);
+      if (!it) return false;
+      selectKey(g, it);
+      return tryUseKey(g, it);
+    },
     setTab: kind => setTab(GAME, kind)
   };
 })();

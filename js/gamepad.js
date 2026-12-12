@@ -314,6 +314,10 @@
       // the open tab decides which rows the pad can pick
       const rows = typeof hvBuildList === 'function' ? hvBuildList(g) : g.run.inventory.slice(0, 10);
       const it = rows[buildSel];
+      if (it && it.kind === 'key') {
+        g.buildKeySel = it.uid;           // A selects a key item, never spends it
+        return;
+      }
       if (it && typeof equipItem === 'function') equipItem(g, it);
     }
   }

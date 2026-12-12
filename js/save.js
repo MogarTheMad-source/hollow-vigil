@@ -422,6 +422,9 @@
       if (!g.run.inventory) g.run.inventory = [];
       if (!g.run.equipped) g.run.equipped = { weapon: null, armor: null, relic: null, relics: [] };
       if (!Array.isArray(g.run.equipped.relics)) g.run.equipped.relics = [];
+      // Old saves may carry a fish as a relic: reclassify it before the pack
+      // reads the inventory, and take it out of the relic slots.
+      if (typeof normalizeKeyItems === 'function') normalizeKeyItems(g.run);
       if (snap.ng !== undefined && snap.ng !== null) g.run.ng = Math.max(0, parseInt(snap.ng, 10) || 0);
       g.corpses = Array.isArray(snap.corpses) ? snap.corpses : [];
       g.deaths = snap.deaths || 0;
@@ -441,13 +444,18 @@
         for (const it of g.run.inventory) if (it && it.uid === uid) return it;
         return null;
       };
-      g.run.equipped.weapon = find(snap.equipped && snap.equipped.weapon) || g.run.inventory[0] || null;
-      g.run.equipped.armor = find(snap.equipped && snap.equipped.armor) || null;
+      const gear = (uid, kind) => {
+        const it = find(uid);
+        return (it && it.kind === kind) ? it : null;      // a key item is never gear
+      };
+      g.run.equipped.weapon = gear(snap.equipped && snap.equipped.weapon, 'weapon') ||
+        g.run.inventory.find(it => it && it.kind === 'weapon') || null;
+      g.run.equipped.armor = gear(snap.equipped && snap.equipped.armor, 'armor') || null;
       const savedRelics = [];
       if (snap.equipped && Array.isArray(snap.equipped.relics)) {
-        for (const uid of snap.equipped.relics) { const it = find(uid); if (it) savedRelics.push(it); }
+        for (const uid of snap.equipped.relics) { const it = find(uid); if (it && it.kind !== 'key') savedRelics.push(it); }
       }
-      if (!savedRelics.length) { const it = find(snap.equipped && snap.equipped.relic); if (it) savedRelics.push(it); }
+      if (!savedRelics.length) { const it = find(snap.equipped && snap.equipped.relic); if (it && it.kind !== 'key') savedRelics.push(it); }
       if (typeof setEquippedRelics === 'function') setEquippedRelics(g.run, savedRelics);
       else g.run.equipped.relic = savedRelics[0] || null;
       for (const it of g.run.inventory) {

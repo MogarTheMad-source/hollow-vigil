@@ -167,11 +167,150 @@ function makeStarterArmor() {
 const PERMANENT_ITEM_BASES = ['t45', 'keepsake', 'diplomaticfish', 'dragonball', 'godsbane', 'divinefavor', 'uzi', 'whitepowder'];
 function itemPermanent(it) {
   if (!it) return false;
+  if (it.kind === 'key') return true;             // key items belong to the knight
   if (it.permanent === true || it.bound === true) return true;
   if (it.giant) return true;                     // the Ancient Stone set
   return PERMANENT_ITEM_BASES.indexOf(it.base) >= 0;
 }
 window.itemPermanent = itemPermanent;
+
+// ---------------------------------------------------------------- key items
+// A key item is a story find, not gear. Its rules live with its registration:
+// stack size, whether it can be used, what it does, and whether it is spent.
+// A new event only registers a definition; the pack and the save read it.
+const KEY_ITEM_USES = {};
+
+function keyItemDef(id) {
+  const def = (typeof namedItemDef === 'function') ? namedItemDef(id) : null;
+  return (def && def.kind === 'key') ? def : null;
+}
+
+function keyItemRule(it) {
+  if (!it) return null;
+  const def = keyItemDef(it.base);
+  if (it.kind !== 'key' && !def) return null;
+  const max = Math.max(1, parseInt((def && def.maxStack) || it.maxStack, 10) || 1);
+  const use = (def && def.use) || it.use || '';
+  return {
+    maxStack: max,
+    usable: !!((def && def.usable) || it.usable),
+    consumed: !!((def && def.consumed) || it.consumed),
+    use: use,
+    useWhere: (def && def.useWhere) || it.useWhere || 'none',
+    shortName: (def && def.shortName) || it.shortName || '',
+    desc: (def && def.desc) || it.desc || ''
+  };
+}
+
+function normalizeKeyItem(it) {
+  const rule = keyItemRule(it);
+  if (!rule) return false;
+  const changed = it.kind !== 'key';
+  it.kind = 'key';
+  it.maxStack = rule.maxStack;
+  it.usable = rule.usable;
+  it.consumed = rule.consumed;
+  if (rule.use) it.use = rule.use; else delete it.use;
+  if (rule.useWhere && rule.useWhere !== 'none') it.useWhere = rule.useWhere; else delete it.useWhere;
+  if (rule.shortName) it.shortName = rule.shortName; else delete it.shortName;
+  if (!(it.n >= 1)) it.n = 1;
+  return changed;
+}
+
+// Safe to run on every load and every pack change: it never deletes an item.
+function normalizeKeyItems(run) {
+  if (!run) return 0;
+  if (!Array.isArray(run.inventory)) run.inventory = [];
+  let changed = 0;
+  for (const it of run.inventory) if (normalizeKeyItem(it)) changed++;
+  const eq = run.equipped;
+  if (eq) {
+    for (const slot of ['weapon', 'armor', 'relic']) {
+      if (eq[slot] && eq[slot].kind === 'key') eq[slot] = null;
+    }
+    if (Array.isArray(eq.relics)) {
+      eq.relics = eq.relics.filter(it => !it || it.kind !== 'key');
+      if (!eq.relic || eq.relic.kind === 'key') eq.relic = eq.relics[0] || null;
+    }
+  }
+  return changed;
+}
+
+function registerKeyItemUse(id, handler) {
+  if (!id || !handler) return false;
+  if (typeof handler === 'function') KEY_ITEM_USES[id] = { use: handler, can: null };
+  else if (typeof handler.use === 'function') KEY_ITEM_USES[id] = { use: handler.use, can: handler.can || null };
+  else return false;
+  return true;
+}
+
+function keyItemCanUse(g, it, run) {
+  const rule = keyItemRule(it);
+  if (!rule || !rule.usable) return false;
+  const h = KEY_ITEM_USES[it.base] || KEY_ITEM_USES[rule.use];
+  if (!h) return false;
+  try { return h.can ? !!h.can(g, it, run) : true; } catch (e) { return false; }
+}
+
+function consumeKeyItem(run, it, n) {
+  if (!run || !it || !Array.isArray(run.inventory)) return false;
+  const take = Math.max(1, parseInt(n, 10) || 1);
+  const have = (typeof itemCount === 'function') ? itemCount(it) : (it.n || 1);
+  if (have < take) return false;
+  if (have === take) {
+    const at = run.inventory.indexOf(it);
+    if (at >= 0) run.inventory.splice(at, 1);
+    if (run.equipped) {
+      for (const slot of ['weapon', 'armor', 'relic']) if (run.equipped[slot] === it) run.equipped[slot] = null;
+      if (Array.isArray(run.equipped.relics)) run.equipped.relics = run.equipped.relics.filter(x => x !== it);
+    }
+  } else {
+    it.n = have - take;
+  }
+  return true;
+}
+
+// The handler decides whether the item is spent. Selection alone never spends it.
+function useKeyItem(g, it, run, who) {
+  const rule = keyItemRule(it);
+  if (!rule || !rule.usable) return { ok: false, reason: 'NO USE FOR THIS ITEM' };
+  const h = KEY_ITEM_USES[it.base] || KEY_ITEM_USES[rule.use];
+  if (!h) return { ok: false, reason: 'NO USE FOR THIS ITEM' };
+  if (h.can) {
+    let can = false;
+    try { can = !!h.can(g, it, run); } catch (e) { can = false; }
+    if (!can) return { ok: false, reason: rule.useWhere === 'boss' ? 'NO BOSS TO PARLEY' : 'NOT USABLE HERE' };
+  }
+  let out = false;
+  try { out = h.use(g, it, run, who); } catch (e) { out = false; }
+  if (out === false) return { ok: false, reason: 'THE ITEM DID NOT WORK' };
+  return { ok: true, result: out };
+}
+
+function keyItemStatus(g, it, run) {
+  const rule = keyItemRule(it);
+  if (!rule) return 'NOT A KEY ITEM';
+  if (!rule.usable) return 'NO CURRENT USE';
+  if (keyItemCanUse(g, it, run)) return rule.useWhere === 'boss' ? 'USABLE IN THIS BOSS FIGHT' : 'USABLE NOW';
+  return rule.useWhere === 'boss' ? 'USABLE IN A BOSS FIGHT' : 'NOT USABLE HERE';
+}
+
+window.keyItemDef = keyItemDef;
+window.keyItemRule = keyItemRule;
+window.normalizeKeyItems = normalizeKeyItems;
+window.registerKeyItemUse = registerKeyItemUse;
+window.keyItemCanUse = keyItemCanUse;
+window.consumeKeyItem = consumeKeyItem;
+window.useKeyItem = useKeyItem;
+window.keyItemStatus = keyItemStatus;
+window.__keyItems = {
+  rule: keyItemRule,
+  normalize: normalizeKeyItems,
+  canUse: keyItemCanUse,
+  use: useKeyItem,
+  status: keyItemStatus,
+  consume: consumeKeyItem
+};
 
 // The starter kit is free and comes back on every death, so it must never sit
 // in a corpse. The base check also covers starter items from older saves,
@@ -319,7 +458,7 @@ function itemColor(it) {
 }
 
 function itemSlotName(kind) {
-  return kind === 'weapon' ? 'WEAPON' : kind === 'armor' ? 'ARMOR' : 'RELIC';
+  return kind === 'weapon' ? 'WEAPON' : kind === 'armor' ? 'ARMOR' : kind === 'key' ? 'KEY ITEM' : 'RELIC';
 }
 
 function itemDesc(it) {
@@ -333,6 +472,7 @@ function itemDesc(it) {
       (it.dmgMul ? '   DMG +' + Math.round((it.dmgMul - 1) * 100) + '%' : '') +
       (it.armorMul ? '   ARM +' + Math.round((it.armorMul - 1) * 100) + '%' : '');
   }
+  if (it.kind === 'key') return it.desc || 'A key item.';
   return it.special ? 'SPECIAL  ·  ' + it.desc : it.desc;
 }
 
@@ -346,11 +486,16 @@ const NAMED_ITEMS = [];
 
 function registerItem(def) {
   if (!def || !def.id || typeof def.make !== 'function') return null;
-  const cat = def.cat || (def.kind === 'armor' ? 'armor' : (def.kind === 'relic' || def.kind === 'special') ? 'relic' : 'weapon');
+  const cat = def.cat || (def.kind === 'key' ? 'key' : def.kind === 'armor' ? 'armor' : (def.kind === 'relic' || def.kind === 'special') ? 'relic' : 'weapon');
   const entry = {
     id: String(def.id), cat, kind: def.kind || 'weapon',
     name: String(def.name || def.id), desc: String(def.desc || ''),
-    source: String(def.source || ''), make: def.make
+    source: String(def.source || ''),
+    maxStack: Math.max(1, parseInt(def.maxStack, 10) || 1),
+    usable: !!def.usable, consumed: !!def.consumed,
+    use: String(def.use || ''), useWhere: String(def.useWhere || 'none'),
+    shortName: String(def.shortName || ''),
+    make: def.make
   };
   for (let i = 0; i < NAMED_ITEMS.length; i++) {
     if (NAMED_ITEMS[i].id === entry.id) { NAMED_ITEMS[i] = entry; return entry; }
@@ -394,7 +539,17 @@ function makeRegisteredItem(id, opts) {
   }
   if (!it) return null;
   it.uid = ITEM_UID++;
-  it.n = 1;
+  if (named && named.kind === 'key') {
+    it.kind = 'key';
+    it.maxStack = named.maxStack;
+    it.usable = named.usable;
+    it.consumed = named.consumed;
+    if (named.use) it.use = named.use; else delete it.use;
+    if (named.useWhere && named.useWhere !== 'none') it.useWhere = named.useWhere; else delete it.useWhere;
+    if (named.shortName) it.shortName = named.shortName; else delete it.shortName;
+    if (!it.desc && named.desc) it.desc = named.desc;
+  }
+  if (!(it.n >= 1)) it.n = 1;
   return it;
 }
 
@@ -402,6 +557,14 @@ function makeRegisteredItem(id, opts) {
 function catalogItems(cat, opts) {
   const o = opts || {};
   const out = [];
+  if (cat === 'key') {
+    for (const n of NAMED_ITEMS) {
+      if (n.cat !== 'key') continue;
+      const it = makeRegisteredItem(n.id, o);
+      if (it) out.push({ id: n.id, cat, kind: n.kind, name: n.name, source: n.source || 'KEY ITEM', item: it });
+    }
+    return out;
+  }
   const tables = cat === 'armor' ? ARMOR_BASE : cat === 'relic' ? RELIC_BASE : WEAPON_BASE;
   const tag = cat === 'armor' ? 'a' : cat === 'relic' ? 'r' : 'w';
   for (const b of tables) {
@@ -421,7 +584,7 @@ function catalogItems(cat, opts) {
 
 window.itemRegistry = {
   register: registerItem,
-  named: () => NAMED_ITEMS.map(n => ({ id: n.id, cat: n.cat, kind: n.kind, name: n.name, desc: n.desc, source: n.source })),
+  named: () => NAMED_ITEMS.map(n => ({ id: n.id, cat: n.cat, kind: n.kind, name: n.name, desc: n.desc, source: n.source, maxStack: n.maxStack, usable: n.usable, consumed: n.consumed, use: n.use, useWhere: n.useWhere })),
   has: id => !!(namedItemDef(id) || baseItemDef(id)),
   def: id => namedItemDef(id),
   make: makeRegisteredItem,

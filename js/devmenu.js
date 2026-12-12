@@ -720,7 +720,7 @@
   // The screen reads window.__itemDefs: every named find registers the factory
   // the game uses, and the plain types come from the weapon, armour and relic
   // tables. No item is written twice, and new content appears by itself.
-  const ITABS = [['weapon', 'WEAPONS'], ['armor', 'ARMOR'], ['relic', 'RELICS']];
+  const ITABS = [['weapon', 'WEAPONS'], ['armor', 'ARMOR'], ['relic', 'RELICS'], ['key', 'KEY ITEMS']];
   const IROWS = 12;
   let iscroll = 0;
 
@@ -881,8 +881,8 @@
     if (typeof mouse !== 'undefined' && mouse.justDown) {
       if (mouse.y >= 34 && mouse.y <= 52 && mouse.x <= 300) {
         for (let i = 0; i < ITABS.length; i++) {
-          const x = 10 + i * 100;
-          if (mouse.x >= x && mouse.x <= x + 96) { setCat(ITABS[i][0]); break; }
+          const x = 10 + i * 74;
+          if (mouse.x >= x && mouse.x <= x + 70) { setCat(ITABS[i][0]); break; }
         }
       } else if (mouse.y >= 84 && mouse.y <= 84 + IROWS * 19 && mouse.x >= 10 && mouse.x <= 300) {
         const r = Math.floor((mouse.y - 84) / 19) + iscroll;
@@ -915,13 +915,13 @@
 
     // category tabs
     for (let i = 0; i < ITABS.length; i++) {
-      const x = 10 + i * 100;
+      const x = 10 + i * 74;
       const on = ITABS[i][0] === icat;
       const n = catRows(ITABS[i][0]).length;
-      rect(x, 34, 96, 18, on ? 'rgba(232,189,99,0.2)' : 'rgba(255,255,255,0.04)');
-      rect(x, 34, 96, 1, on ? '#e8bd63' : 'rgba(255,255,255,0.1)');
-      text(ITABS[i][1], x + 7, 38, 7, on ? '#ffe6a8' : '#9aa3b2');
-      text(String(n), x + 89, 38, 7, on ? '#e8bd63' : '#5f6879', 'right');
+      rect(x, 34, 70, 18, on ? 'rgba(232,189,99,0.2)' : 'rgba(255,255,255,0.04)');
+      rect(x, 34, 70, 1, on ? '#e8bd63' : 'rgba(255,255,255,0.1)');
+      text(ITABS[i][1], x + 6, 38, 7, on ? '#ffe6a8' : '#9aa3b2');
+      text(String(n), x + 63, 38, 6, on ? '#e8bd63' : '#5f6879', 'right');
     }
 
     // search

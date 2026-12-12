@@ -272,7 +272,8 @@
   // ---------------------------------------------------------------- stacking
   function stackKey(it) {
     if (!it) return null;
-    if (keepsake(it)) return 'u|' + it.uid;
+    if (keepsake(it) && it.kind !== 'key') return 'u|' + it.uid;
+    if (it.kind === 'key' || (typeof keyItemRule === 'function' && keyItemRule(it))) return 'k|' + it.base;
     if (it.kind === 'weapon') return 'w|' + it.base + '|' + it.rarity + '|' + it.dmg + '|' + it.spd + '|' + it.reach;
     if (it.kind === 'armor') return 'a|' + it.base + '|' + it.rarity + '|' + it.armor + '|' + it.mana;
     return 'r|' + it.base + '|' + it.rarity + '|' + it.effect + '|' + it.v;
@@ -283,6 +284,7 @@
   // put items of the same kind, base and numbers on one row with a count
   function mergeItems(run) {
     if (!run || !Array.isArray(run.inventory)) return 0;
+    if (typeof normalizeKeyItems === 'function') normalizeKeyItems(run);
     const inv = run.inventory;
     const first = {};
     let merged = 0;
@@ -292,12 +294,25 @@
       const k = stackKey(it);
       if (k && first[k]) {
         const hold = first[k];
-        hold.n = count(hold) + count(it);
+        const rule = (typeof keyItemRule === 'function') ? keyItemRule(hold) : null;
+        const cap = rule ? rule.maxStack : Infinity;
+        const room = cap - count(hold);
+        if (room <= 0) {
+          first[k] = null;          // this stack is full; keep the next one separate
+          continue;
+        }
+        const take = Math.min(room, count(it));
+        hold.n = count(hold) + take;
         if (run.equipped) {
           for (const slot in run.equipped) if (run.equipped[slot] === it) run.equipped[slot] = hold;
         }
-        inv.splice(i, 1);
-        i--;
+        if (take === count(it)) {
+          inv.splice(i, 1);
+          i--;
+        } else {
+          it.n = count(it) - take;   // never delete an overflow copy
+          first[k] = null;
+        }
         merged++;
       } else {
         if (!(it.n >= 1)) it.n = 1;

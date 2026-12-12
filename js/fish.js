@@ -1,9 +1,8 @@
 /* Hollow Vigil: THE STRANGER and THE DIPLOMATIC FISH.
    A 0.1% meeting on the road. A calm man in a hat, one line about doors, and a
-   fish. The fish is a permanent relic: worn, it opens a conversation with a
-   campaign boss instead of a fight. Nothing here rewrites an event, a boss or
-   a reward. The roll is one number of its own, and the fish only offers the
-   talk: the player still has to choose it. */
+   fish. The fish is a key item, not a relic. It stacks to three, and one is
+   spent only when a boss accepts the parley. Any living boss can be asked,
+   and the normal boss death, rewards and progression run when it works. */
 (function () {
   'use strict';
   if (typeof GAME === 'undefined' || typeof update !== 'function' || typeof render !== 'function') return;
@@ -57,25 +56,48 @@
   }
 
   // ---------------------------------------------------------------- the fish
-  function owned() {
-    try { return localStorage.getItem(FISH_KEY) === '1'; } catch (e) { return false; }
+  function readKeep() {
+    try {
+      const raw = localStorage.getItem(FISH_KEY);
+      if (!raw) return 0;
+      if (raw === '1') return 1;
+      const n = parseInt(raw, 10);
+      return Number.isFinite(n) ? clamp(n, 0, 3) : 0;
+    } catch (e) { return 0; }
   }
 
-  function keep() {
-    try { localStorage.setItem(FISH_KEY, '1'); } catch (e) { /* private mode */ }
+  function owned() { return readKeep() > 0; }
+
+  function keep(n) {
+    try {
+      const v = clamp(parseInt(n, 10) || 0, 0, 3);
+      if (v > 0) localStorage.setItem(FISH_KEY, String(v));
+      else localStorage.removeItem(FISH_KEY);
+    } catch (e) { /* private mode */ }
   }
 
-  function fishItem() {
+  function fishCount(run) {
+    let n = 0;
+    const list = (run && run.inventory) || [];
+    for (const it of list) if (it && it.base === FISH_BASE) n += (typeof itemCount === 'function' ? itemCount(it) : (it.n || 1));
+    return n;
+  }
+
+  function fishItem(n) {
     return {
       uid: (typeof ITEM_UID === 'number' ? ITEM_UID++ : 7000),
-      kind: 'relic', rarity: 4, base: FISH_BASE,
-      name: 'The Diplomatic Fish', effect: 'peace', v: 0,
-      desc: 'peaceful passage', keepsake: true, permanent: true
+      kind: 'key', rarity: 4, base: FISH_BASE, n: clamp(n || 1, 1, 3), maxStack: 3,
+      name: 'The Diplomatic Fish', shortName: 'DIPLOMATIC FISH', usable: true, consumed: true,
+      use: 'boss-parley', useWhere: 'boss',
+      desc: 'A calm fish. One can end any boss fight with words.',
+      keepsake: true, permanent: true
     };
   }
   if (window.__itemDefs) window.__itemDefs.register({
-    id: 'diplomaticfish', kind: 'relic', name: 'The Diplomatic Fish', source: 'THE DIPLOMATIC FISH',
-    desc: 'Peaceful passage. One fish, ever.', make: fishItem
+    id: 'diplomaticfish', kind: 'key', name: 'The Diplomatic Fish', shortName: 'DIPLOMATIC FISH', source: 'THE DIPLOMATIC FISH',
+    desc: 'A calm fish. One can end any boss fight with words.',
+    maxStack: 3, usable: true, consumed: true, use: 'boss-parley', useWhere: 'boss',
+    make: fishItem
   });
 
   function carried(g) {
@@ -85,36 +107,40 @@
     return null;
   }
 
-  function wearing(g) {
-    if (!g || !g.run) return false;
-    if (typeof wearingRelic === 'function') return wearingRelic(g.run, FISH_BASE);
-    const r = g.run.equipped && g.run.equipped.relic;
-    return !!(r && r.base === FISH_BASE);
-  }
+  // Kept for older callers. A key item is never worn.
+  function wearing() { return false; }
 
-  // one fish, ever. the reward cannot be taken twice.
+  // One event gift is one fish, up to three. At three the event gives nothing.
   function giveFish(g, quiet) {
     if (!g || !g.run) return false;
-    if (carried(g)) return false;
-    const it = fishItem();
-    g.run.inventory.push(it);
-    keep();
+    const have = fishCount(g.run);
+    if (have >= 3) return false;
+    const it = carried(g);
+    if (it) it.n = Math.min(3, (typeof itemCount === 'function' ? itemCount(it) : (it.n || 1)) + 1);
+    else g.run.inventory.push(fishItem(1));
+    keep(fishCount(g.run));
     journalNote('fish');
     if (!quiet) {
-      banner('THE DIPLOMATIC FISH', 'A PERMANENT RELIC  ·  IT LETS YOU TALK', '#a8ecff');
+      banner('THE DIPLOMATIC FISH', 'A KEY ITEM  ·  IT LETS YOU TALK', '#a8ecff');
       try { spark(g, g.player.x + 6, g.player.y + 8, 22, '#a8ecff', 120, 0.8); } catch (e) { /* ignore */ }
     }
     say('pickup');
     return true;
   }
 
-  // a new run of a slot that has met him always has the fish waiting
+  // A new run restores the fish the character already owns. It never adds a
+  // fish that was not earned, and it never overwrites a larger live stack.
   function ensureFish(g) {
-    if (!g || !g.run) return;
-    if (!owned()) return;
-    if (carried(g)) return;
-    if (wearing(g)) return;
-    g.run.inventory.push(fishItem());
+    if (!g || !g.run || !g.run.inventory) return false;
+    const live = fishCount(g.run);
+    const saved = readKeep();
+    if (live > 0) {
+      if (saved < live) keep(live);
+      return false;
+    }
+    if (saved <= 0) return false;
+    g.run.inventory.push(fishItem(saved));
+    return true;
   }
 
   // ---------------------------------------------------------------- placement
@@ -228,31 +254,34 @@
       if (talk.page >= pages.length) { closeTalk(); return; }
       return true;
     }
-    const pages = bossPages(g, talk.boss);
-    if (talk.page >= pages.length) {
-      pacify(g, talk.boss);
-      closeTalk();
-    }
+    // The old boss-talk path is retired: a key item is used from the pack.
+    closeTalk();
     return true;
   }
 
-  // the boss lets the knight pass. no loot, no boons, no kill on the record.
-  function pacify(g, b) {
-    if (!g || !g.level) return false;
-    if (!g.run.peace) g.run.peace = [];
-    if (g.run.peace.indexOf(g.levelIndex) < 0) g.run.peace.push(g.levelIndex);
-    if (b) {
-      try { spark(g, b.x + b.w / 2, b.y + b.h / 2, 34, '#a8ecff', 170, 1.1); } catch (e) { /* ignore */ }
-    }
-    g.boss = null;
-    g.fogActive = false;
-    g.bossIntro = 0;
-    g.level.gateOpen = true;
-    g.shake = 4;
-    banner((b ? b.name.toUpperCase() : 'THE BOSS') + ' STEPS ASIDE', 'NO BLOW WAS STRUCK. THE WAY IS OPEN.', '#a8ecff');
+  // One fish, one living boss. The ordinary boss death runs, so rewards and
+  // progression are the same as a kill. The fish is spent only after it works.
+  function parleyBoss(g, it, run, who) {
+    if (!g || !run || !it) return false;
+    const b = (g.boss && !g.boss.dead) ? g.boss : null;
+    if (!b || typeof bossDie !== 'function') return false;
+    const have = (typeof itemCount === 'function' ? itemCount(it) : (it.n || 1));
+    if (have < 1) return false;
+    bossDie(g, b);
+    if (!b.dead) return false;
+    if (typeof consumeKeyItem !== 'function' || !consumeKeyItem(run, it, 1)) return false;
+    if (!who || who === 1 || run === GAME.run) keep(fishCount(run));
+    banner('THE BOSS STEPS ASIDE', 'ONE FISH SPENT  ·  THE WAY IS OPEN.', '#a8ecff');
     say('ember');
     journalNote('fish');
     return true;
+  }
+
+  if (typeof registerKeyItemUse === 'function') {
+    registerKeyItemUse('diplomaticfish', {
+      can: g => !!(g && g.boss && !g.boss.dead),
+      use: parleyBoss
+    });
   }
 
   // ---------------------------------------------------------------- hooks
@@ -268,12 +297,14 @@
     if (window.__fish && window.__fish.disabled) return;
     if (!mainLevel(g)) return;
 
-    // the fish is a permanent find: a new run starts with it in the pack
+    // the fish is a permanent find: a new run restores the earned count
     ensureFish(g);
+    if (fishCount(g.run) >= 3) return;   // no fourth fish, so no offer
 
-    if (g.run.strangerMet) return;
+    // Below three the meeting can happen again: that is the only source of
+    // another fish. `strangerMet` stays as a record of the first meeting.
     if (forced) { forced = false; place(g); return; }
-    if (Math.random() < ngChance(CHANCE)) place(g);
+    if (Math.random() < CHANCE) place(g);
   };
 
   // a boss talked past does not come back: the road is already open
@@ -341,12 +372,7 @@
     const b = g.boss;
     if (b && !b.dead && !b.fishAsked) {
       b.fishAsked = true;
-      if (wearing(g) && !(g.run.peace && g.run.peace.indexOf(g.levelIndex) >= 0)) {
-        b.fishHold = TALK_WINDOW;
-        promptBoss = b;
-        promptT = TALK_WINDOW;
-        say('cast');
-      }
+      // No automatic prompt: open KEY ITEMS and use a fish on purpose.
     }
 
     // he fades once the talk is done
@@ -543,9 +569,17 @@
     chance: CHANCE,
     disabled: false,
     owned,
-    wearing: () => wearing(GAME),
+    wearing: () => false,
     carried: () => !!carried(GAME),
+    count: () => fishCount(GAME.run),
+    max: 3,
     give: () => giveFish(GAME, false),
+    use: () => {
+      const it = carried(GAME);
+      if (!it) return false;
+      const res = useKeyItem(GAME, it, GAME.run, 1);
+      return !!(res && res.ok);
+    },
     item: fishItem,
     get stranger() { return stranger ? { x: stranger.x, y: stranger.y, gone: !!stranger.gone } : null; },
     get talking() { return talk ? { kind: talk.kind, page: talk.page } : null; },

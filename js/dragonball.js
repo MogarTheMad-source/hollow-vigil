@@ -492,15 +492,18 @@
   function ballItem() {
     return {
       uid: (typeof ITEM_UID === 'number' ? ITEM_UID++ : 960000 + ((Math.random() * 9000) | 0)),
-      kind: 'special', rarity: 5, base: 'dragonball',
-      name: 'Dragon Ball', special: true, story: true, stars: 4, permanent: true,
+      kind: 'key', rarity: 5, base: 'dragonball', n: 1, maxStack: 1,
+      name: 'Dragon Ball', shortName: 'DRAGON BALL', special: true, story: true, stars: 4, permanent: true,
+      usable: false, consumed: false,
       desc: "A DRAGON'S WHAT?",
       lore: LORE.slice()
     };
   }
   if (window.__itemDefs) window.__itemDefs.register({
-    id: 'dragonball', kind: 'special', name: 'Dragon Ball', source: 'THE SAIYAN CRATER',
-    desc: "A dragon's what? Four stars. A story item.", make: ballItem
+    id: 'dragonball', kind: 'key', name: 'Dragon Ball', shortName: 'DRAGON BALL', source: 'THE SAIYAN CRATER',
+    desc: "A dragon's what? Four stars. A story item.",
+    maxStack: 1, usable: false, consumed: false,
+    make: ballItem
   });
 
   function carried(run) {

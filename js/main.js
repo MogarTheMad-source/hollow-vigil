@@ -133,7 +133,8 @@ function loadLevel(i, fresh) {
 // who: the knight whose menu is open. Player 1's run is GAME.run; every other
 // knight carries its own run, so this can never touch another pack.
 function equipItem(g, it, who) {
-  if (!it) return;
+  if (!it) return false;
+  if (it.kind === 'key') return false;          // key items are used, never worn
   const p = who || (window.__party && window.__party.menuPlayer ? window.__party.menuPlayer() : g.player);
   const run = (p && window.__party && window.__party.runOf) ? window.__party.runOf(g, p) : g.run;
   if (it.kind === 'relic') {
@@ -149,6 +150,7 @@ function equipItem(g, it, who) {
   refreshStats();
   sfx('pickup');
   msg(g, 'EQUIPPED ' + it.name.toUpperCase(), itemColor(it));
+  return true;
 }
 
 function openChest(g, c, who) {
