@@ -106,7 +106,7 @@ check('the diagnostic lists the finale', reg.panel.indexOf('frieza3') >= 0, reg.
 check('the diagnostic shows it as certain', reg.chance === 1, reg.chance);
 check('Part 2 keeps its guarantee', reg.f2 === 1, reg.f2);
 check('Part 1 keeps its 1% chance', reg.part1 === 0.01, reg.part1);
-check('the panel counts every event', reg.rows === 38, reg.rows);
+check('the panel counts every event', reg.rows === 40, reg.rows);
 
 console.log('\nSETUP: PART 1, THEN A LOST PART 2');
 const setup = run(`(() => {

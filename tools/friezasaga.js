@@ -94,7 +94,7 @@ check('the dev menu lists the event', reg.dev.indexOf('frieza') >= 0, reg.dev);
 check('the diagnostic lists the event', reg.panel.indexOf('frieza') >= 0, reg.panel);
 check('the diagnostic shows it as certain', reg.chance === 1, reg.chance);
 check('Part 1 keeps its 1% chance', reg.part1 === 0.01, reg.part1);
-check('the panel counts every event', reg.rows === 38, reg.rows);
+check('the panel counts every event', reg.rows === 40, reg.rows);
 
 console.log('\nTHE TRIGGER RULES');
 const trigger = run(`(() => {

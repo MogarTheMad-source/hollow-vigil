@@ -80,7 +80,7 @@ function boot(seed) {
     'concert.js', 'fnaf.js', 'lunar.js', 'poker.js', 'devroom.js', 'aquarium.js',
     'disco.js', 'fortune.js', 'mirror.js', 'ghost.js', 'dragonball.js', 'temple.js',
     'pizza.js', 'rancor.js', 'godzilla.js', 'fish.js', 'wasteland.js', 'bard.js',
-    'kidnap.js', 'heaven.js', 'devmenu.js'
+    'kidnap.js', 'heaven.js', 'hawaiian.js', 'devmenu.js'
   ];
   for (const f of files) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), sandbox, { filename: f });
@@ -118,7 +118,7 @@ const STOP = {
   '__wasteland': 'leave', '__bard': 'clear', '__rift': 'leave', '__past': 'leave',
   '__hunter': 'leave', '__pirates': 'leave', '__hell': 'leave', '__dragon': 'leave',
   '__west': 'leave', '__ufo': 'leave', '__sea': 'leave', '__gb': 'leave',
-  '__bride': 'leave', '__valhalla': 'leave'
+  '__bride': 'leave', '__valhalla': 'leave', '__hawaiian': 'leave'
 };
 const fresh = (level) => run(`(() => {
   GAME.devTest = false;

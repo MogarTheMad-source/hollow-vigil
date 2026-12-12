@@ -57,7 +57,7 @@ function boot() {
     'giant.js', 'kraken.js', 'pelican.js', 'summon.js', 'pausemenu.js', 'keep.js', 'pizza.js', 'rancor.js', 'godzilla.js',
     'fish.js', 'wasteland.js', 'concert.js', 'poker.js', 'devroom.js', 'aquarium.js',
     'disco.js', 'fortune.js', 'mirror.js', 'ghost.js', 'fnaf.js', 'lunar.js', 'bard.js', 'dragonball.js',
-    'devmenu.js', 'eventdiag.js'
+    'hawaiian.js', 'temple.js', 'devmenu.js', 'eventdiag.js'
   ];
   for (const f of files) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), sandbox, { filename: f });
@@ -102,7 +102,7 @@ for (const e of events) {
       index: GAME.levelIndex,
       mode: GAME.mode,
       test: !!GAME.devTest,
-      api: (() => { const a = window['${e.id}' === 'hazards' ? '__hz' : '${e.api || ''}']; return null; })()
+      busy: __dev.busy.indexOf('${e.id}') >= 0
     };
     const r2 = Math.random; Math.random = () => 0.9;
     __dev.exit();
@@ -111,7 +111,7 @@ for (const e of events) {
     GAME.devTest = false;
     return { before, mid, after };
   })()`);
-  const moved = out.mid.name !== out.before.name || out.mid.mode !== out.before.mode || out.mid.index !== out.before.index;
+  const moved = out.mid.name !== out.before.name || out.mid.mode !== out.before.mode || out.mid.index !== out.before.index || out.mid.busy === true;
   const back = out.after.name === out.before.name && out.after.index === out.before.index && out.after.mode === 'play';
   const marked = out.mid.test === true;
   check(e.id.padEnd(12) + ' activates', moved, out.mid);
@@ -282,7 +282,7 @@ check('every event is on the panel', missing.length === 0, missing);
 const rooms = ['concert', 'poker', 'devroom', 'aquarium', 'disco', 'fortune', 'mirror', 'ghost', 'fnaf', 'lunar'];
 check('all ten hidden rooms are on the panel', rooms.every(id => diag.ids.indexOf(id) >= 0), diag.ids);
 check('the Bard is on the panel', diag.ids.indexOf('bard') >= 0, diag.ids);
-check('the panel lists 39 events', diag.rows === 39, diag.rows);
+check('the panel lists 40 events', diag.rows === 40, diag.rows);
 const wanted = { valhalla: 0.01, hell: 0.01, heaven: 0.005, west: 0.03, fish: 0.001, sea: 0.01, dragon: 0.03, gb: 0.01, secret: 0.45, temple: 0.01 };
 for (const id of Object.keys(wanted)) {
   check(id + ' shows ' + pct(wanted[id]), diag.chances[id] === wanted[id], diag.chances[id]);
