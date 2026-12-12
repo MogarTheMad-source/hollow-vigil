@@ -29,6 +29,7 @@
   const TINT = { dragon: '#ff8a3d', beatrix: '#ffd76a', doc: '#d8b06a', chief: '#8fe8ff', finnegan: '#7fe8ff' };
   const PICK_KEY = 'hv-summon-pick-v1';
   const ROWS = 6;                     // rows one page of the panel shows
+  const LINEUP_MAX = 4;               // four friends, never a fifth
 
   const pick = { 1: '', 2: '', 3: '', 4: '' };      // the confirmed choice, by player
   const cursorAt = { 1: 0, 2: 0, 3: 0, 4: 0 };    // the row the panel points at, by player
@@ -173,8 +174,75 @@
     return (GAME && GAME.run && GAME.run.pal) || '';
   }
 
+  // The four-slot lineup. It lives on the run, so each save slot keeps its
+  // own selection and a reload restores it. An older save has no array yet:
+  // it falls back to the one friend its run.pal already names.
+  function lineupFor(who) {
+    const w = whoN(who);
+    if (w !== 1) {
+      const one = activeId(w);
+      return one ? [one] : [];
+    }
+    const run = GAME && GAME.run;
+    if (run && Array.isArray(run.hallLineup)) {
+      return run.hallLineup.filter(id => typeof id === 'string' && id).slice(0, LINEUP_MAX);
+    }
+    const one = (run && run.pal) || '';
+    return one ? [one] : [];
+  }
+
+  function hasLineup(who) {
+    const run = whoN(who) === 1 && GAME && GAME.run;
+    return !!(run && Array.isArray(run.hallLineup));
+  }
+
+  function setLineup(ids, who) {
+    if (whoN(who) !== 1) return [];
+    const game = GAME;
+    if (!game || !game.run) return [];
+    const out = [];
+    for (const raw of (Array.isArray(ids) ? ids : [])) {
+      const id = String(raw || '');
+      if (!id || out.indexOf(id) >= 0 || out.length >= LINEUP_MAX) continue;
+      const row = byId(id, 1);
+      if (!row || row.locked || row.kind !== 'friend') continue;
+      if (!owned(id, game)) continue;
+      out.push(id);
+    }
+    game.run.hallLineup = out;
+    // the first slot is the friend the field chip and the old panel call.
+    game.run.pal = out[0] || '';
+    // a friend no longer in the lineup leaves the field at once; its
+    // ownership and its place in the hall never change.
+    for (const id of ORDER) {
+      if (out.indexOf(id) >= 0) continue;
+      const m = mods();
+      try {
+        if (id === 'dragon' && m.dragon && m.dragon.dismiss) m.dragon.dismiss();
+        else if (id === 'beatrix' && m.beatrix && m.beatrix.dismiss) m.beatrix.dismiss();
+        else if (id === 'doc' && m.doc && m.doc.dismissDoc) m.doc.dismissDoc();
+        else if (id === 'chief' && m.chief && m.chief.dismissChief) m.chief.dismissChief();
+        else if (id === 'finnegan' && m.fin && m.fin.dismiss) m.fin.dismiss();
+      } catch (e) { /* module not loaded */ }
+    }
+    savePick();
+    return out.slice();
+  }
+
+  function toggleLineup(id, who) {
+    const list = lineupFor(who);
+    const i = list.indexOf(id);
+    if (i >= 0) { list.splice(i, 1); return { ok: true, on: false, lineup: setLineup(list, who) }; }
+    if (list.length >= LINEUP_MAX) return { ok: false, full: true, lineup: list };
+    list.push(id);
+    return { ok: true, on: true, lineup: setLineup(list, who) };
+  }
+
   // the friends ask this before they walk into the world
-  function allows(id) { return activeId(1) === id; }
+  function allows(id) {
+    if (hasLineup(1)) return lineupFor(1).indexOf(id) >= 0;
+    return activeId(1) === id;
+  }
 
   function selected(who) {
     const w = whoN(who);
@@ -259,7 +327,11 @@
       else if (id === 'chief' && m.chief && m.chief.dismissChief) m.chief.dismissChief();
       else if (id === 'finnegan' && m.fin && m.fin.dismiss) m.fin.dismiss();
     }
-    if (w === 1 && game && game.run && game.run.pal === id) game.run.pal = '';
+    if (w === 1 && game && game.run) {
+      const list = lineupFor(1).filter(x => x !== id);
+      if (hasLineup(1)) setLineup(list, 1);
+      else if (game.run.pal === id) game.run.pal = '';
+    }
     if (!quiet) { say('miss'); note((row ? row.label : 'THE SUMMON') + ' SENT HOME', '#9aa3b2'); }
     return ok && !body(id, w);
   }
@@ -289,7 +361,15 @@
       ok = spawn(id, game);
     }
     if (!ok) { note('NO SUMMON READY', '#8c929e'); return false; }
-    if (w === 1) game.run.pal = row.kind === 'friend' ? id : '';
+    if (w === 1 && row.kind === 'friend') {
+      // a field call chooses the lead slot, and leaves the other three as they are
+      const list = lineupFor(1);
+      if (list.indexOf(id) < 0) {
+        if (list.length >= LINEUP_MAX) list.pop();
+        list.unshift(id);
+      }
+      setLineup(list, 1);
+    } else if (w === 1) game.run.pal = '';
     const e = body(id, w);
     if (e) puff(game, e.x + 8, e.y + 10, row.tint || '#ffd76a');
     note(row.label + ' ANSWERS', '#ffd76a');
@@ -782,6 +862,11 @@
     body: (id, who) => body(id, who),
     owned: (id, g) => owned(id, g),
     allows: allows,
+    lineupMax: LINEUP_MAX,
+    lineupFor: who => lineupFor(who).slice(),
+    setLineup: (ids, who) => setLineup(ids, who),
+    toggleLineup: (id, who) => toggleLineup(id, who),
+    hasLineup: who => hasLineup(who),
     summon: (id, who) => summon(id, who),
     summonCreature: (uid, who) => summon('gb:' + uid, who),
     select: id => setSel(1, id),

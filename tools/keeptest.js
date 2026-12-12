@@ -17,7 +17,7 @@ const FILES = [
   'theme.js', 'rift.js', 'past.js', 'terminator.js', 'valhalla.js', 'quips.js', 'helmets.js',
   'save.js', 'pirates.js', 'hell.js', 'chest.js', 'west.js', 'ufo.js', 'sea.js', 'gameboy.js',
   'secret.js', 'journal.js', 'bride.js', 'hazards.js', 'summon.js', 'pausemenu.js',
-  'ngplus.js', 'smithweapons.js', 'keep.js', 'ngrewards.js'
+  'ngplus.js', 'smithweapons.js', 'keep.js', 'ngrewards.js', 'gatheringhall.js'
 ];
 
 // a localStorage that behaves like the real one: it can list its own keys
@@ -93,7 +93,7 @@ scenario('the hall exists and the menu reaches it', () => {
   const info = A.run('({ stations: __keep.stations(), has: !!window.__keep, rows: __menu.menu.map(m => m.id) })');
   check('seven arches', info.stations.length === 7, info.stations);
   check('every arch is one of the seven', info.stations.join(',') ===
-    'gate,smith,journal,trophy,friends,merchant,training', info.stations);
+    'gate,smith,journal,trophy,gathering,merchant,training', info.stations);
   check('the menu offers the keep', info.rows.indexOf('keep') >= 0, info.rows);
 
   A.run('GAME.mode = "title"; GAME.level = null; __menu.open("keep");');
@@ -176,6 +176,11 @@ scenario('every arch opens and closes again', () => {
       check('trophy walks into its room', p.panel === null && p.mode === 'trophy' && p.active === true, p);
       A.run('just.Escape = true; __tick(1/60);');
       check('escape returns to the keep hall', A.run('GAME.mode') === 'keep' && A.run('__ngrewards.active') === false, A.run('GAME.mode'));
+    } else if (id === 'gathering') {
+      const p = A.run('({ panel: __keep.panel, mode: GAME.mode, active: __gatheringhall.active })');
+      check('the gathering hall is walked into', p.panel === null && p.mode === 'gatheringhall' && p.active === true, p);
+      A.run('just.Escape = true; __tick(1/60);');
+      check('escape returns to the keep hall', A.run('GAME.mode') === 'keep' && A.run('__gatheringhall.active') === false, A.run('GAME.mode'));
     } else {
       const p = A.run('({ panel: __keep.panel, mode: GAME.mode })');
       check(id + ' opens', p.panel === id && p.mode === 'keep', p);

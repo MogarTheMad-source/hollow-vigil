@@ -3517,6 +3517,8 @@
     },
     openPanel: function () { return openCollection(GAME); },
     closePanel: function () { closeCollection(); },
+    // the Gathering Hall draws its own room under the collection screen
+    drawOverlay: function () { if (collOpen) drawCollection(); },
     pick: function (i) { csel = clamp(i | 0, 0, Math.max(0, state.mons.length - 1)); return true; },
     summon: function () { return toggleSummon(); },
     summonUid: function (uid, who) { return summonUid(uid, who); },

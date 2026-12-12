@@ -36,14 +36,14 @@
     { id: 'smith', label: 'BLACKSMITH', sub: 'THE FORGE', x: 580 },
     { id: 'journal', label: 'JOURNAL ROOM', sub: 'THE BOOK', x: 920 },
     { id: 'trophy', label: 'TROPHY ROOM', sub: 'THE LONG HALL', x: 1260 },
-    { id: 'friends', label: 'COMPANION HALL', sub: 'FRIENDS', x: 1600 },
+    { id: 'gathering', label: 'GATHERING HALL', sub: 'FRIENDS \u00b7 PETS \u00b7 PC', x: 1600 },
     { id: 'merchant', label: 'MERCHANT', sub: 'WARES', x: 1940 },
     { id: 'training', label: 'TRAINING GROUNDS', sub: 'THE DRILL', x: 2280 }
   ];
 
   const ACCENT = {
     gate: '#ffb35c', smith: '#ff8a4d', journal: '#8fd8ff', trophy: '#e8bd63',
-    friends: '#7fd2a0', merchant: '#c8a03a', training: '#c88f8f'
+    gathering: '#7fd2a0', friends: '#7fd2a0', merchant: '#c8a03a', training: '#c88f8f'
   };
 
   // hall layout: one long room the knight walks from end to end
@@ -804,9 +804,14 @@
 
   function openPanel(id) {
     if (id === 'journal') { openJournal(); return true; }
-    // the Trophy Room is a place, not a panel: step through the arch
+    // the Trophy Room and the Gathering Hall are places, not panels:
+    // step through the arch and walk the room itself.
     if (id === 'trophy' && window.__ngrewards && window.__ngrewards.enter) {
       if (window.__ngrewards.enter()) return true;
+    }
+    if (id === 'gathering' && window.__gatheringhall && window.__gatheringhall.enter) {
+      if (window.__gatheringhall.enter()) return true;
+      return false;
     }
     if (id === 'merchant') openShop();
     if (id === 'smith') { smithMsg = ''; saleStep = -1; smithIdx = 0; }
@@ -941,9 +946,12 @@
       p(-8, -10, 16, 8, c); p(-8, -12, 3, 4, c); p(5, -12, 3, 4, c);
       p(-3, -2, 6, 6, c); p(-7, 4, 14, 3, '#8a6a1e'); p(-9, 7, 18, 3, '#6b4a2f');
       p(-2, -8, 4, 4, '#ffe9a8');
-    } else if (id === 'friends') {
-      p(-10, -4, 8, 14, '#2a2e3c'); p(-10, -9, 8, 6, c); p(-7, -6, 2, 2, '#10141c'); p(-4, -6, 2, 2, '#10141c');
-      p(2, -2, 8, 12, '#2a2e3c'); p(2, -7, 8, 6, c); p(5, -4, 2, 2, '#10141c'); p(8, -4, 2, 2, '#10141c');
+    } else if (id === 'gathering' || id === 'friends') {
+      // a fire, a table, and a small green screen at the back of the room
+      p(-12, -4, 24, 3, '#5a3d28'); p(-8, -1, 2, 8, '#3a2818'); p(6, -1, 2, 8, '#3a2818');
+      p(-3, -13, 6, 9, '#ff8a3d'); p(-2, -15, 4, 5, '#ffd76a');
+      p(9, -9, 6, 6, '#12241a'); p(11, -7, 3, 2, c);
+      p(-10, -10, 5, 5, c); p(2, -10, 5, 5, c);
     } else if (id === 'merchant') {
       p(-10, -4, 10, 10, '#c8a03a'); p(-7, -1, 4, 4, '#6b4a1e');
       p(2, -10, 9, 16, '#6b4a2f'); p(3, -12, 7, 3, '#8a6a3a'); p(5, -9, 1, 12, '#8a6a3a');
@@ -1019,16 +1027,24 @@
         rect(bx2 + 3, y + 20, 5, 5, lit ? 'rgba(255,235,180,' + (0.7 * dim) + ')' : 'rgba(40,38,34,0.6)');
       }
       rect(x + 8, y + h - 16, w - 16, 4, 'rgba(90,70,44,' + (0.8 * dim) + ')');
-    } else if (id === 'friends') {
-      rect(x, y, w, h, 'rgba(14,16,14,' + (0.9 * dim) + ')');
+    } else if (id === 'gathering' || id === 'friends') {
+      rect(x, y, w, h, 'rgba(18,13,9,' + (0.9 * dim) + ')');
       const fl = Math.sin(t * 5) * 1.2;
-      rect(x + w / 2 - 14, y + h - 34, 28, 22, 'rgba(255,150,80,' + (0.22 * dim) + ')');
-      rect(x + w / 2 - 6, y + h - 44 + fl, 12, 16, 'rgba(255,176,90,' + (0.4 * dim) + ')');
+      // the hearth at the centre of the room
+      rect(x + w / 2 - 16, y + h - 44, 32, 31, 'rgba(74,53,39,' + (0.9 * dim) + ')');
+      rect(x + w / 2 - 10, y + h - 34, 20, 15, 'rgba(255,120,49,' + (0.28 * dim) + ')');
+      rect(x + w / 2 - 6, y + h - 42 + fl, 12, 16, 'rgba(255,176,90,' + (0.5 * dim) + ')');
+      // a table with two friends at it
+      rect(x + 8, y + h - 26, 30, 3, 'rgba(90,61,40,' + (0.9 * dim) + ')');
       for (let i = 0; i < 2; i++) {
-        const fx = x + 10 + i * 26;
-        rect(fx, y + h - 30, 12, 18, 'rgba(42,46,60,' + (0.9 * dim) + ')');
-        rect(fx + 2, y + h - 36, 8, 8, 'rgba(120,132,156,' + (0.7 * dim) + ')');
+        const fx = x + 10 + i * 16;
+        rect(fx, y + h - 38, 8, 12, 'rgba(42,46,60,' + (0.9 * dim) + ')');
+        rect(fx + 1, y + h - 44, 6, 6, 'rgba(160,140,118,' + (0.7 * dim) + ')');
       }
+      // the creature PC at the back, green screen lit
+      rect(x + w - 24, y + h - 26, 16, 18, 'rgba(34,30,26,' + (0.95 * dim) + ')');
+      rect(x + w - 22, y + h - 32, 12, 7, 'rgba(18,36,26,' + (0.95 * dim) + ')');
+      rect(x + w - 20, y + h - 30, 6, 2, 'rgba(127,232,160,' + (0.85 * dim) + ')');
     } else if (id === 'merchant') {
       rect(x, y, w, h, 'rgba(16,14,10,' + (0.9 * dim) + ')');
       for (let i = 0; i < 2; i++) {
@@ -1162,6 +1178,13 @@
         { who: 'THE HERALD', text: 'Walk through. Every cycle leaves a trophy on its plinth.' }
       ]
     },
+    gathering: {
+      name: 'THE HALL WARDEN',
+      lines: [
+        { who: 'THE HALL WARDEN', text: 'Every friend in this hall came to you on the road, and stayed.' },
+        { who: 'THE HALL WARDEN', text: 'The fire is lit, the pets have a rug, and the creature PC waits at the back.' }
+      ]
+    },
     friends: {
       name: 'THE WARDEN',
       lines: [
@@ -1190,6 +1213,7 @@
     smith: { body: '#4a3428', trim: '#ff8a4d', helm: false, prop: 'hammer' },
     journal: { body: '#2c2a3a', trim: '#8fd8ff', helm: false, prop: 'book' },
     trophy: { body: '#3a2c1c', trim: '#e8bd63', helm: true, prop: 'pennant' },
+    gathering: { body: '#3a2c20', trim: '#ffb35c', helm: false, prop: 'lantern' },
     friends: { body: '#243428', trim: '#7fd2a0', helm: false, prop: 'lantern' },
     merchant: { body: '#2f5a3a', trim: '#c8a03a', helm: false, prop: 'pack' },
     training: { body: '#3a3030', trim: '#c88f8f', helm: true, prop: 'sword' }
