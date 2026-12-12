@@ -260,6 +260,48 @@
     return (it && typeof it.uid === 'number') ? it.uid : null;
   }
 
+  // An event that took the knight off the road keeps a back spot: the level,
+  // its index and the exact place to bring the knight home to. Every such
+  // scene clears its own back spot when it ends, so a live one means the
+  // live level is not the road, and the save must not write its ground down.
+  function awaySpot(g) {
+    if (!g || !g.level) return null;
+    // three scenes can hold another one inside them, so they keep first claim
+    const known = [
+      [window.__pirates, 'active'],
+      [window.__heaven, 'active'],
+      [window.__lunar, 'active']
+    ];
+    for (const [m, flag] of known) {
+      const b = m && m[flag] && m.back;
+      if (b && isFinite(b.x) && isFinite(b.y) && isFinite(b.index)) return b;
+    }
+    let found = null;
+    try {
+      for (const key in window) {
+        if (key.indexOf('__') !== 0 || key === '__save' || key === '__coop') continue;
+        let m = null;
+        try { m = window[key]; } catch (e) { continue; }
+        if (!m || typeof m !== 'object') continue;
+        const b = m.back;
+        if (!b || typeof b !== 'object') continue;
+        if (!isFinite(b.x) || !isFinite(b.y) || !isFinite(b.index)) continue;
+        if (b.index !== g.levelIndex) continue;     // a spot on another road is not ours
+        if (b.index < 0 || b.index >= LEVEL_TOTAL) continue;
+        // a real spot names the road level it was taken from; anything else
+        // that happens to carry a back field is not a scene
+        if (!b.level || typeof b.level.index !== 'number' || b.level.index !== b.index) continue;
+        found = b;                       // the innermost scene sets its spot last
+      }
+    } catch (e) { found = null; }
+    return found;
+  }
+
+  function prevSnap() {
+    const d = read();
+    return isSnap(d) ? d : null;
+  }
+
   function snapshot() {
     const g = GAME;
     if (!g || !g.run || !g.level || !g.player) return null;
@@ -267,23 +309,38 @@
     // the Dragon Ball story holds a copy of the level it took the knight from:
     // never write the crater down as the campaign spot
     if (window.__dragonball && window.__dragonball.active) return null;
-    // on a pirate ship, or in heaven, the save keeps the level you were taken from
-    const guard = (window.__pirates && window.__pirates.active && window.__pirates.back) ? window.__pirates.back : null;
-    const heaven = (window.__heaven && window.__heaven.active && window.__heaven.back) ? window.__heaven.back : null;
-    // a save made on the Moon keeps the campaign spot the cheese door stood on
-    const lunar = (window.__lunar && window.__lunar.active && window.__lunar.back) ? window.__lunar.back : null;
-    const away = guard || heaven || lunar;
-    const home = (lunar && lunar.level) ? lunar.level : ((heaven && heaven.level) ? heaven.level : g.level);
+    const away = awaySpot(g);
+    const prev = prevSnap();
+    // the road's own ground and chests, or the last save's when a scene holds
+    // the knight; a scene's own ground must never become the campaign's
+    let world;
+    if (!away) {
+      world = {
+        ember: !!(g.level.ember && g.level.ember.used),
+        chests: (g.level.chests || []).map(c => !!c.opened),
+        gateOpen: !!g.level.gateOpen,
+        bossDefeated: !!g.bossDefeated
+      };
+    } else {
+      world = {
+        ember: (typeof away.ember === 'boolean') ? away.ember : (prev ? !!prev.ember : false),
+        chests: (Array.isArray(away.chests) && away.chests.length) ? away.chests.slice() : (prev ? (prev.chests || []).slice() : []),
+        gateOpen: (typeof away.gateOpen === 'boolean') ? away.gateOpen : (prev ? !!prev.gateOpen : false),
+        bossDefeated: (typeof away.bossDefeated === 'boolean') ? away.bossDefeated : (prev ? !!prev.bossDefeated : false)
+      };
+    }
     return {
-      v: 1,
+      v: 2,
       savedAt: Date.now(),
       level: away ? away.index : g.levelIndex,
       ng: (g.run && g.run.ng !== undefined && g.run.ng !== null)
         ? Math.max(0, parseInt(g.run.ng, 10) || 0)
         : ((window.__ng && window.__ng.level) ? window.__ng.level() : 0),
       pos: away ? { x: Math.round(away.x), y: Math.round(away.y) } : { x: Math.round(g.player.x), y: Math.round(g.player.y) },
-      hp: Math.round(g.player.hp),
-      mp: Math.round(g.player.mp),
+      posOk: true,
+      face: (g.player.face < 0) ? -1 : 1,
+      hp: (away && typeof away.hp === 'number') ? Math.round(away.hp) : Math.round(g.player.hp),
+      mp: (away && typeof away.mp === 'number') ? Math.round(away.mp) : Math.round(g.player.mp),
       run: JSON.parse(JSON.stringify(g.run)),
       equipped: {
         weapon: uidOf(g.run.equipped.weapon),
@@ -291,13 +348,13 @@
         relic: uidOf(g.run.equipped.relic),
         relics: (typeof relicList === 'function' ? relicList(g.run) : []).map(uidOf).filter(n => n !== null)
       },
-      corpses: JSON.parse(JSON.stringify(g.corpses || [])),
+      corpses: (away && Array.isArray(away.corpses)) ? JSON.parse(JSON.stringify(away.corpses)) : JSON.parse(JSON.stringify(g.corpses || [])),
       deaths: g.deaths || 0,
       kills: g.kills || 0,
-      ember: !!(home.ember && home.ember.used),
-      chests: (home.chests || []).map(c => !!c.opened),
-      gateOpen: !!home.gateOpen,
-      bossDefeated: lunar ? !!lunar.bossDefeated : (heaven ? !!heaven.bossDefeated : !!g.bossDefeated)
+      ember: world.ember,
+      chests: world.chests,
+      gateOpen: world.gateOpen,
+      bossDefeated: world.bossDefeated
     };
   }
 
@@ -385,10 +442,14 @@
     if (!g || !g.run) return false;
     const prev = read();
     const base = (prev && isSnap(prev)) ? prev : null;
+    // the Keep has no ground of its own: keep the spot the knight left
+    const lvl = (g.levelIndex >= 0 && g.levelIndex < LEVEL_TOTAL) ? g.levelIndex : (base ? base.level : 0);
     return write({
-      v: 1,
+      v: 2,
       savedAt: Date.now(),
-      level: clamp(g.levelIndex | 0, 0, LEVEL_TOTAL - 1),
+      level: clamp(lvl | 0, 0, LEVEL_TOTAL - 1),
+      posOk: base ? (base.posOk !== false) : false,
+      face: (base && base.face === -1) ? -1 : 1,
       ng: (g.run && g.run.ng !== undefined && g.run.ng !== null)
         ? Math.max(0, parseInt(g.run.ng, 10) || 0)
         : ((window.__ng && window.__ng.level) ? window.__ng.level() : 0),
@@ -466,19 +527,28 @@
         if (it && it.kind === 'weapon' && !g.run.equipped.weapon) g.run.equipped.weapon = it;
       }
 
-      // put the level back the way it was found
-      g.level.ember.used = !!snap.ember;
-      g.level.gateOpen = !!snap.gateOpen;
-      g.bossDefeated = !!snap.bossDefeated;
-      if (Array.isArray(snap.chests)) {
-        for (let i = 0; i < g.level.chests.length; i++) {
-          if (snap.chests[i]) g.level.chests[i].opened = true;
+      // put the level back the way it was found, but only when the save was
+      // written on the road itself: a scene's ground is not the campaign's
+      const trustWorld = snap.posOk !== false;
+      if (trustWorld) {
+        if (g.level.ember) g.level.ember.used = !!snap.ember;
+        g.level.gateOpen = !!snap.gateOpen;
+        g.bossDefeated = !!snap.bossDefeated;
+        if (Array.isArray(snap.chests) && Array.isArray(g.level.chests)) {
+          for (let i = 0; i < g.level.chests.length; i++) {
+            if (snap.chests[i]) g.level.chests[i].opened = true;
+          }
         }
       }
 
       const p = g.player;
-      p.x = clamp(snap.pos.x, 0, Math.max(0, g.level.width - p.w));
-      p.y = snap.pos.y;
+      const pos = (snap.pos && isFinite(snap.pos.x) && isFinite(snap.pos.y)) ? snap.pos : null;
+      if (pos && trustWorld) {
+        p.x = clamp(pos.x, 0, Math.max(0, g.level.width - p.w));
+        const gy = (typeof g.level.groundY === 'number') ? g.level.groundY : (p.y + p.h);
+        p.y = Math.max(-240, Math.min(pos.y, gy - p.h + 1));
+      }
+      p.face = (snap.face === -1) ? -1 : (snap.face === 1 ? 1 : (p.face < 0 ? -1 : 1));
       p.vx = 0;
       p.vy = 0;
       p.state = 'idle';
@@ -933,7 +1003,18 @@
 
     if (g.mode === 'paused' && typeof just !== 'undefined') {
       const tapSave = mouse.justDown && inRect(mouse.x, mouse.y, BTN);
-      if (just.KeyS || tapSave) saveGame(false);
+      if (just.KeyS || tapSave) {
+        if (!saveGame(false)) {
+          // never fail without a word: the knight must know why
+          g.banner = {
+            text: 'CANNOT SAVE HERE',
+            sub: 'THIS SCENE IS NOT THE ROAD  ·  RETURN AND TRY AGAIN',
+            t: 2.6,
+            color: '#ff9a6a'
+          };
+          say('miss');
+        }
+      }
       const tapSlots = mouse.justDown && inRect(mouse.x, mouse.y, SLOT_BTN);
       if (just.KeyL || tapSlots) {
         openSlots();
