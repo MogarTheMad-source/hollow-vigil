@@ -274,6 +274,9 @@ scenario('Chronicle Blade repeats the last hit at half damage', () => {
   const pre = A.run('({ state: GAME.player.state, cd: GAME.player.abilityCd, dead: GAME.player.dead, stam: GAME.player.stam, x: GAME.player.x, face: GAME.player.face })');
   const out = ability(A, 'chronicle');
   check('the echo is half the previous hit', out.dealt === Math.round(last * 0.5), [last, out.dealt, out.state, out.cd, pre]);
+  check('the echo starts a real cooldown', out.cd > 0, out.cd);
+  check('the ability is on a keyboard key', A.run('__keys.binds.ability') === 'KeyB', A.run('__keys.binds.ability'));
+  check('the ability is on the controller', fs.readFileSync(path.join(__dirname, '..', 'js', 'gamepad.js'), 'utf8').indexOf('ability: 10') >= 0);
 });
 
 scenario('the shop never rolls an exclusive weapon as ordinary loot', () => {
