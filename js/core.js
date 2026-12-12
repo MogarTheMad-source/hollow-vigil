@@ -29,13 +29,22 @@ const chance = p => Math.random() < p;
 // changed, and one roll can never receive it twice.
 function ngLevelNow() {
   try {
-    const s = (typeof window !== 'undefined' && window.__ng && window.__ng.state) ? window.__ng.state() : null;
+    const ng = (typeof window !== 'undefined') ? window.__ng : null;
+    if (ng && ng.worldLevel) return Math.max(0, ng.worldLevel() | 0);
+    const s = (ng && ng.state) ? ng.state() : null;
     return s ? Math.max(0, s.level | 0) : 0;
+  } catch (e) { return 0; }
+}
+function ngPersonalLevel() {
+  try {
+    const ng = (typeof window !== 'undefined') ? window.__ng : null;
+    return (ng && ng.level) ? Math.max(0, ng.level() | 0) : 0;
   } catch (e) { return 0; }
 }
 function ngEventBonus() { return Math.min(0.03, ngLevelNow() * 0.005); }
 function ngChance(base) { return Math.min(1, Math.max(0, Number(base) || 0) + ngEventBonus()); }
 function ngBossMult() { return Math.pow(1.03, ngLevelNow()); }
+function ngBossTier() { return Math.min(20, ngLevelNow()); }
 const rand = (a, b) => a + Math.random() * (b - a);
 const randInt = (a, b) => Math.floor(a + Math.random() * (b - a + 1));
 const pick = a => a[Math.floor(Math.random() * a.length)];

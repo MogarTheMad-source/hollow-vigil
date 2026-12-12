@@ -278,7 +278,9 @@
       v: 1,
       savedAt: Date.now(),
       level: away ? away.index : g.levelIndex,
-      ng: (window.__ng && window.__ng.level) ? window.__ng.level() : 0,
+      ng: (g.run && g.run.ng !== undefined && g.run.ng !== null)
+        ? Math.max(0, parseInt(g.run.ng, 10) || 0)
+        : ((window.__ng && window.__ng.level) ? window.__ng.level() : 0),
       pos: away ? { x: Math.round(away.x), y: Math.round(away.y) } : { x: Math.round(g.player.x), y: Math.round(g.player.y) },
       hp: Math.round(g.player.hp),
       mp: Math.round(g.player.mp),
@@ -286,7 +288,8 @@
       equipped: {
         weapon: uidOf(g.run.equipped.weapon),
         armor: uidOf(g.run.equipped.armor),
-        relic: uidOf(g.run.equipped.relic)
+        relic: uidOf(g.run.equipped.relic),
+        relics: (typeof relicList === 'function' ? relicList(g.run) : []).map(uidOf).filter(n => n !== null)
       },
       corpses: JSON.parse(JSON.stringify(g.corpses || [])),
       deaths: g.deaths || 0,
@@ -351,7 +354,13 @@
     return writeBook(db);
   }
 
+  function inGuestWorld() {
+    try { return !!(window.__coop && window.__coop.role === 'guest' && window.__coop.remote); }
+    catch (e) { return false; }
+  }
+
   function saveGame(quiet) {
+    if (inGuestWorld()) return false;   // a guest never writes the host's world
     const g = GAME;
     const snap = snapshot();
     if (!snap || !write(snap)) return false;
@@ -380,7 +389,9 @@
       v: 1,
       savedAt: Date.now(),
       level: clamp(g.levelIndex | 0, 0, LEVEL_TOTAL - 1),
-      ng: (window.__ng && window.__ng.level) ? window.__ng.level() : 0,
+      ng: (g.run && g.run.ng !== undefined && g.run.ng !== null)
+        ? Math.max(0, parseInt(g.run.ng, 10) || 0)
+        : ((window.__ng && window.__ng.level) ? window.__ng.level() : 0),
       pos: base ? base.pos : { x: 120, y: 220 },
       hp: base ? base.hp : 100,
       mp: base ? base.mp : 0,
@@ -388,7 +399,8 @@
       equipped: {
         weapon: uidOf(g.run.equipped.weapon),
         armor: uidOf(g.run.equipped.armor),
-        relic: uidOf(g.run.equipped.relic)
+        relic: uidOf(g.run.equipped.relic),
+        relics: (typeof relicList === 'function' ? relicList(g.run) : []).map(uidOf).filter(n => n !== null)
       },
       corpses: base ? base.corpses : [],
       deaths: g.deaths || 0,
@@ -408,7 +420,9 @@
       g.run = JSON.parse(JSON.stringify(snap.run));
       if (!g.run.boons) g.run.boons = { hp: 0, mana: 0, dmg: 0 };
       if (!g.run.inventory) g.run.inventory = [];
-      if (!g.run.equipped) g.run.equipped = { weapon: null, armor: null, relic: null };
+      if (!g.run.equipped) g.run.equipped = { weapon: null, armor: null, relic: null, relics: [] };
+      if (!Array.isArray(g.run.equipped.relics)) g.run.equipped.relics = [];
+      if (snap.ng !== undefined && snap.ng !== null) g.run.ng = Math.max(0, parseInt(snap.ng, 10) || 0);
       g.corpses = Array.isArray(snap.corpses) ? snap.corpses : [];
       g.deaths = snap.deaths || 0;
       g.kills = snap.kills || 0;
@@ -429,7 +443,13 @@
       };
       g.run.equipped.weapon = find(snap.equipped && snap.equipped.weapon) || g.run.inventory[0] || null;
       g.run.equipped.armor = find(snap.equipped && snap.equipped.armor) || null;
-      g.run.equipped.relic = find(snap.equipped && snap.equipped.relic) || null;
+      const savedRelics = [];
+      if (snap.equipped && Array.isArray(snap.equipped.relics)) {
+        for (const uid of snap.equipped.relics) { const it = find(uid); if (it) savedRelics.push(it); }
+      }
+      if (!savedRelics.length) { const it = find(snap.equipped && snap.equipped.relic); if (it) savedRelics.push(it); }
+      if (typeof setEquippedRelics === 'function') setEquippedRelics(g.run, savedRelics);
+      else g.run.equipped.relic = savedRelics[0] || null;
       for (const it of g.run.inventory) {
         if (it && it.kind === 'weapon' && !g.run.equipped.weapon) g.run.equipped.weapon = it;
       }
@@ -531,6 +551,7 @@
 
   // store the live game and the live profile into the active slot
   function stashActive() {
+    if (inGuestWorld()) return;       // never write a slot from the host's world
     const rec = db.slots[db.active];
     if (!rec) return;
     const snap = snapshot();
@@ -916,6 +937,7 @@
     if (!g2 || !g2.run || !g2.level) return;
     if (g2.mode === 'play') playSeconds += dt;
     if (g2.mode !== 'play') return;
+    if (inGuestWorld()) return;
     if (g2.levelIndex === autoLevel) return;
     // one save at the start of each level, so a death never undoes a whole run
     autoLevel = g2.levelIndex;

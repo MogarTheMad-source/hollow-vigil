@@ -77,10 +77,11 @@
   function sellables(g) {
     if (!g || !g.run) return [];
     const eq = g.run.equipped || {};
+    const relics = typeof relicList === 'function' ? relicList(g.run) : [eq.relic];
     const keeps = typeof itemKeepsake === 'function' ? itemKeepsake : () => false;
     const permanent = typeof itemPermanent === 'function' ? itemPermanent : () => false;
     return (g.run.inventory || []).filter(it =>
-      it && it !== eq.weapon && it !== eq.armor && it !== eq.relic && !keeps(it) && !permanent(it));
+      it && it !== eq.weapon && it !== eq.armor && relics.indexOf(it) < 0 && !keeps(it) && !permanent(it));
   }
 
   function sell(g) {

@@ -49,6 +49,9 @@
   }
 
   let st = norm(readRaw());
+  // The world cycle belongs to the host. A guest can set this to the host's
+  // cycle for boss scaling while its own `st.level` stays untouched.
+  let world = null;
 
   function persist() {
     const s = store();
@@ -56,10 +59,26 @@
     try { s.setItem(KEY, JSON.stringify(st)); return true; } catch (e) { return false; }
   }
 
-  function refresh() { st = norm(readRaw()); }
+  function refresh() { st = norm(readRaw()); world = null; }
 
-  function bonus() { return Math.min(BONUS_CAP, st.level * BONUS_STEP); }
-  function mult() { return Math.pow(1.03, st.level); }
+  function worldLevel() { return world === null ? st.level : Math.max(0, world | 0); }
+  function setWorldLevel(n) {
+    world = (n === null || n === undefined) ? null : Math.max(0, parseInt(n, 10) || 0);
+    return worldLevel();
+  }
+
+  function bonus() { return Math.min(BONUS_CAP, worldLevel() * BONUS_STEP); }
+  function mult() { return Math.pow(1.03, worldLevel()); }
+  function bossTier() { return Math.min(20, worldLevel()); }
+  function bossMoves() {
+    const t = bossTier();
+    const moves = [];
+    if (t >= 5) moves.push('volley');
+    if (t >= 10) moves.push('rain');
+    if (t >= 15) moves.push('sweep');
+    if (t >= 20) moves.push('nova');
+    return moves;
+  }
 
   function finish(g) {
     // a second call for the same victory must not count twice
@@ -85,6 +104,7 @@
     if (st.unlocked < next) return false;
     st.level = next;
     st.cycleBosses = [];
+    world = null;
     persist();
     window.__ngStart = true;
     startNewGame();
@@ -118,6 +138,7 @@
 
   function reset() {
     st = blank();
+    world = null;
     persist();
   }
 
@@ -128,6 +149,9 @@
     createBoss = function (def, level) {
       const b = baseCreateBoss(def, level);
       if (b) {
+        b.ngTier = bossTier();
+        b.ngMoves = bossMoves();
+        b.ngMoveT = 0;
         const m = mult();
         // scale the boss that was just built, so an existing difficulty
         // tuning is kept and the 3% is added on top of it
@@ -139,6 +163,26 @@
         }
       }
       return b;
+    };
+  }
+
+  // Every fifth cycle opens one more boss move. The host's world cycle sets
+  // the tier; a guest keeps its own cycle but sees the host's tier.
+  if (typeof updateBoss === 'function') {
+    const baseUpdateBoss = updateBoss;
+    updateBoss = function (g, b, dt) {
+      const out = baseUpdateBoss.apply(this, arguments);
+      if (!b || b.dead || !b.ngMoves || !b.ngMoves.length || b.state === 'intro') return out;
+      b.ngMoveT = (b.ngMoveT || 0) + dt;
+      if (b.ngMoveT < 9) return out;
+      b.ngMoveT = 0;
+      try {
+        if (b.ngMoves.indexOf('volley') >= 0 && typeof bossFan === 'function') {
+          bossFan(g, b, 4 + Math.min(4, Math.floor(b.ngTier / 5)), 0.24, 165);
+        }
+        if (b.ngMoves.indexOf('rain') >= 0 && typeof bossRain === 'function') bossRain(g, b);
+      } catch (e) { /* optional in tests */ }
+      return out;
     };
   }
 
@@ -174,6 +218,7 @@
       const g = GAME;
       if (g && g._ngPendingLevel != null) {
         setLevel(g._ngPendingLevel);
+        if (g.run) g.run.ng = g._ngPendingLevel;
         g._ngPendingLevel = null;
       }
       return baseLoadLevel.apply(this, arguments);
@@ -216,8 +261,12 @@
 
   window.__ng = {
     key: KEY,
-    state: () => ({ level: st.level, unlocked: st.unlocked, clears: st.clears, bosses: st.bosses, last: st.last, cycleBosses: st.cycleBosses.slice() }),
+    state: () => ({ level: st.level, unlocked: st.unlocked, clears: st.clears, bosses: st.bosses, last: st.last, cycleBosses: st.cycleBosses.slice(), worldLevel: worldLevel(), tier: bossTier(), moves: bossMoves() }),
     level: () => st.level,
+    worldLevel,
+    setWorldLevel,
+    tier: bossTier,
+    moves: bossMoves,
     unlocked: () => st.unlocked,
     clears: () => st.clears,
     bonus,

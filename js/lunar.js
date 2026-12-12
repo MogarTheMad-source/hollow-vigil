@@ -1158,7 +1158,9 @@
       if (run.inventory.some(it => it && it.base === 'moonwheel')) continue;
       const copy = given === 0 ? first : wheelCopy(first);
       run.inventory.push(copy);
-      if (run.equipped && !run.equipped.relic) run.equipped.relic = copy;
+      if (run.equipped && typeof relicList === 'function' && relicList(run).length < relicSlotsFor(run)) {
+        setEquippedRelics(run, relicList(run).concat([copy]));
+      } else if (run.equipped && !run.equipped.relic) run.equipped.relic = copy;
       given++;
     }
     try { refreshStats(); } catch (e) { /* older build */ }
@@ -2207,7 +2209,14 @@
       const run = (who && window.__party && window.__party.runOf) ? window.__party.runOf(g, g['p' + who] || g.player) : g.run;
       const it = run.inventory.find(x => x && x.base === 'moonwheel');
       if (!it) return false;
-      run.equipped.relic = it;
+      if (typeof relicList === 'function' && relicList(run).indexOf(it) < 0) {
+        const list = relicList(run);
+        if (list.length >= relicSlotsFor(run)) list.pop();
+        list.push(it);
+        setEquippedRelics(run, list);
+      } else {
+        run.equipped.relic = it;
+      }
       refreshStats();
       return true;
     },

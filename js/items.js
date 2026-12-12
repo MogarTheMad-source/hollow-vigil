@@ -187,7 +187,70 @@ function isStarterItem(it) {
 function starterKit() {
   const w = makeStarterWeapon();
   const a = makeStarterArmor();
-  return { inventory: [w, a], equipped: { weapon: w, armor: a, relic: null } };
+  return { inventory: [w, a], equipped: { weapon: w, armor: a, relic: null, relics: [] } };
+}
+
+// ---------------------------------------------------------------- relic slots
+// A character unlocks one more relic slot per New Game+ cycle: 1 at NG+0,
+// 2 at NG+1, 3 at NG+2 and 4 from NG+3 onward. The count follows the run, not
+// the world, so a guest never gains or loses slots by joining a room.
+const MAX_RELIC_SLOTS = 4;
+
+function relicSlotCount(level) {
+  return clamp(1 + (Math.max(0, parseInt(level, 10) || 0)), 1, MAX_RELIC_SLOTS);
+}
+
+function runCycle(run) {
+  if (run && Number.isFinite(Number(run.ng))) return Math.max(0, parseInt(run.ng, 10) || 0);
+  return (typeof ngLevelNow === 'function') ? ngLevelNow() : 0;
+}
+
+function relicSlotsFor(run) {
+  return relicSlotCount(runCycle(run));
+}
+
+function relicList(run) {
+  const eq = run && run.equipped;
+  const out = [];
+  if (!eq) return out;
+  const add = it => {
+    if (!it || out.indexOf(it) >= 0) return;
+    if (typeof it.uid === 'number' && out.some(x => x && x.uid === it.uid)) return;
+    out.push(it);
+  };
+  // A one-item array with no primary is an item that was just taken off by
+  // older code. Keep the array form for true multi-slot packs.
+  if (Array.isArray(eq.relics) && (eq.relics.length > 1 || eq.relic)) {
+    for (const it of eq.relics) add(it);
+  }
+  add(eq.relic);
+  return out;
+}
+
+function normalizeRelics(run) {
+  if (!run) return [];
+  if (!run.equipped) run.equipped = { weapon: null, armor: null, relic: null, relics: [] };
+  const list = relicList(run);
+  run.equipped.relics = list;
+  run.equipped.relic = list[0] || null;
+  return list;
+}
+
+function setEquippedRelics(run, list) {
+  if (!run) return [];
+  const clean = [];
+  for (const it of (list || [])) {
+    if (!it || clean.indexOf(it) >= 0) continue;
+    if (typeof it.uid === 'number' && clean.some(x => x && x.uid === it.uid)) continue;
+    clean.push(it);
+  }
+  run.equipped.relics = clean;
+  run.equipped.relic = clean[0] || null;
+  return clean;
+}
+
+function wearingRelic(run, base) {
+  return relicList(run).some(it => it && it.base === base);
 }
 
 const MAX_HP_CAP = 300;
@@ -196,13 +259,8 @@ const MAX_HP_CAP = 300;
 // from the equipped relic every time the stats are built, so it is never
 // written into the permanent character stats.
 function relicHpBonus(run) {
-  const eq = run && run.equipped;
-  if (!eq) return 0;
-  const list = [];
-  if (eq.relic) list.push(eq.relic);
-  if (Array.isArray(eq.relics)) for (const r of eq.relics) list.push(r);
   let bonus = 0;
-  for (const r of list) {
+  for (const r of relicList(run)) {
     if (!r) continue;
     let add = 0;
     if (typeof r.maxHp === 'number') add = r.maxHp;
@@ -227,7 +285,7 @@ function computeStats(run) {
     lifesteal: 0, manaRegen: 0, stamRegen: 0, thorns: 0, crit: 0, healOnKill: 0,
     airJumps: 0, relicHp: relicHpBonus(run)
   };
-  const w = run.equipped.weapon, a = run.equipped.armor, r = run.equipped.relic;
+  const w = run.equipped.weapon, a = run.equipped.armor;
   if (w) {
     s.dmg += w.dmg;
     s.atkSpd *= w.spd || 1;
@@ -243,7 +301,8 @@ function computeStats(run) {
     if (a.dmgMul) s.dmg = Math.round(s.dmg * a.dmgMul);
     if (a.armorMul) s.armor = Math.round(s.armor * a.armorMul);
   }
-  if (r) {
+  for (const r of relicList(run)) {
+    if (!r) continue;
     const map = { lifesteal: 'lifesteal', mana: 'manaRegen', armor: 'armor', stamina: 'stamRegen', thorns: 'thorns', crit: 'crit', heal: 'healOnKill' };
     const k = map[r.effect];
     if (k) s[k] += r.v;

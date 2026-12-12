@@ -44,6 +44,7 @@ function refreshStats() {
 function startNewGame() {
   const kit = starterKit();
   GAME.run = {
+    ng: (window.__ng && window.__ng.level) ? Math.max(0, window.__ng.level() | 0) : 0,
     boons: { hp: 0, mana: 0, dmg: 0 },
     inventory: kit.inventory,
     equipped: kit.equipped,
@@ -135,7 +136,16 @@ function equipItem(g, it, who) {
   if (!it) return;
   const p = who || (window.__party && window.__party.menuPlayer ? window.__party.menuPlayer() : g.player);
   const run = (p && window.__party && window.__party.runOf) ? window.__party.runOf(g, p) : g.run;
-  run.equipped[it.kind] = it;
+  if (it.kind === 'relic') {
+    const list = relicList(run);
+    const at = list.indexOf(it);
+    if (at >= 0) list.splice(at, 1);                 // click a worn relic to take it off
+    else if (list.length < relicSlotsFor(run)) list.push(it);
+    else list[Math.max(0, relicSlotsFor(run) - 1)] = it;
+    setEquippedRelics(run, list);
+  } else {
+    run.equipped[it.kind] = it;
+  }
   refreshStats();
   sfx('pickup');
   msg(g, 'EQUIPPED ' + it.name.toUpperCase(), itemColor(it));
@@ -202,10 +212,14 @@ function rebuildAfterDeath(run, kept, oldEq) {
   run.inventory = kit.inventory.concat(kept || []);
   run.equipped = kit.equipped;
   if (oldEq) {
-    for (const slot of ['weapon', 'armor', 'relic']) {
+    for (const slot of ['weapon', 'armor']) {
       const it = oldEq[slot];
       if (it && kept && kept.indexOf(it) >= 0) run.equipped[slot] = it;
     }
+    const relics = (typeof relicList === 'function' ? relicList({ equipped: oldEq }) : [])
+      .filter(it => it && kept && kept.indexOf(it) >= 0);
+    if (typeof setEquippedRelics === 'function') setEquippedRelics(run, relics);
+    else run.equipped.relic = relics[0] || null;
   }
 }
 

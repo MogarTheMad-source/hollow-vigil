@@ -103,6 +103,7 @@
   function makeRun(g) {
     const kit = starterKit();
     return {
+      ng: (g.run && g.run.ng) || 0,       // this knight's own NG+ cycle
       boons: g.run.boons,                 // boss gains belong to the whole party
       inventory: kit.inventory,
       equipped: kit.equipped,
@@ -566,7 +567,8 @@
       eq: {
         weapon: run.equipped && run.equipped.weapon ? run.equipped.weapon.uid : null,
         armor: run.equipped && run.equipped.armor ? run.equipped.armor.uid : null,
-        relic: run.equipped && run.equipped.relic ? run.equipped.relic.uid : null
+        relic: run.equipped && run.equipped.relic ? run.equipped.relic.uid : null,
+        relics: (typeof relicList === 'function' ? relicList(run) : []).map(it => it && it.uid).filter(n => typeof n === 'number')
       }
     };
   }
@@ -610,12 +612,19 @@
         p.run = rec.run;
         p.run.boons = g.run.boons;
       }
-      if (!p.run.equipped) p.run.equipped = { weapon: null, armor: null, relic: null };
+      if (!p.run.equipped) p.run.equipped = { weapon: null, armor: null, relic: null, relics: [] };
       const eq = rec.eq || {};
-      for (const kind of ['weapon', 'armor', 'relic']) {
+      const relics = [];
+      if (Array.isArray(eq.relics)) {
+        for (const uid of eq.relics) { const it = findUid(p.run.inventory, uid); if (it) relics.push(it); }
+      }
+      if (!relics.length) { const it = findUid(p.run.inventory, eq.relic); if (it) relics.push(it); }
+      for (const kind of ['weapon', 'armor']) {
         const it = findUid(p.run.inventory, eq[kind]);
         if (it) p.run.equipped[kind] = it;
       }
+      if (typeof setEquippedRelics === 'function') setEquippedRelics(p.run, relics);
+      else p.run.equipped.relic = relics[0] || null;
       g[slot(w)] = p;
       applyStats(g, p);
       p.x = clamp(rec.x || g.level.spawn.x, 4, Math.max(4, g.level.width - 30));

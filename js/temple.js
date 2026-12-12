@@ -108,7 +108,8 @@
     try {
       const i = run.inventory.indexOf(card);
       if (i >= 0) run.inventory.splice(i, 1);
-      if (run.equipped && run.equipped.relic === card) run.equipped.relic = null;
+      if (run.equipped && typeof relicList === 'function') setEquippedRelics(run, relicList(run).filter(it => it !== card));
+      else if (run.equipped && run.equipped.relic === card) run.equipped.relic = null;
 
       p.dead = false;
       p.hp = p.maxHp;

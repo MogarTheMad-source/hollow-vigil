@@ -86,7 +86,9 @@
   }
 
   function wearing(g) {
-    const r = g && g.run && g.run.equipped && g.run.equipped.relic;
+    if (!g || !g.run) return false;
+    if (typeof wearingRelic === 'function') return wearingRelic(g.run, FISH_BASE);
+    const r = g.run.equipped && g.run.equipped.relic;
     return !!(r && r.base === FISH_BASE);
   }
 
@@ -111,7 +113,7 @@
     if (!g || !g.run) return;
     if (!owned()) return;
     if (carried(g)) return;
-    if (g.run.equipped.relic && g.run.equipped.relic.base === FISH_BASE) return;
+    if (wearing(g)) return;
     g.run.inventory.push(fishItem());
   }
 
@@ -499,7 +501,7 @@
     if (!g) return;
     if (g.mode === 'talk') { drawTalk(g); return; }
     if (g.mode === 'play' && g.level) drawPrompt(g);
-    if (g.mode === 'build' && g.run && g.run.equipped.relic && g.run.equipped.relic.base === FISH_BASE) {
+    if (g.mode === 'build' && wearing(g)) {
       text('R  ·  PUT THE FISH AWAY', W - 46, 48, 6, '#a8ecff', 'right');
     }
   };
@@ -508,8 +510,8 @@
   const baseUpdateBuild = updateBuild;
   updateBuild = function (g) {
     baseUpdateBuild(g);
-    if (g && g.run && g.run.equipped.relic && g.run.equipped.relic.base === FISH_BASE && just.KeyR) {
-      g.run.equipped.relic = null;
+    if (g && g.run && wearing(g) && just.KeyR) {
+      setEquippedRelics(g.run, relicList(g.run).filter(it => !it || it.base !== FISH_BASE));
       try { refreshStats(); } catch (e) { /* ignore */ }
       GAME.banner = { text: 'THE FISH IS STOWED', sub: 'Peaceful passage is off. Bosses fight again.', t: 2.6, color: '#a8ecff' };
       say('miss');

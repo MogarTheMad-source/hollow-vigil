@@ -792,7 +792,9 @@
     }
     const it = favorItem();
     g.run.inventory.push(it);
-    if (!g.run.equipped.relic) g.run.equipped.relic = it;
+    if (typeof relicList === 'function' && relicList(g.run).length < relicSlotsFor(g.run)) {
+      setEquippedRelics(g.run, relicList(g.run).concat([it]));
+    } else if (!g.run.equipped.relic) g.run.equipped.relic = it;
     try { refreshStats(); } catch (e) { /* older builds */ }
     note('divine-favor');
     if (g.player) {
@@ -1316,8 +1318,9 @@
   damagePlayer = function (g, dmg, srcX, target) {
     const p = target || (g && g.player);
     const run = (p && window.__party && window.__party.runOf) ? window.__party.runOf(g, p) : (g && g.run);
-    const relic = run && run.equipped && run.equipped.relic;
-    if (!inHeaven && p && !p.dead && p.iframes <= 0 && relic && relic.divine && !run.divineUsed) {
+    const relics = (typeof relicList === 'function') ? relicList(run) : [run && run.equipped && run.equipped.relic];
+    const relic = relics.find(r => r && r.divine);
+    if (!inHeaven && p && !p.dead && p.iframes <= 0 && relic && !run.divineUsed) {
       const st = (p && p.stats) || g.stats || { armor: 0 };
       let mult = 1 - clamp(st.armor / (st.armor + 55), 0, 0.65);
       if (p.ward > 0) mult *= 0.35;
@@ -1549,7 +1552,9 @@
     if (carriedFavor(GAME)) return;
     const it = favorItem();
     run.inventory.push(it);
-    if (!run.equipped.relic) run.equipped.relic = it;
+    if (typeof relicList === 'function' && relicList(run).length < relicSlotsFor(run)) {
+      setEquippedRelics(run, relicList(run).concat([it]));
+    } else if (!run.equipped.relic) run.equipped.relic = it;
     try { refreshStats(); } catch (e) { /* older builds */ }
     note('divine-favor');
   };

@@ -187,36 +187,63 @@
     if (whoN >= 2) text('PLAYER ' + whoN, px + 18, py + 34, 7, (window.__party && window.__party.colors) ? window.__party.colors()[whoN] : '#a8ecff');
     rect(px + 16, py + 46, pw - 32, 1, 'rgba(120,132,156,0.22)');
 
-    // equipped cards
-    const slots = [['weapon', 'WEAPON'], ['armor', 'ARMOR'], ['relic', 'RELIC']];
-    for (let i = 0; i < slots.length; i++) {
-      const it = run.equipped[slots[i][0]];
-      const cy = 68 + i * 46;
+    // weapon and armour cards
+    for (let i = 0; i < 2; i++) {
+      const kind = i === 0 ? 'weapon' : 'armor';
+      const it = run.equipped[kind];
+      const cy = 68 + i * 44;
       const cw = 256;
-      rect(px + 16, cy, cw, 40, 'rgba(255,255,255,0.035)');
+      rect(px + 16, cy, cw, 38, 'rgba(255,255,255,0.035)');
       rect(px + 16, cy, cw, 1, 'rgba(255,255,255,0.07)');
-      rect(px + 16, cy, 2, 40, it ? itemColor(it) : '#33384a');
-      text(slots[i][1], px + 26, cy + 4, 7, '#6f7a90');
+      rect(px + 16, cy, 2, 38, it ? itemColor(it) : '#33384a');
+      text(kind === 'weapon' ? 'WEAPON' : 'ARMOR', px + 26, cy + 4, 7, '#6f7a90');
       if (it) {
         const many = itemCount(it);
-        text(it.name.toUpperCase() + (many > 1 ? '  x' + many : ''), px + 26, cy + 13, 14, itemColor(it));
-        // keep the line inside the card: cut long descriptions at the card edge
+        text(it.name.toUpperCase() + (many > 1 ? '  x' + many : ''), px + 26, cy + 12, 13, itemColor(it));
         let desc = String(itemDesc(it)).toUpperCase();
         if (textWidth(desc, 7) > 200) {
           while (desc.length > 6 && textWidth(desc, 7) > 200) desc = desc.slice(0, -1);
           desc = desc.replace(/[ ,.;:]+$/, '') + '..';
         }
-        text(desc, px + 26, cy + 29, 7, '#8b93a6');
-        itemIcon(it, px + 238, cy + 8, 24);
+        text(desc, px + 26, cy + 27, 7, '#8b93a6');
+        itemIcon(it, px + 238, cy + 7, 22);
       } else {
-        text('— EMPTY —', px + 26, cy + 15, 7, '#4a5266');
+        text('— EMPTY —', px + 26, cy + 14, 7, '#4a5266');
+      }
+    }
+
+    // relic slots: this character's own NG+ count, never the host's
+    const relics = (typeof relicList === 'function') ? relicList(run) : [run.equipped.relic].filter(Boolean);
+    const slots = (typeof relicSlotsFor === 'function') ? relicSlotsFor(run) : 1;
+    text('RELICS  ' + relics.length + ' / ' + slots, px + 16, 158, 7, '#7b8497');
+    rect(px + 102, 161, 170, 1, 'rgba(120,132,156,0.18)');
+    for (let i = 0; i < 4; i++) {
+      const col = i % 2, row = Math.floor(i / 2);
+      const cx = px + 16 + col * 130;
+      const cy = 170 + row * 40;
+      const cw = 124, ch = 36;
+      const it = relics[i] || null;
+      const locked = i >= slots;
+      rect(cx, cy, cw, ch, locked ? 'rgba(0,0,0,0.16)' : 'rgba(255,255,255,0.035)');
+      rect(cx, cy, cw, 1, locked ? 'rgba(255,255,255,0.03)' : 'rgba(255,255,255,0.07)');
+      rect(cx, cy, 2, ch, it ? itemColor(it) : (locked ? '#242836' : '#33384a'));
+      text('RELIC ' + (i + 1), cx + 8, cy + 3, 6, locked ? '#3b4152' : '#6f7a90');
+      if (it) {
+        let name = it.name.toUpperCase();
+        while (name.length > 17 && textWidth(name, 7) > 102) name = name.slice(0, -1);
+        text(name, cx + 8, cy + 11, 7, itemColor(it));
+        let desc = String(itemDesc(it)).toUpperCase();
+        while (desc.length > 4 && textWidth(desc, 6) > 108) desc = desc.slice(0, -1);
+        text(desc.replace(/[ ,.;:]+$/, ''), cx + 8, cy + 24, 6, '#8b93a6');
+      } else {
+        text(locked ? 'LOCKED' : '— EMPTY —', cx + 8, cy + 14, 6, locked ? '#3b4152' : '#4a5266');
       }
     }
 
     // stats
     const st = uiStats(g);
-    text('STATS', px + 16, 208, 7, '#7b8497');
-    rect(px + 60, 211, 218, 1, 'rgba(120,132,156,0.18)');
+    text('STATS', px + 16, 250, 7, '#7b8497');
+    rect(px + 60, 253, 218, 1, 'rgba(120,132,156,0.18)');
     const stats = [
       ['DAMAGE', String(Math.round(st.dmg))],
       ['ARMOR', String(Math.round(st.armor))],
@@ -228,15 +255,15 @@
     for (let i = 0; i < stats.length; i++) {
       const col = i % 2, row = Math.floor(i / 2);
       const sx = px + 16 + col * 130;
-      const ry = 220 + row * 20;
-      text(stats[i][0], sx, ry + 4, 7, '#8b93a6');
-      text(stats[i][1], sx + 118, ry, 14, '#e8edf7', 'right');
+      const ry = 258 + row * 13;
+      text(stats[i][0], sx, ry + 2, 6, '#8b93a6');
+      text(stats[i][1], sx + 118, ry, 10, '#e8edf7', 'right');
     }
-    text('BOONS', px + 16, 288, 7, '#7b8497');
-    text('+' + run.boons.dmg + ' DMG', px + 62, 288, 7, '#ffd76a');
-    text('+' + run.boons.hp + ' HP', px + 122, 288, 7, '#ffd76a');
-    text('+' + run.boons.mana + ' MANA', px + 172, 288, 7, '#ffd76a');
-    text('LOST GEAR: ' + (g.corpses.length ? g.corpses.map(c => 'L' + (c.level + 1)).join(', ') : 'NONE'), px + 16, 304, 7, '#ff9a6a');
+    text('BOONS', px + 16, 300, 7, '#7b8497');
+    text('+' + run.boons.dmg + ' DMG', px + 62, 300, 6, '#ffd76a');
+    text('+' + run.boons.hp + ' HP', px + 122, 300, 6, '#ffd76a');
+    text('+' + run.boons.mana + ' MANA', px + 172, 300, 6, '#ffd76a');
+    text('LOST GEAR: ' + (g.corpses.length ? g.corpses.map(c => 'L' + (c.level + 1)).join(', ') : 'NONE'), px + 16, 312, 6, '#ff9a6a');
 
     // ---- right side: scroll, tabs, rows
     const kind = activeTab(g);
@@ -281,7 +308,9 @@
         if (it) hovered = it;
       }
       if (!it) continue;
-      const equipped = run.equipped[it.kind] === it;
+      const equipped = it.kind === 'relic'
+        ? ((typeof relicList === 'function' ? relicList(run) : [run.equipped.relic]).indexOf(it) >= 0)
+        : run.equipped[it.kind] === it;
       text(String(i + 1), ix + 2, y + 3, 7, '#5c6478');
       itemIcon(it, ix + 14, y + 1, 16);
       const many = itemCount(it);

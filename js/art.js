@@ -653,7 +653,7 @@ function drawHUD(g) {
   }
 
   // ---- run state
-  const ngN = (window.__ng && window.__ng.level) ? window.__ng.level() : 0;
+  const ngN = ngLevelNow();
   text('LEVEL ' + (g.levelIndex + 1) + ' / ' + LEVEL_TOTAL + (ngN > 0 ? '  ·  NG+' + ngN : ''), W - 14, 12 + hudY, 7, '#c9d2e4', 'right');
   text(run.gold + ' GOLD', W - 14, 24 + hudY, 8, '#e8bd63', 'right');
   if (g.corpses.length) {

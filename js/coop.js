@@ -37,6 +37,100 @@
   let lastLevel = -1;
   let padSwap = readPadSwap();
   let statusEl = null, passEl = null, panel = null;
+  // guest: the character and world it left behind. host: the guest's own
+  // character sheet, so its gear and upgrades fight in the host's world.
+  let guestHome = null;
+  let guestPack = null;
+  let hostNg = null;
+
+  function clone(v) {
+    try { return JSON.parse(JSON.stringify(v)); } catch (e) { return null; }
+  }
+
+  function worldNg() {
+    if (role === 'guest' && hostNg !== null) return Math.max(0, hostNg | 0);
+    if (GAME.run && GAME.run.ng !== undefined && GAME.run.ng !== null) return Math.max(0, GAME.run.ng | 0);
+    return (window.__ng && window.__ng.level) ? Math.max(0, window.__ng.level() | 0) : 0;
+  }
+
+  function setWorld(n) {
+    if (window.__ng && window.__ng.setWorldLevel) window.__ng.setWorldLevel(n);
+  }
+
+  // A guest sends its own character sheet once. The host uses these numbers
+  // for the guest knight, but never writes them into the host's run.
+  function packOfRun(run) {
+    if (!run) return null;
+    const st = computeStats(run);
+    st.dmg += (run.boons && run.boons.dmg) || 0;
+    const eq = run.equipped || {};
+    return {
+      v: 1,
+      name: p1Name(),
+      ng: runCycle(run),
+      slots: relicSlotsFor(run),
+      boons: clone(run.boons || {}),
+      equipped: clone({
+        weapon: eq.weapon || null,
+        armor: eq.armor || null,
+        relic: eq.relic || null,
+        relics: (typeof relicList === 'function' ? relicList(run) : [])
+      }),
+      stats: clone(st),
+      maxHp: maxHpFor(run, st),
+      maxMp: 70 + ((run.boons && run.boons.mana) || 0) + st.mana
+    };
+  }
+
+  function applyGuestPack(g) {
+    if (!p2 || !guestPack || !guestPack.stats) return;
+    const first = !p2.guestPack;
+    const eq = guestPack.equipped || {};
+    p2.guestPack = guestPack;
+    p2.equipped = {
+      weapon: eq.weapon || null,
+      armor: eq.armor || null,
+      relic: eq.relic || null,
+      relics: Array.isArray(eq.relics) ? eq.relics.slice() : (eq.relic ? [eq.relic] : [])
+    };
+    p2.stats = guestPack.stats;
+    p2.maxHp = Math.max(1, Number(guestPack.maxHp) || p2.maxHp);
+    p2.maxMp = Math.max(1, Number(guestPack.maxMp) || p2.maxMp);
+    p2.hp = first ? p2.maxHp : Math.min(p2.hp || p2.maxHp, p2.maxHp);
+    p2.mp = first ? p2.maxMp : Math.min(p2.mp || p2.maxMp, p2.maxMp);
+    p2.ng = guestPack.ng | 0;
+    p2.slots = guestPack.slots | 0;
+    if (guestPack.name) p2.name = String(guestPack.name).slice(0, 18);
+  }
+
+  function returnHome() {
+    const home = guestHome;
+    guestHome = null;
+    hostNg = null;
+    setWorld(null);
+    remote = false;
+    if (!home || !home.run) return false;
+    GAME.run = clone(home.run);
+    if (!GAME.run) return false;
+    GAME.run.equipped = GAME.run.equipped || { weapon: null, armor: null, relic: null, relics: [] };
+    if (typeof normalizeRelics === 'function') normalizeRelics(GAME.run);
+    GAME.corpses = clone(home.corpses) || [];
+    GAME.deaths = home.deaths || 0;
+    GAME.kills = home.kills || 0;
+    GAME.levelIndex = clamp(home.level | 0, 0, LEVEL_TOTAL - 1);
+    GAME.player = null;
+    loadLevel(GAME.levelIndex, false);
+    const p = GAME.player;
+    if (p) {
+      refreshStats();
+      p.hp = clamp(home.hp || p.maxHp, 1, p.maxHp);
+      p.mp = clamp(home.mp || p.maxMp, 0, p.maxMp);
+    }
+    GAME.mode = 'play';
+    role = null;
+    banner('WELCOME BACK', 'YOUR OWN ROAD IS WAITING', '#e8bd63');
+    return true;
+  }
 
   function say(s) {
     try { sfx(s); } catch (e) { /* no audio */ }
@@ -190,6 +284,7 @@
   // for each slot is worn, so a second knight grows with the same loot.
   function p2Gear(g) {
     if (!p2 || !g.run) return false;
+    if (p2.guestPack) return false;      // a network guest wears its own gear
     let changed = false;
     for (const kind of ['weapon', 'armor', 'relic']) {
       const best = bestItem(g, kind);
@@ -203,6 +298,10 @@
 
   function p2Stats(g) {
     if (!p2) return;
+    if (p2.guestPack) {
+      applyGuestPack(g);
+      return;
+    }
     p2.stats = computeStats({ equipped: p2.equipped, boons: g.run.boons });
     p2.maxHp = maxHpFor({ boons: g.run.boons, equipped: p2.equipped }, p2.stats);
     p2.maxMp = 70 + g.run.boons.mana + p2.stats.mana;
@@ -215,10 +314,12 @@
     p.equipped = {
       weapon: g.run.equipped.weapon || null,
       armor: g.run.equipped.armor || null,
-      relic: g.run.equipped.relic || null
+      relic: g.run.equipped.relic || null,
+      relics: (typeof relicList === 'function' ? relicList(g.run) : [])
     };
     p.input = role === 'host' ? guestInput() : p2Input();
     p.name = p2Name();
+    p.guestPack = null;
     p.downT = 0;
     g.p2 = p;
     p2 = p;
@@ -294,6 +395,7 @@
     if (!GAME.run || GAME.mode === 'title') startNewGame();
     role = 'local';
     if (!GAME.run || !GAME.player) return;
+    setWorld(worldNg());
     if (!p2) makeP2(GAME, GAME.player.x + 24, GAME.player.y);
     GAME.mode = 'play';
     banner('PLAYER 2 JOINS', 'PAD 2 OR ARROWS + , . / ; \'  ·  FRIENDS ARE NEVER HIT', '#a8ecff');
@@ -301,15 +403,19 @@
   }
 
   function stopCoop() {
+    const wasGuest = role === 'guest';
+    remote = false;
     if (conn) { try { conn.close(); } catch (e) { /* ignore */ } }
     conn = null;
     peer = null;
     GAME.p2 = null;
     p2 = null;
     other = null;
-    remote = false;
+    guestPack = null;
     role = null;
     reviveT = 0;
+    if (wasGuest) returnHome();
+    else setWorld(GAME.run ? (GAME.run.ng || 0) : null);
   }
 
   // ---------------------------------------------------------------- input
@@ -369,13 +475,17 @@
   }
 
   // ---------------------------------------------------------------- network host
-  function startHost() {
-    const pass = passEl ? passEl.value.trim() : '';
+  function startHost(passArg) {
+    const pass = String(passArg || (passEl ? passEl.value : '')).trim();
     if (pass.length < 3) { setStatus('USE AT LEAST 3 LETTERS'); return; }
     if (!window.Peer) { setStatus('NO NETWORK: CHECK YOUR INTERNET'); return; }
     closePanel();
-    startNewGame();
+    if (!GAME.run || GAME.mode === 'title') startNewGame();
     role = 'host';
+    GAME.p2 = null;
+    p2 = null;
+    guestPack = null;
+    setWorld(worldNg());
     setStatus('OPENING ROOM…');
     peer = new window.Peer(roomId(pass), { debug: 0 });
     peer.on('open', () => setStatus('ROOM OPEN · WAITING FOR PLAYER 2'));
@@ -385,12 +495,18 @@
       conn = c;
       c.on('open', () => {
         if (!p2) makeP2(GAME, GAME.player.x + 26, GAME.player.y);
-        c.send({ t: 'hello', lv: GAME.levelIndex });
+        c.send({ t: 'hello', lv: GAME.levelIndex, ng: worldNg(), tier: (window.__ng && window.__ng.tier) ? window.__ng.tier() : Math.min(20, worldNg()) });
         banner('PLAYER 2 JOINED', 'FIGHT TOGETHER', '#a8ecff');
         say('level');
       });
       c.on('data', d => {
-        if (!d || d.t !== 'in') return;
+        if (!d) return;
+        if (d.t === 'join' && d.pack) {
+          guestPack = d.pack;
+          applyGuestPack(GAME);
+          return;
+        }
+        if (d.t !== 'in') return;
         guestIn = d;
         if (d.n !== lastInN) {
           lastInN = d.n;
@@ -406,6 +522,7 @@
       });
       c.on('close', () => {
         conn = null;
+        guestPack = null;
         GAME.p2 = null;
         p2 = null;
         banner('PLAYER 2 LEFT', 'THE ROOM IS STILL OPEN', '#9aa3b2');
@@ -444,10 +561,11 @@
     const b = g.boss && !g.boss.dead ? {
       x: Math.round(g.boss.x), y: Math.round(g.boss.y), s: g.boss.state,
       hp: Math.round(g.boss.hp), mh: g.boss.maxHp, f: g.boss.face,
-      a: +(g.boss.anim || 0).toFixed(2), e: g.boss.enraged ? 1 : 0
+      a: +(g.boss.anim || 0).toFixed(2), e: g.boss.enraged ? 1 : 0,
+      nt: g.boss.ngTier | 0
     } : null;
     conn.send({
-      t: 'state', lv: g.levelIndex, cam: Math.round(g.cam.x),
+      t: 'state', lv: g.levelIndex, cam: Math.round(g.cam.x), ng: worldNg(),
       p1: packPlayer(g.player), p2: packPlayer(p2), en: en, pr: pr, b: b,
       n1: p1Name(), n2: p2 ? p2.name : '',
       gate: g.level.gateOpen ? 1 : 0,
@@ -459,19 +577,46 @@
   }
 
   // ---------------------------------------------------------------- network guest
-  function startJoin() {
-    const pass = passEl ? passEl.value.trim() : '';
+  function rememberHome() {
+    if (!GAME.run) return false;
+    guestHome = {
+      run: clone(GAME.run),
+      level: GAME.levelIndex,
+      hp: GAME.player ? GAME.player.hp : 0,
+      mp: GAME.player ? GAME.player.mp : 0,
+      corpses: clone(GAME.corpses) || [],
+      deaths: GAME.deaths || 0,
+      kills: GAME.kills || 0
+    };
+    return true;
+  }
+
+  function sendJoinPack() {
+    if (!conn || !conn.open || !GAME.run) return false;
+    const pack = packOfRun(GAME.run);
+    if (!pack) return false;
+    conn.send({ t: 'join', pack: pack });
+    return true;
+  }
+
+  function startJoin(passArg) {
+    const pass = String(passArg || (passEl ? passEl.value : '')).trim();
     if (pass.length < 3) { setStatus('USE AT LEAST 3 LETTERS'); return; }
     if (!window.Peer) { setStatus('NO NETWORK: CHECK YOUR INTERNET'); return; }
     closePanel();
     role = 'guest';
+    guestHome = null;
+    hostNg = null;
     setStatus('LOOKING FOR THE ROOM…');
     peer = new window.Peer({ debug: 0 });
     peer.on('open', () => {
       conn = peer.connect(roomId(pass), { reliable: true });
       conn.on('open', () => setStatus('CONNECTED'));
       conn.on('data', onGuestData);
-      conn.on('close', () => { remote = false; banner('THE HOST LEFT', 'THE ROOM IS CLOSED', '#9aa3b2'); });
+      conn.on('close', () => {
+        if (remote) { remote = false; returnHome(); }
+        banner('THE HOST LEFT', 'THE ROOM IS CLOSED', '#9aa3b2');
+      });
     });
     peer.on('error', e => setStatus('CANNOT JOIN: ' + (e && e.type ? e.type : 'unknown')));
   }
@@ -479,13 +624,27 @@
   function onGuestData(d) {
     if (!d) return;
     if (d.t === 'hello') {
-      startNewGame();
+      // Keep the guest's own character. If there is no live run, wake the
+      // saved one; only a completely new profile starts a new run.
+      if (!GAME.run) {
+        if (window.__save && window.__save.has && window.__save.has()) window.__save.load();
+        if (!GAME.run) startNewGame();
+      }
+      if (GAME.run && GAME.run.ng === undefined) GAME.run.ng = (window.__ng && window.__ng.level) ? window.__ng.level() : 0;
+      rememberHome();
+      hostNg = Math.max(0, parseInt(d.ng, 10) || 0);
+      setWorld(hostNg);
       if (d.lv !== GAME.levelIndex) loadLevel(d.lv, false);
       GAME.mode = 'play';
       remote = true;
-      banner('YOU JOINED', 'FIGHT WITH YOUR FRIEND', '#a8ecff');
+      sendJoinPack();
+      banner('YOU JOINED  ·  NG+' + hostNg, 'YOUR OWN KNIGHT  ·  THE HOST\'S WORLD', '#a8ecff');
       say('level');
     } else if (d.t === 'state') {
+      if (d.ng !== undefined && d.ng !== null) {
+        hostNg = Math.max(0, parseInt(d.ng, 10) || 0);
+        setWorld(hostNg);
+      }
       applyState(d);
     }
   }
@@ -554,6 +713,7 @@
       b.face = s.b.f;
       b.anim = s.b.a;
       b.enraged = !!s.b.e;
+      b.ngTier = s.b.nt | 0;
       b.dead = false;
     } else {
       g.boss = null;
@@ -697,12 +857,14 @@
   const baseLoadLevel = loadLevel;
   loadLevel = function (i, fresh) {
     baseLoadLevel(i, fresh);
+    if ((role === 'host' || role === 'local') && GAME.run) setWorld(worldNg());
     if (!p2) return;
-    if (fresh) {
+    if (fresh && !p2.guestPack) {
       p2.equipped = {
         weapon: GAME.run.equipped.weapon || null,
         armor: GAME.run.equipped.armor || null,
-        relic: GAME.run.equipped.relic || null
+        relic: GAME.run.equipped.relic || null,
+        relics: (typeof relicList === 'function' ? relicList(GAME.run) : [])
       };
       if (p2Gear(GAME)) p2Stats(GAME);
       p2.maxHp = maxHpFor({ boons: GAME.run.boons, equipped: p2.equipped }, p2.stats);
@@ -844,6 +1006,15 @@
     get room() { return passEl ? roomId(passEl.value) : null; },
     get padSwap() { return (window.__pad && typeof window.__pad.swapped === 'boolean') ? window.__pad.swapped : padSwap; },
     get p2Name() { return p2 ? p2.name : p2Name(); },
+    get worldNg() { return worldNg(); },
+    get hostNg() { return hostNg; },
+    get guestHome() { return guestHome ? { level: guestHome.level, ng: guestHome.run && guestHome.run.ng } : null; },
+    get guestPack() { return guestPack ? clone(guestPack) : null; },
+    packOfRun: run => packOfRun(run || GAME.run),
+    useGuestPack: pack => { guestPack = pack || null; applyGuestPack(GAME); return !!guestPack; },
+    setHostWorld: n => { hostNg = (n === null || n === undefined) ? null : Math.max(0, n | 0); setWorld(hostNg); return hostNg; },
+    rememberHome,
+    returnHome,
     setP2Name,
     startLocal,
     swapPads: () => {
