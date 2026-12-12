@@ -42,8 +42,13 @@ function refreshStats() {
 }
 
 function startNewGame() {
+  // New Game+ hands the same character to the new adventure through this one
+  // temporary carry. A normal new game has no carry and starts with the kit.
+  const carry = (typeof window !== 'undefined' && window.__ngCarry && window.__ngCarry.run)
+    ? window.__ngCarry : null;
+  if (typeof window !== 'undefined') window.__ngCarry = null;
   const kit = starterKit();
-  GAME.run = {
+  GAME.run = carry ? carry.run : {
     ng: (window.__ng && window.__ng.level) ? Math.max(0, window.__ng.level() | 0) : 0,
     boons: { hp: 0, mana: 0, dmg: 0 },
     inventory: kit.inventory,
@@ -60,8 +65,29 @@ function startNewGame() {
   GAME.kills = 0;
   GAME.levelIndex = 0;
   GAME.buildPage = 0;
+  GAME.boss = null;
+  GAME.bossDefeated = false;
+  GAME.fogActive = false;
   loadLevel(0, true);
+  if (carry && GAME.player) {
+    const hp = Number(carry.hp);
+    const mp = Number(carry.mp);
+    // Keep the health the character had when the last cycle ended. The new
+    // maximum comes from the same equipment, boons and equipped relics.
+    if (Number.isFinite(hp) && hp > 0) GAME.player.hp = clamp(hp, 1, GAME.player.maxHp);
+    if (Number.isFinite(mp) && mp >= 0) GAME.player.mp = clamp(mp, 0, GAME.player.maxMp);
+    // loading a fresh level fills the flasks; the character's current count
+    // is part of the carry, so put it back after the level is built.
+    const flasks = Number(carry.flasks);
+    if (Number.isFinite(flasks)) GAME.run.flasks = clamp(flasks, 0, GAME.run.maxFlasks);
+  }
   GAME.mode = 'play';
+  // New drops must not reuse an id from the carried pack.
+  if (GAME.run && Array.isArray(GAME.run.inventory) && typeof ITEM_UID === 'number') {
+    let top = 0;
+    for (const it of GAME.run.inventory) if (it && typeof it.uid === 'number' && it.uid > top) top = it.uid;
+    if (ITEM_UID <= top) ITEM_UID = top + 1;
+  }
 }
 
 function loadLevel(i, fresh) {

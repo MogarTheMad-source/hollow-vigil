@@ -311,7 +311,7 @@
     // Below three the meeting can happen again: that is the only source of
     // another fish. `strangerMet` stays as a record of the first meeting.
     if (forced) { forced = false; place(g); return; }
-    if (Math.random() < CHANCE) place(g);
+    if (Math.random() < ngChance(CHANCE)) place(g);
   };
 
   // a boss talked past does not come back: the road is already open

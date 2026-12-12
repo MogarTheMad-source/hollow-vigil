@@ -99,24 +99,83 @@
 
   function canStart() { return st.unlocked > st.level; }
 
+  // State that belongs to one adventure, not to the knight. Everything else
+  // in the run is character data and crosses into the next cycle unchanged.
+  const ADVENTURE_KEYS = [
+    'peace', 'bride', 'clover', 'dragon', 'frieza', 'frieza3', 'giant',
+    'mimic', 'pelican', 'pizza', 'rancor', 'kraken', 'wasteland',
+    'secretMap', 'secretRolled', 'steppedOn', 'divineUsed', 'goldBoost',
+    'odinBuff', 'party4', 'palHp', 'palDown', 'summonUid',
+    'pelicanChief', 'pelicanZealot'
+  ];
+  const ADVENTURE_TAIL = /(?:Seen|Done|Beaten|Survived|Wins|Win|Plan|Rolls|Level|Maw|Hoard|Rifle|Weapon|Lost|Met|Fail|Boss)$/;
+
+  function isAdventureKey(key) {
+    return ADVENTURE_KEYS.indexOf(key) >= 0 || ADVENTURE_TAIL.test(key);
+  }
+
+  function carryRun(oldRun, next) {
+    if (!oldRun || typeof oldRun !== 'object') return null;
+    const out = JSON.parse(JSON.stringify(oldRun));
+    for (const key of Object.keys(out)) {
+      if (isAdventureKey(key)) delete out[key];
+    }
+    // gameboy ownership is a key item: keep the marker so a second Game Boy
+    // can never be handed out, while travel stays open as a permanent unlock.
+    out.gbFound = !!(oldRun.gbFound || oldRun.gbTravel);
+    // The cycle is personal. Never let it move backwards, even if the world
+    // was set to a different level by a co-op host.
+    const oldCycle = Math.max(0, parseInt(oldRun.ng, 10) || 0);
+    out.ng = Math.max(oldCycle, Math.max(0, parseInt(next, 10) || 0));
+
+    out.boons = Object.assign({ hp: 0, mana: 0, dmg: 0 }, oldRun.boons || {});
+    out.inventory = Array.isArray(oldRun.inventory) ? out.inventory : [];
+    out.gold = Math.max(0, Math.floor(Number(oldRun.gold) || 0));
+    out.vaultGold = Math.max(0, Math.floor(Number(oldRun.vaultGold) || 0));
+    out.maxFlasks = Math.max(1, parseInt(oldRun.maxFlasks, 10) || 3);
+    out.flasks = Math.min(out.maxFlasks, Math.max(0, Number(oldRun.flasks) || 0));
+    out.spells = Math.max(0, parseInt(oldRun.spells, 10) || 1);
+    if (typeof oldRun.name === 'string') out.name = oldRun.name;
+    out.equipped = out.equipped || { weapon: null, armor: null, relic: null, relics: [] };
+
+    // The copy breaks object identity, so point the loadout at the copied pack
+    // by uid. This is the same rule a reload uses, and it prevents a carried
+    // weapon from being lost when the old object is discarded.
+    const byUid = uid => out.inventory.find(it => it && it.uid === uid) || null;
+    const oldEq = oldRun.equipped || {};
+    const oldRelics = Array.isArray(oldEq.relics) && (oldEq.relics.length > 1 || oldEq.relic)
+      ? oldEq.relics : (oldEq.relic ? [oldEq.relic] : []);
+    let weapon = byUid(oldEq.weapon && oldEq.weapon.uid);
+    let armor = byUid(oldEq.armor && oldEq.armor.uid);
+    if (!weapon) weapon = out.inventory.find(it => it && it.kind === 'weapon') || null;
+    if (!armor) armor = out.inventory.find(it => it && it.kind === 'armor') || null;
+    const relics = [];
+    for (const it of oldRelics) {
+      const copy = byUid(it && it.uid);
+      if (copy && relics.indexOf(copy) < 0) relics.push(copy);
+    }
+    out.equipped = { weapon: weapon, armor: armor, relic: relics[0] || null, relics: relics };
+    if (typeof setEquippedRelics === 'function') setEquippedRelics(out, relics);
+    return out;
+  }
+
   function start() {
     const next = st.level + 1;
     if (st.unlocked < next) return false;
-    // A new cycle is a new run record, but the purse and the vault are the
-    // knight's, not the cycle's. Carry both across the reset exactly once.
     const oldRun = GAME && GAME.run;
-    const keptGold = Math.max(0, Math.floor(Number(oldRun && oldRun.gold) || 0));
-    const keptVault = Math.max(0, Math.floor(Number(oldRun && oldRun.vaultGold) || 0));
+    const hp = GAME && GAME.player ? Number(GAME.player.hp) : NaN;
+    const mp = GAME && GAME.player ? Number(GAME.player.mp) : NaN;
+    const flasks = Number(oldRun && oldRun.flasks);
     st.level = next;
     st.cycleBosses = [];
     world = null;
     persist();
     window.__ngStart = true;
+    // Hand the cleaned character to the base new-game routine. It will reset
+    // the world and load level one, but it will not replace this run.
+    window.__ngCarry = { run: carryRun(oldRun, next), hp: hp, mp: mp, flasks: flasks };
     startNewGame();
-    if (GAME.run) {
-      GAME.run.gold = keptGold;
-      GAME.run.vaultGold = keptVault;
-    }
+    if (window.__ngCarry) window.__ngCarry = null;
     GAME._ngFinishedAt = null;
     const g = GAME;
     g.mode = 'play';
