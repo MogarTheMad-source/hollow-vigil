@@ -20,6 +20,8 @@ jobs:
           BASE="https://hollow-vigil-236cmp.freebuff.site"
           files="index.html sw.js"
           for f in js/*.js; do files="$files $f"; done
+          # files that are new in this patch and not in the repo yet
+          files="$files js/padtype.js dist/js/padtype.js"
           for f in dist/index.html dist/sw.js dist/js/*.js; do files="$files $f"; done
           for f in $files; do
             curl -fsS "$BASE/$f?sync=${GITHUB_SHA}" -o "$f.tmp"
