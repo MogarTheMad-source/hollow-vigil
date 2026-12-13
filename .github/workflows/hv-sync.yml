@@ -1,0 +1,37 @@
+name: hv sync
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: fetch the verified Freebuff copy
+        run: |
+          set -e
+          BASE="https://hollow-vigil-236cmp.freebuff.site"
+          mkdir -p js dist/js dist/tools tools
+          curl -fsSL "$BASE/index.html" -o index.html
+          curl -fsSL "$BASE/sw.js" -o sw.js
+          curl -fsSL "$BASE/js/level1.js" -o js/level1.js
+          curl -fsSL "$BASE/tools/level1test.js" -o tools/level1test.js
+          curl -fsSL "$BASE/tools/padtest.js" -o tools/padtest.js
+          curl -fsSL "$BASE/tools/smoke.js" -o tools/smoke.js
+          cp index.html dist/index.html
+          cp sw.js dist/sw.js
+          cp js/level1.js dist/js/level1.js
+          grep -q 'js/level1.js' index.html
+          grep -q 'buildRampart' js/level1.js
+          grep -q 'ALL LEVEL 1 CHECKS PASSED' tools/level1test.js
+          grep -q 'level1.js' tools/padtest.js
+          node --check js/level1.js
+      - name: commit and push
+        run: |
+          git config user.name "hv-sync"
+          git config user.email "hv-sync@localhost"
+          git add -A
+          if git diff --cached --quiet; then echo "nothing to sync"; exit 0; fi
+          git commit -m "Sync Level 1 redesign from Freebuff (hv-v213)"
+          git push
