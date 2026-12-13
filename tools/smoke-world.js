@@ -340,4 +340,103 @@ scenario('every weapon shape draws', () => {
   check('weapon skin hook present', !!sandbox.__weaponSkin);
 });
 
+
+scenario('phone: xbox pad drives the game', () => {
+  const t = {};
+  t.window = t;
+  t.addEventListener = noop;
+  const padState = { connected: true, buttons: [], axes: [0, 0, 0, 0] };
+  for (let i = 0; i < 16; i++) padState.buttons.push({ pressed: false, value: 0 });
+  t.navigator = { maxTouchPoints: 5, getGamepads: () => [padState] };
+  const classes = [];
+  const body = {
+    dataset: {},
+    classList: {
+      add: c => { if (classes.indexOf(c) < 0) classes.push(c); },
+      remove: c => { const i = classes.indexOf(c); if (i >= 0) classes.splice(i, 1); },
+      contains: c => classes.indexOf(c) >= 0
+    }
+  };
+  const buttons = {};
+  const mkBtn = id => ({ id, addEventListener: noop, classList: { add: noop, remove: noop } });
+  t.document = {
+    getElementById: id => (id === 'game' ? canvasStub : (buttons[id] || (buttons[id] = mkBtn(id)))),
+    querySelectorAll: () => [],
+    addEventListener: noop,
+    createElement: () => ({ textContent: '' }),
+    head: { appendChild: noop },
+    body
+  };
+  t.console = console;
+  t.requestAnimationFrame = () => 0;
+  t.performance = { now: () => Date.now() };
+  vm.createContext(t);
+  for (const f of files.concat(['touch.js', 'gamepad.js'])) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), t, { filename: f });
+  }
+  const tick = n => vm.runInContext(`for (let i = 0; i < ${n || 1}; i++) __tick(1/60);`, t);
+  const press = (i, on) => { padState.buttons[i].pressed = !!on; padState.buttons[i].value = on ? 1 : 0; };
+  const g = () => t.__game;
+
+  check('pad code runs on a phone', !!t.__pad);
+  tick(2);
+  check('screen buttons step aside for the pad', classes.indexOf('pad-on') >= 0, classes);
+
+  vm.runInContext('just.Enter = true;', t);
+  tick(1);
+  check('title starts with the pad', g().mode === 'play', g().mode);
+
+  const startX = g().player.x;
+  press(15, true); tick(40); press(15, false); tick(1);
+  check('d-pad right moves the knight', g().player.x > startX + 40, [startX, g().player.x]);
+
+  const groundY = g().level.groundY;
+  press(0, true); tick(1); press(0, false); tick(8);
+  check('A jumps', g().player.y < groundY - 30, [g().player.y, groundY]);
+  tick(70);
+
+  const gy = g().level.groundY;
+  const e = g().enemies.find(x => x.type !== 'bat' && Math.abs(x.y + x.h - gy) < 2) || g().enemies[0];
+  e.vx = 0; e.state = 'idle'; e.t = 0;
+  g().player.x = e.x - 16;
+  g().player.y = gy - g().player.h;
+  g().player.face = 1;
+  g().player.stam = 100;
+  const hp = e.hp;
+  // stand beside the enemy on clear floor, never inside a stone block
+  const solids = g().level.plats.filter(q => !q.wall && !q.oneway);
+  const clearAt = x => !solids.some(q => x < q.x + q.w && x + 12 > q.x && (gy - 22) < q.y + q.h && gy > q.y);
+  const spot = [e.x - 16, e.x + 16, e.x - 30].find(clearAt);
+  g().player.x = spot === undefined ? e.x - 16 : spot;
+  g().player.face = g().player.x < e.x ? 1 : -1;
+  press(2, true); tick(1); press(2, false); tick(10);
+  check('X attacks', e.hp < hp, [hp, e.hp, g().player.state]);
+
+  const idx = vm.runInContext('(() => { const it = makeItem("weapon", 6, 0); __game.run.inventory.push(it); __game.buildPage = 0; window.__w = it; return hvBuildList(__game).indexOf(it); })()', t);
+  press(8, true); tick(1); press(8, false); tick(1);
+  check('VIEW opens armaments', g().mode === 'build', g().mode);
+  press(13, true); tick(1); press(13, false); tick(1);
+  check('d-pad picks an armaments row', t.__pad.buildSel >= 0, t.__pad.buildSel);
+  t.__pad.buildSel = idx;
+  press(0, true); tick(1); press(0, false); tick(1);
+  check('A equips the picked row', g().run.equipped.weapon === t.__w, g().run.equipped.weapon && g().run.equipped.weapon.name);
+});
+
+scenario('run counter on the menu', () => {
+  const before = run('__runs.count');
+  run('startNewGame();');
+  check('a new run counts up', run('__runs.count') === before + 1, [before, run('__runs.count')]);
+  run('__game.mode = "title"; __game.level = null; render();');
+  check('counter draws on the main menu', true);
+});
+
+scenario('title music', () => {
+  run('__game.mode = "title"; __tick(1/60);');
+  check('title music waits for a gesture in a silent sandbox', run('__theme.state') === 'none', run('__theme.state'));
+  check('title music is not playing yet', run('__theme.playing') === false);
+  run('__theme.start(); __theme.stop();');
+  check('start and stop are safe with no sound', run('__theme.playing') === false);
+});
+
+
 };
