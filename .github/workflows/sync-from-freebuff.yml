@@ -2,6 +2,7 @@ name: sync-from-freebuff
 
 # One-off: copy the verified Freebuff production build into this repo.
 # Freebuff is the source of truth; this never writes back to it.
+# The live site root is the built game, so index.html comes from "/".
 on: [workflow_dispatch, push]
 
 permissions:
@@ -14,20 +15,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Pull every game file from the live build
+      - name: Pull the live build
         run: |
           set -euo pipefail
           BASE="https://hollow-vigil-236cmp.freebuff.site"
-          files="index.html sw.js"
-          for f in js/*.js; do files="$files $f"; done
-          # files that are new in this patch and not in the repo yet
-          files="$files js/padtype.js dist/js/padtype.js"
-          for f in dist/index.html dist/sw.js dist/js/*.js; do files="$files $f"; done
-          for f in $files; do
-            curl -fsS "$BASE/$f?sync=${GITHUB_SHA}" -o "$f.tmp"
-            mv "$f.tmp" "$f"
+          curl -fsS "$BASE/?sync=${GITHUB_SHA}" -o index.html
+          curl -fsS "$BASE/sw.js?sync=${GITHUB_SHA}" -o sw.js
+          for f in js/*.js js/padtype.js; do
+            curl -fsS "$BASE/$f?sync=${GITHUB_SHA}" -o "$f"
             echo "pulled $f"
           done
+          # dist/ is a mirror of the site root, not a path on the site
+          mkdir -p dist/js
+          cp index.html dist/index.html
+          cp sw.js dist/sw.js
+          cp js/*.js dist/js/
+          grep -o "hv-v[0-9]*" sw.js | head -1
           git status --porcelain
 
       - name: Commit and push the mirrored files
