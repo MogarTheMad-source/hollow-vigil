@@ -1,0 +1,38 @@
+name: sync-from-freebuff
+
+# One-off: copy the verified Freebuff production build into this repo.
+# Freebuff is the source of truth; this never writes back to it.
+on: [workflow_dispatch, push]
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pull every game file from the live build
+        run: |
+          set -euo pipefail
+          BASE="https://hollow-vigil-236cmp.freebuff.site"
+          files="index.html sw.js"
+          for f in js/*.js; do files="$files $f"; done
+          for f in dist/index.html dist/sw.js dist/js/*.js; do files="$files $f"; done
+          for f in $files; do
+            curl -fsS "$BASE/$f?sync=${GITHUB_SHA}" -o "$f.tmp"
+            mv "$f.tmp" "$f"
+            echo "pulled $f"
+          done
+          git status --porcelain
+
+      - name: Commit and push the mirrored files
+        run: |
+          git config user.name "Freebuff sync"
+          git config user.email "noreply@freebuff.site"
+          git add index.html sw.js js dist
+          if git diff --cached --quiet; then echo "already in sync"; exit 0; fi
+          git commit -m "Sync the Xbox pad support patch from the Freebuff build"
+          git push
