@@ -1333,6 +1333,8 @@
   const baseUpdate = update;
   update = function (dt) {
     if (!(dt > 0)) dt = 1 / 60;
+    // secret access: E + 4 + T + A + S + Z held together for three seconds
+    if (open) secretStart = 0; else secretTick();
     if (open) {
       // Event files load in their own order. Look again while the menu is up,
       // so a late module joins the list without a close and reopen.
@@ -1397,6 +1399,79 @@
     }
   } catch (e) { /* no canvas */ }
 
+  // ---------------------------------------------------------------- secret keys
+  // Hold all six keys together for three seconds. The timer starts only when
+  // the last one goes down and any release resets it. No hint is shown.
+  // Codes, not letters, so the number is the row key (Digit4, not Numpad4).
+  const SECRET_KEYS = ['KeyE', 'Digit4', 'KeyT', 'KeyA', 'KeyS', 'KeyZ'];
+  const SECRET_MS = 3000;
+  const secretHeld = {};
+  let secretStart = 0;
+
+  function secretAll() {
+    for (let i = 0; i < SECRET_KEYS.length; i++) if (!secretHeld[SECRET_KEYS[i]]) return false;
+    return true;
+  }
+
+  function secretReset() {
+    for (let i = 0; i < SECRET_KEYS.length; i++) secretHeld[SECRET_KEYS[i]] = false;
+    secretStart = 0;
+  }
+
+  // Never read the combination while the player is typing a name or a password.
+  function secretTyping(el) {
+    if (!el) return false;
+    const tag = String(el.tagName || el.nodeName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
+    return !!el.isContentEditable;
+  }
+
+  function secretDown(code, repeat) {
+    if (!code || SECRET_KEYS.indexOf(code) < 0) return false;
+    if (repeat) return false;         // held-key repeat must not restart the timer
+    secretHeld[code] = true;
+    if (!secretStart && secretAll()) secretStart = Date.now();
+    return true;
+  }
+
+  function secretUp(code) {
+    if (!code || SECRET_KEYS.indexOf(code) < 0) return false;
+    secretHeld[code] = false;
+    secretStart = 0;                  // any one key up resets the whole hold
+    return true;
+  }
+
+  function secretTick(now) {
+    if (!secretStart) return false;
+    if (!secretAll()) { secretStart = 0; return false; }
+    const t = (now === undefined) ? Date.now() : now;
+    if (t - secretStart < SECRET_MS) return false;
+    secretReset();                    // the keys must come up before the next open
+    if (!open) openMenu();
+    return true;
+  }
+
+  try {
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('keydown', function (e) {
+        if (!e) return;
+        if (secretTyping(e.target) || secretTyping(typeof document !== 'undefined' && document.activeElement)) {
+          secretReset();
+          return;
+        }
+        secretDown(e.code, e.repeat);
+      });
+      window.addEventListener('keyup', function (e) { if (e) secretUp(e.code); });
+      // a lost window or a hidden tab must not keep the timer alive
+      window.addEventListener('blur', secretReset);
+      if (typeof document !== 'undefined' && document.addEventListener) {
+        document.addEventListener('visibilitychange', function () {
+          if (document.hidden) secretReset();
+        });
+      }
+    }
+  } catch (e) { /* no window */ }
+
   // ---------------------------------------------------------------- export
   window.__devEvents = {
     register,
@@ -1404,6 +1479,16 @@
   };
 
   window.__dev = {
+    secret: {
+      keys: SECRET_KEYS.slice(),
+      down: secretDown,
+      up: secretUp,
+      tick: secretTick,
+      reset: secretReset,
+      typing: secretTyping,
+      get start() { return secretStart; },
+      get held() { const o = {}; for (let i = 0; i < SECRET_KEYS.length; i++) o[SECRET_KEYS[i]] = !!secretHeld[SECRET_KEYS[i]]; return o; }
+    },
     get isOpen() { return open; },
     get test() { return !!(GAME && GAME.devTest); },
     get events() { scan(); return REG.map(e => ({ id: e.id, name: e.name, kind: e.kind, chance: chanceText(e) })); },
