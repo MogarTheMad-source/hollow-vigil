@@ -148,7 +148,7 @@ scenario('left stick moves with intensity', () => {
 
 scenario('A jumps', () => {
   const p = player();
-  p.x = 200; p.y = game().level.groundY - p.h; p.vy = 0; p.onGround = true; p.state = 'idle';
+  p.x = 120; p.y = game().level.groundY - p.h; p.vy = 0; p.onGround = true; p.state = 'idle';
   tick(4);
   press(0); tick(1); release(0); tick(4);
   check('knight leaves the ground', p.vy < 0 || p.y < game().level.groundY - p.h, Math.round(p.vy));
