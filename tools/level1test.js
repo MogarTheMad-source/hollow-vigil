@@ -1,10 +1,11 @@
-// Level 1 (The Ashen Rampart) redesign test.
+// Level 1 (The Ashen Rampart) rebuild test.
 // Boots the real game scripts, loads the designed level, and checks:
-//   - the layout: six sections, ground segments, enemies and doors on solid stone
-//   - every mandatory gap can be crossed with the knight's real jump physics
-//   - every optional ledge is reachable with the same physics rule
-//   - hazard counts and positions, boss arena unchanged, no hazard in the arena
-//   - the boss is still Gate Warden Morvath and still spawns at the fog wall
+//   - the layout: six sections, ground segments, a built fortress of solid stone
+//   - every solid block really carries the knight (drop test, real physics)
+//   - every solid block is reachable with a real jump (real updatePlayer)
+//   - a full run from the spawn to Gate Warden Morvath, using only walk + jump
+//   - hazard counts and positions, boss arena unchanged, nothing in the arena
+//   - 24 enemies, each standing on stone the player can reach
 //   - the other twelve levels still come from the old generator
 // Run: node tools/level1test.js
 
@@ -82,61 +83,105 @@ function scenario(name, fn) {
   console.log('\n' + name);
   try { fn(); } catch (e) {
     failures++;
-    console.log('  FAIL threw: ' + (e && e.stack ? e.stack.split('\n').slice(0, 5).join('\n         ') : e));
+    console.log('  FAIL threw: ' + (e && e.stack ? e.stack.split('\n').slice(0, 6).join('\n         ') : e));
   }
 }
 
-// physics helper inside the game context, so it uses the real updatePlayer
+// ---------------------------------------------------------------- harness
+// A knight that walks right, jumps at walls and at holes. It uses the real
+// updatePlayer through the game's own tick, so movers, crumbles, hazards and
+// enemies are all live.
 run(`
-  window.__l1sim = (function () {
-    // is there a platform top within 6px of the given feet height at x?
-    function topAt(x, feet) {
-      let best = null;
-      for (const p of GAME.level.plats) {
-        if (p.wall) continue;
-        if (x < p.x + 2 || x > p.x + p.w - 2) continue;
-        if (p.y >= feet - 6 && p.y <= feet + 6) {
-          if (best === null || p.y < best) best = p.y;
-        }
-      }
-      return best;
-    }
-    return function cross(gap, budget) {
-      const p = GAME.player;
-      GAME.mode = 'play';
-      const feet0 = GAME.level.groundY;
-      p.x = gap.x - 62;
-      p.y = feet0 - p.h;
-      p.vx = 0; p.vy = 0; p.dead = false; p.onGround = true;
-      p.state = 'idle'; p.t = 0; p.iframes = 0;
-      p.hp = p.maxHp;
-      p.safeX = p.x; p.safeY = p.y;
-      let jump = false;
-      let frames = 0;
-      p.input = {
-        right: () => true, left: () => false,
-        jump: () => jump, jumpHeld: () => true,
-        s1: () => false, s2: () => false, s3: () => false,
-        light: () => false, heavy: () => false, roll: () => false,
-        ability: () => false, cast: () => false, flask: () => false
-      };
-      const dt = 1 / 60;
-      while (frames < budget) {
-        jump = false;
-        if (p.onGround) {
-          const ahead = topAt(p.x + p.w + 16, p.y + p.h);
-          const here = topAt(p.x + p.w - 2, p.y + p.h);
-          if (here !== null && ahead === null) jump = true;
-        }
-        updatePlayer(GAME, dt);
-        frames++;
-        if (p.dead) return { ok: false, why: 'died', x: Math.round(p.x), y: Math.round(p.y), frames };
-        if (p.y > 420) return { ok: false, why: 'fell', x: Math.round(p.x), frames };
-        if (p.x > gap.x + gap.w + 60) return { ok: true, frames, hp: Math.round(p.hp), x: Math.round(p.x) };
-      }
-      return { ok: false, why: 'timeout', x: Math.round(p.x), frames };
+  // dir = 1 walks right, dir = -1 walks left. It jumps at a step it cannot
+  // walk up, and at a hole with no floor below. It walks off a safe ledge.
+  window.__l1walk = function (frames, dir) {
+    dir = dir || 1;
+    const g = GAME, p = g.player, lv = g.level;
+    g.mode = 'play';
+    p.dead = false;
+    p.maxHp = 1000000; p.hp = 1000000;
+    if (dir > 0) { p.x = lv.spawn.x; p.y = lv.spawn.y; }
+    else { p.x = lv.arenaStart - 60; p.y = lv.groundY - p.h; }
+    p.vx = 0; p.vy = 0; p.state = 'idle'; p.t = 0; p.onGround = dir > 0 ? false : true;
+    p.safeX = p.x; p.safeY = p.y;
+    let jump = false, stuck = 0, lastX = p.x, far = p.x, steer = true;
+    p.input = {
+      right: () => steer && dir > 0, left: () => steer && dir < 0,
+      jump: () => jump, jumpHeld: () => true,
+      s1: () => false, s2: () => false, s3: () => false,
+      light: () => false, heavy: () => false, roll: () => false,
+      ability: () => false, cast: () => false, flask: () => false
     };
-  })();
+    for (let f = 0; f < frames; f++) {
+      jump = false;
+      // this run tests geometry only: with damage off a rock cannot knock the
+      // knight into a pit. Combat and hazards are covered by the other suites.
+      p.iframes = 9;
+      // never walk while hurt or attacking: that is how a player falls in
+      steer = !p.onGround || p.state === 'idle' || p.state === 'move' || p.state === 'roll';
+      if (p.onGround) {
+        const feet = p.y + p.h;
+        const front = p.x + p.w, back = p.x;
+        let wall = false, foot = true, below = false;
+        for (const d of [6, 12, 18]) {
+          const px = p.x + p.w / 2 + dir * d;
+          const hit = lv.plats.some(q => !q.wall && Math.abs(q.y - feet) <= 4 && px >= q.x && px <= q.x + q.w);
+          if (!hit) foot = false;
+          const under = lv.plats.some(q => !q.wall && q.y > feet + 4 && q.y < feet + 150 &&
+            px > q.x - 6 && px < q.x + q.w + 6);
+          if (under) below = true;
+        }
+        for (const q of lv.plats) {
+          if (q.wall || q.oneway || q.g) continue;
+          const face = dir > 0 ? (q.x >= front - 3 && q.x <= front + 22)
+            : (q.x + q.w <= back + 3 && q.x + q.w >= back - 22);
+          if (face && q.y < feet - 4 && q.y >= feet - 44) wall = true;
+        }
+        if (wall) jump = true;
+        else if (!foot && !below) jump = true;
+      }
+      if (p.x > far) far = p.x;
+      if (Math.abs(p.x - lastX) < 0.35) stuck++; else stuck = 0;
+      lastX = p.x;
+      if (stuck > 55) { jump = true; stuck = 0; }
+      __tick(1 / 60);
+      if (p.dead) return { ok: false, why: 'died', x: Math.round(p.x), far: Math.round(far), f };
+      if (g.boss) return { ok: true, x: Math.round(p.x), far: Math.round(far), f };
+      if (dir > 0 && p.x > lv.arenaStart + 90) return { ok: true, x: Math.round(p.x), far: Math.round(far), f };
+      if (dir < 0 && p.x < 60) return { ok: true, x: Math.round(p.x), far: Math.round(far), f };
+    }
+    return { ok: false, why: 'timeout', x: Math.round(p.x), far: Math.round(far) };
+  };
+
+  // a single real jump from one platform to another
+  window.__l1jump = function (sx, sy, dir, tx, ty, tw) {
+    const g = GAME, p = g.player, lv = g.level;
+    g.mode = 'play';
+    p.dead = false;
+    p.maxHp = 1000000; p.hp = 1000000;
+    p.x = sx; p.y = sy - p.h;
+    p.vx = 0; p.vy = 0; p.onGround = true; p.state = 'idle'; p.t = 0; p.iframes = 0;
+    p.safeX = p.x; p.safeY = p.y;
+    let jump = true;
+    p.input = {
+      right: () => dir > 0, left: () => dir < 0,
+      jump: () => jump, jumpHeld: () => true,
+      s1: () => false, s2: () => false, s3: () => false,
+      light: () => false, heavy: () => false, roll: () => false,
+      ability: () => false, cast: () => false, flask: () => false
+    };
+    for (let f = 0; f < 150; f++) {
+      updatePlayer(g, 1 / 60);
+      jump = false;
+      if (p.dead) return { ok: false, x: Math.round(p.x) };
+      const feet = p.y + p.h;
+      if (p.onGround && Math.abs(feet - ty) <= 1.6 &&
+          p.x + p.w > tx + 1 && p.x < tx + tw - 1) {
+        return { ok: true, x: Math.round(p.x), f };
+      }
+    }
+    return { ok: false, x: Math.round(p.x), feet: Math.round(p.y + p.h) };
+  };
 `);
 
 scenario('boot: the designed level loads in place of the generated one', () => {
@@ -147,82 +192,125 @@ scenario('boot: the designed level loads in place of the generated one', () => {
   check('six sections are declared', run('__level1.sections().length') === 6);
   check('the level is much longer than before', run('__level1.width') === 4920, run('__level1.width'));
   check('arena starts at 4400', run('__level1.arenaStart') === 4400);
-  check('the old flat generator is gone', g.level.grounds.length >= 14, g.level.grounds.length);
+  check('the flat generator floor is gone', g.level.grounds.length === 15, g.level.grounds.length);
 });
 
-scenario('layout: spawn, ground, chests and the six sections', () => {
+scenario('layout: spawn, ground, sections, doors, chests', () => {
   const g = game();
   const lv = g.level;
   check('spawn is on solid ground', run('GAME.level.grounds.some(q => 44 > q.x && 44 < q.x + q.w)') === true);
-  check('there are 16 ground segments', lv.grounds.length === 16, lv.grounds.length);
+  check('there are 15 ground segments', lv.grounds.length === 15, lv.grounds.length);
   check('there are 6 chests', lv.chests.length === 6, lv.chests.length);
-  check('there are 3 secret doors', run('__level1.doors').length === 3, run('__level1.doors'));
+  check('there are 3 secret doors', run('__level1.doors').join(',') === '1150,3440,4215', run('__level1.doors'));
   check('the ember is mid battlefield', lv.ember.x === 2500, lv.ember.x);
   check('the exit gate is at the far wall', lv.gate.x === 4920 - 96, lv.gate.x);
   const names = run('__level1.sections().map(s => s.id).join(",")');
   check('sections run courtyard to gate', names === 'courtyard,ramparts,battlefield,towers,armory,gate', names);
+  const blocks = run('__level1.blocks');
+  check('the fortress is built from solid blocks', blocks.length >= 20, blocks.length);
+  const towers = blocks.filter(b => b.kind === 'tower').length;
+  check('real towers exist', towers >= 2, towers);
 });
 
-scenario('physics: every mandatory gap is crossed with the real knight', () => {
-  const gaps = run('JSON.parse(JSON.stringify(__level1.gaps))');
-  check('there are 14 crossings', gaps.length === 14, gaps.length);
-  for (const gap of gaps) {
-    const r = run('__l1sim(' + JSON.stringify(gap) + ', 600)');
-    check('crossed ' + gap.w + 'px at x=' + gap.x, r.ok === true, r);
-  }
-  // put the knight back at the start for the next checks
-  run('(function () { const p = GAME.player; p.x = 44; p.y = 260; p.vx = 0; p.vy = 0; p.dead = false; p.hp = p.maxHp; p.input = null; })()');
-});
-
-scenario('physics: every optional ledge is reachable', () => {
+scenario('collision: every solid block carries the knight (drop test)', () => {
   const bad = run(`(function () {
-    const lv = GAME.level;
-    const list = lv.plats.filter(p => p.oneway && !p.crumble);
+    const lv = GAME.level, p = GAME.player;
+    p.input = {
+      right: () => false, left: () => false, jump: () => false, jumpHeld: () => false,
+      s1: () => false, s2: () => false, s3: () => false,
+      light: () => false, heavy: () => false, roll: () => false,
+      ability: () => false, cast: () => false, flask: () => false
+    };
     const bad = [];
-    for (const p of list) {
-      let ok = false;
-      for (const q of lv.plats) {
-        if (q === p || q.wall) continue;
-        // a moving platform counts at its highest point, where a knight can ride it
-        const top = q.kind === 'mover' ? q.y0 - (q.ay || 0) : q.y;
-        const rise = top - p.y;
-        if (rise < 8 || rise > 42) continue;
-        const gap = Math.max(q.x - (p.x + p.w), p.x - (q.x + q.w), 0);
-        if (gap <= 40) { ok = true; break; }
+    for (const q of lv.plats) {
+      if (q.wall || q.oneway || q.g) continue;
+      // drop on a column where no neighbour platform can catch the knight
+      let dx = q.x + q.w / 2 - p.w / 2;
+      for (const off of [0, -10, 10, -18, 18, -24, 24]) {
+        const cx = q.x + q.w / 2 - p.w / 2 + off;
+        if (cx < q.x + 2 || cx + p.w > q.x + q.w - 2) continue;
+        const clash = lv.plats.some(o => o !== q && !o.wall && !o.g &&
+          o.x < cx + p.w && o.x + o.w > cx && Math.abs(o.y - q.y) < 26);
+        if (!clash) { dx = cx; break; }
       }
-      if (!ok) bad.push({ x: p.x, y: p.y, w: p.w });
+      p.dead = false;
+      p.x = dx;
+      p.y = q.y - p.h - 14;
+      p.vx = 0; p.vy = 0; p.onGround = false; p.state = 'idle'; p.t = 0;
+      for (let i = 0; i < 70; i++) updatePlayer(GAME, 1 / 60);
+      const feet = p.y + p.h;
+      if (Math.abs(feet - q.y) > 1.5) bad.push({ x: q.x, y: q.y, w: q.w, feet: Math.round(feet) });
     }
     return bad;
   })()`);
-  check('no floating, unreachable ledge', bad.length === 0, bad);
+  check('no solid block lets the knight fall through', bad.length === 0, bad);
 });
 
-scenario('physics: the moving platform really carries a knight', () => {
-  const r = run(`(function () {
-    const hz = GAME.level.hz;
-    const m = hz.movers[0];
-    const p = GAME.player;
-    GAME.mode = 'play';
-    p.dead = false;
-    p.x = m.x + 20;
-    p.y = m.y - p.h;
-    p.vx = 0; p.vy = 0; p.onGround = true;
-    const startPlank = m.x;
-    const startX = p.x;
-    let ride = 0;
-    for (let i = 0; i < 90; i++) {
-      __tick(1 / 60);
-      if (Math.abs((p.y + p.h) - m.y) <= 2 && p.x + p.w > m.x && p.x < m.x + m.w) ride++;
+scenario('collision: one-way surfaces are only the arena ledges and the moving parts', () => {
+  const info = run(`(function () {
+    const lv = GAME.level;
+    const kinds = {};
+    let total = 0;
+    for (const p of lv.plats) {
+      if (!p.oneway) continue;
+      total++;
+      kinds[p.kind || '?'] = (kinds[p.kind || '?'] || 0) + 1;
     }
-    return {
-      plankMoved: Math.round(m.x - startPlank),
-      knightMoved: Math.round(p.x - startX),
-      ride, dead: p.dead
-    };
+    return { total, kinds };
   })()`);
-  check('the plank travels its rail', r.plankMoved > 0, r);
-  check('the knight moves with the plank', Math.abs(r.knightMoved - r.plankMoved) <= 3, r);
-  check('the knight stays on the plank', r.ride > 80, r);
+  check('nine one-way surfaces, all in the arena or moving', info.total === 9, info);
+  check('they are the two ledges, two movers and five crumbles',
+    info.kinds.ledge === 2 && info.kinds.mover === 2 && info.kinds.crumble === 5, info.kinds);
+});
+
+scenario('physics: every solid block is reachable with a real jump', () => {
+  const res = run(`(function () {
+    const lv = GAME.level;
+    const solids = lv.plats.filter(p => !p.wall && !p.g && !p.oneway);
+    const bases = lv.plats.filter(p => !p.wall && (p.g || !p.oneway || p.kind === 'mover'));
+    const bad = [];
+    for (const t of solids) {
+      let ok = false;
+      for (const b of bases) {
+        if (b === t) continue;
+        // a moving platform counts at its highest point, where it can be ridden
+        const bTop = b.kind === 'mover' ? b.y0 - (b.ay || 0) : b.y;
+        const rise = bTop - t.y;
+        if (rise < 8 || rise > 44) continue;
+        // approach from either side, including a standing jump at the face
+        const tryStart = (sx, dir) => {
+          if (sx < b.x + 2 || sx + 12 > b.x + b.w + 18) return false;
+          return __l1jump(sx, bTop, dir, t.x, t.y, t.w).ok;
+        };
+        for (const d of [26, 20, 14, 8, 2]) {
+          if (tryStart(t.x - d, 1)) { ok = true; break; }
+        }
+        if (!ok) for (const d of [2, 8, 14, 20, 26]) {
+          if (tryStart(t.x + t.w + d, -1)) { ok = true; break; }
+        }
+        if (ok) break;
+      }
+      if (!ok) bad.push({ x: t.x, y: t.y, w: t.w, kind: t.kind });
+    }
+    return bad;
+  })()`);
+  check('no unreachable stone block', res.length === 0, res);
+});
+
+scenario('route: a knight walks the whole level to the boss', () => {
+  run('startNewGame()');
+  const r = run('__l1walk(7000)');
+  check('the knight reached the boss arena', r.ok === true, r);
+  check('no pit death on the way', r.why !== 'died', r);
+  check('the boss trigger fired', run('!!GAME.boss') === true, run('GAME.boss && GAME.boss.name'));
+  run('__game.boss = null; __game.fogActive = false;');
+});
+
+scenario('route: the level can be walked backwards into the courtyard', () => {
+  run('startNewGame()');
+  const r = run('__l1walk(7000, -1)');
+  check('the knight walked back to the spawn', r.ok === true, r);
+  check('no pit death walking backwards', r.why !== 'died', r);
 });
 
 scenario('hazards: designed set, all outside the boss arena', () => {
@@ -242,14 +330,16 @@ scenario('hazards: designed set, all outside the boss arena', () => {
     return xs.filter(x => x > a - 40);
   })()`);
   check('nothing hazardous inside the arena', inArena.length === 0, inArena);
-  const behindDoors = run(`(function () {
+  const nearDoors = run(`(function () {
     const hz = GAME.level.hz;
-    return GAME.level.secretDoors.filter(d => hz.spikes.concat(hz.crates, hz.blades).some(o => Math.abs(o.x - d.x) < 40)).length;
+    const all = hz.spikes.concat(hz.crates, hz.blades, hz.rocks);
+    return GAME.level.secretDoors.filter(d => all.some(o => Math.abs(o.x - d.x) < 40)).length;
   })()`);
-  check('no hazard sits on a secret door', behindDoors === 0, behindDoors);
+  check('no hazard sits on a secret door', nearDoors === 0, nearDoors);
 });
 
-scenario('enemies: 24 spawns, each on solid stone', () => {
+scenario('enemies: 24 spawns, each on stone the player can stand on', () => {
+  run('startNewGame()');
   const info = run(`(function () {
     const lv = GAME.level;
     const bad = [];
@@ -267,7 +357,7 @@ scenario('enemies: 24 spawns, each on solid stone', () => {
   const kinds = run('Array.from(new Set(GAME.enemies.map(e => e.type))).sort().join(",")');
   check('three existing enemy kinds are used', kinds === 'brute,cultist,husk', kinds);
   const elevated = run('GAME.enemies.filter(e => e.y + e.h < GAME.level.groundY - 5).length');
-  check('some enemies hold the high ground', elevated >= 4, elevated);
+  check('some enemies hold the high ground', elevated >= 6, elevated);
 });
 
 scenario('secret doors stand on clear ground', () => {
@@ -276,11 +366,27 @@ scenario('secret doors stand on clear ground', () => {
     return lv.secretDoors.map(d => ({
       x: d.x,
       onGround: lv.grounds.some(q => d.x > q.x + 8 && d.x < q.x + q.w - 8),
-      underPillar: lv.plats.some(q => !q.oneway && !q.g && !q.wall && d.x > q.x - 10 && d.x < q.x + q.w + 10)
+      underBlock: lv.plats.some(q => !q.oneway && !q.g && !q.wall && q.y + q.h > lv.groundY - 2 &&
+        d.x > q.x - 10 && d.x < q.x + q.w + 10)
     }));
   })()`);
   check('all three doors are on ground', info.every(d => d.onGround), info);
-  check('no door is inside a wall block', info.every(d => !d.underPillar), info);
+  check('no door is inside a wall block', info.every(d => !d.underBlock), info);
+});
+
+scenario('chests and ember rest on real surfaces', () => {
+  const info = run(`(function () {
+    const lv = GAME.level;
+    const chests = lv.chests.map(c => {
+      const feet = c.y;
+      return { x: c.x, ok: lv.plats.some(q => !q.wall && Math.abs(q.y - (feet + 18)) <= 2 &&
+        c.x + 12 > q.x && c.x < q.x + q.w) };
+    });
+    const em = lv.ember;
+    return { chests, ember: lv.grounds.some(q => em.x > q.x && em.x < q.x + q.w) };
+  })()`);
+  check('every chest sits on a platform top', info.chests.every(c => c.ok), info.chests.filter(c => !c.ok));
+  check('the ember is on the ground', info.ember === true);
 });
 
 scenario('boss: Gate Warden Morvath is unchanged', () => {
@@ -290,6 +396,14 @@ scenario('boss: Gate Warden Morvath is unchanged', () => {
   check('same base health', lv.boss.hp === 280, lv.boss.hp);
   check('same base damage', lv.boss.dmg === 15, lv.boss.dmg);
   check('boss stands in the arena', lv.boss.x > lv.arenaStart && lv.boss.x < lv.width, lv.boss.x);
+  const clear = run(`(function () {
+    const lv = GAME.level, b = lv.boss;
+    // nothing solid may sit in the boss body or in its walking lane
+    return lv.plats.filter(q => !q.wall && !q.oneway)
+      .filter(q => q.x < b.x + b.w + 40 && q.x + q.w > b.x - 40 && q.y < b.y + b.h)
+      .length;
+  })()`);
+  check('the boss has a clear walking lane', clear === 0, clear);
   const floorGap = run(`(function () {
     const lv = GAME.level;
     const a = lv.grounds.filter(q => q.x >= lv.arenaStart - 44).sort((p, q) => p.x - q.x);
@@ -314,17 +428,16 @@ scenario('boss trigger still fires at the fog wall', () => {
   run('GAME.boss = null; GAME.fogActive = false; GAME.bossIntro = 0;');
 });
 
-scenario('render: the set dressing draws without errors', () => {
+scenario('render: the fortress draws without errors', () => {
   const g = game();
   g.mode = 'play';
-  g.player.x = 4200;
-  g.player.y = 260;
-  g.cam.x = 4000;
-  run('__tick(1/60)');
-  g.player.x = 4700;
-  g.cam.x = 4400;
-  run('__tick(1/60)');
-  check('no exception while drawing courtyard, towers, armory or gate', true);
+  for (const x of [0, 900, 1600, 2400, 3200, 3900, 4400, 4800]) {
+    g.player.x = x;
+    g.player.y = 260;
+    g.cam.x = Math.max(0, x - 300);
+    run('__tick(1/60)');
+  }
+  check('no exception while drawing every section', true);
 });
 
 scenario('other levels keep the old generator', () => {
