@@ -1,390 +1,489 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-<meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-title" content="Hollow Vigil" />
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta name="theme-color" content="#07080c" />
-<meta name="description" content="Hollow Vigil - a hard souls-like side-scroller. 13 levels, a boss at the end of each. Your gear is never lost." />
-<link rel="manifest" href="manifest.webmanifest" />
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-<link rel="apple-touch-icon" href="icons/icon-192.png" />
-<title>Hollow Vigil</title>
-<style>
-  :root {
-    color-scheme: dark;
-    --btn: clamp(58px, 15vmin, 76px);
-    --gap: clamp(18px, 4.2vmin, 26px);
-    --edge: max(14px, env(safe-area-inset-bottom));
-    --side: max(14px, env(safe-area-inset-left));
-    --top: max(8px, env(safe-area-inset-top));
+/* Hollow Vigil: the abduction.
+   One run in a hundred, a light takes the knight off the road.
+   He wakes on a grey ship, full of grey aliens. Their queen holds the bridge.
+   Beat her and the ship gives up a laser sword, then puts him back where the
+   beam found him. */
+
+(function () {
+  'use strict';
+  if (typeof GAME === 'undefined' || typeof loadLevel !== 'function') return;
+  if (typeof createBoss !== 'function' || typeof proj !== 'function') return;
+
+  const CHANCE = 0.01;        // one run in a hundred
+  const SHIP_NAME = 'The Alien Ship';
+
+  let inUfo = false;
+  let back = null;            // where the beam took the knight
+  let queen = null;           // the queen while she fights
+
+  function say(s) {
+    try { sfx(s); } catch (e) { /* no audio */ }
   }
 
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-
-  html, body {
-    margin: 0;
-    padding: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    position: fixed;
-    inset: 0;
-    overscroll-behavior: none;
-    touch-action: none;
-    -webkit-user-select: none;
-    user-select: none;
-    -webkit-touch-callout: none;
-    background: #05060a;
-    color: #c3cad8;
-    font-family: "Courier New", monospace;
+  function banner(t, sub, c) {
+    GAME.banner = { text: t, sub: sub || '', t: 3.6, color: c || '#9fe8c8' };
   }
 
-  body {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: radial-gradient(circle at 50% 18%, #191a24 0%, #05060a 66%);
+  // ---------------------------------------------------------------- the ship
+  function shipLevel(g) {
+    const groundY = 300;
+    const width = 2200;
+    const arenaW = 520;
+    const arenaStart = width - arenaW;
+    const plats = [{ x: -80, y: -400, w: 80, h: H + 800, wall: true }];
+    const floor = { x: 0, y: groundY, w: arenaStart - 40, h: 74, g: true };
+    plats.push(floor);
+    const arenaFloor = { x: arenaStart - 40, y: groundY, w: arenaW + 180, h: 74, g: true };
+    plats.push(arenaFloor);
+    for (const px of [280, 760, 1180, 1520]) {
+      plats.push({ x: px, y: 258, w: 96, h: 14, oneway: true });
+    }
+    plats.push({ x: arenaStart + 40, y: 250, w: 100, h: 14, oneway: true });
+    plats.push({ x: arenaStart + 360, y: 250, w: 100, h: 14, oneway: true });
+    plats.push({ x: width + 40, y: -400, w: 80, h: H + 800, wall: true });
+
+    return {
+      index: g.levelIndex,
+      def: {
+        name: SHIP_NAME,
+        sky: ['#080c18', '#131a30'],
+        far: '#101828', mid: '#1a2438',
+        stone: '#46536b', stoneDark: '#232c3e', top: '#8fa8c8',
+        accent: '#9fe8c8'
+      },
+      width, arenaStart, arenaW, groundY,
+      plats, grounds: [floor, arenaFloor], deco: [],
+      spawn: { x: 44, y: groundY - 40 },
+      ember: { x: 1000, y: groundY - 24, used: false },
+      chests: [],
+      gate: { x: width - 96, y: groundY - 78 },
+      gateOpen: false,
+      boss: {
+        name: 'The Alien Queen', ai: 'lord', color: '#9fe8c8',
+        hp: 620 + g.levelIndex * 40, dmg: 20 + g.levelIndex,
+        w: 56, h: 66, x: arenaStart + 300, y: groundY - 66, queen: true
+      }
+    };
   }
 
-  #frame {
-    position: relative;
-    width: min(100vw, calc(100dvh * 16 / 9));
-    aspect-ratio: 16 / 9;
-    max-height: 100dvh;
-    box-shadow: 0 0 0 1px #0b0d13, 0 20px 60px rgba(0, 0, 0, 0.8);
-    overflow: hidden;
+  function greys(lv, g) {
+    const spots = [380, 620, 880, 1120, 1360, 1540];
+    const list = [];
+    for (let i = 0; i < spots.length; i++) {
+      const e = createEnemy(i % 3 === 2 ? 'brute' : 'husk', spots[i], lv.groundY, g.levelIndex);
+      e.grey = true;
+      e.hp = Math.round(e.hp * 1.15);
+      e.maxHp = e.hp;
+      e.gold = 7 + i;
+      list.push(e);
+    }
+    return list;
   }
 
-  #game {
-    display: block;
-    width: 100%;
-    height: 100%;
-    image-rendering: pixelated;
-    image-rendering: crisp-edges;
-    background: #0a0b10;
-    touch-action: none;
-    cursor: crosshair;
+  // ---------------------------------------------------------------- the trip
+  function enterUfo(g) {
+    if (inUfo || !g || !g.run || !g.player || !g.level) return false;
+    if (window.__ufo && window.__ufo.disabled) return false;
+    const p = g.player;
+    back = {
+      level: g.level, index: g.levelIndex, boss: g.boss, bossDefeated: g.bossDefeated,
+      enemies: g.enemies, corpses: g.corpses, x: p.x, y: p.y, cam: g.cam.x
+    };
+    const lv = shipLevel(g);
+    g.level = lv;
+    g.enemies = greys(lv, g);
+    g.projectiles = [];
+    g.particles = [];
+    g.boss = null;
+    queen = null;
+    g.bossDefeated = false;
+    g.fogActive = false;
+    g.bossIntro = 0;
+    p.dead = false;
+    p.x = lv.spawn.x;
+    p.y = lv.spawn.y;
+    p.vx = 0;
+    p.vy = 0;
+    p.state = 'idle';
+    p.t = 0;
+    p.iframes = 2;
+    p.safeX = p.x;
+    p.safeY = p.y;
+    g.cam.x = 0;
+    g.shake = 8;
+    inUfo = true;
+    banner('A LIGHT TAKES YOU', 'A GREY SHIP  ·  KILL THE QUEEN TO GO HOME', '#9fe8c8');
+    say('boss');
+    return true;
   }
 
-  /* ---------- overlay controls ---------- */
-  .pad {
-    position: absolute;
-    inset: 0;
-    display: none;
-    pointer-events: none;
-    z-index: 12;
+  function leaveUfo(g) {
+    if (!inUfo) return false;
+    const s = back;
+    inUfo = false;
+    back = null;
+    queen = null;
+    const p = g.player;
+    if (s) {
+      g.level = s.level;
+      g.levelIndex = s.index;
+      g.boss = s.boss;
+      g.bossDefeated = s.bossDefeated;
+      g.enemies = s.enemies.filter(e => !e.dead);
+      g.corpses = s.corpses;
+      g.projectiles = [];
+      g.particles = [];
+      p.dead = false;
+      p.x = s.x;
+      p.y = s.y;
+      p.vx = 0;
+      p.vy = 0;
+      p.state = 'idle';
+      p.t = 0;
+      p.safeX = p.x;
+      p.safeY = p.y;
+      g.cam.x = clamp(s.cam, 0, Math.max(0, g.level.width - W));
+    }
+    p.iframes = 1.6;
+    g.shake = 0;
+    g.mode = 'play';
+    banner('THE SHIP LETS YOU GO', 'BACK WHERE THE BEAM TOOK YOU', '#9fe8c8');
+    say('level');
+    return true;
   }
-  body.has-touch[data-mode="play"] .pad { display: block; }
 
-  .cluster {
-    position: absolute;
-    bottom: var(--edge);
-    display: grid;
-    gap: var(--gap);
-    pointer-events: none;
+  // ---------------------------------------------------------------- the sword
+  function laserSword() {
+    return {
+      uid: ITEM_UID++, kind: 'weapon', rarity: 4, base: 'laserblade',
+      name: 'Laser Sword', dmg: 24, spd: 1.2, reach: 1.45
+    };
   }
-  .cluster.left {
-    left: var(--side);
-    grid-auto-flow: column;
-  }
-  .cluster.right {
-    right: max(14px, env(safe-area-inset-right));
-    grid-template-columns: repeat(3, var(--btn));
-    row-gap: calc(var(--gap) * 1.25);
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'laserblade', kind: 'weapon', name: 'Laser Sword', source: 'UFO CRASH',
+    desc: 'It hums. It cuts. Taken from the alien queen.', make: laserSword
+  });
+
+  function giveSword(g) {
+    if (!g || !g.run) return;
+    if (g.run.inventory.some(it => it && it.base === 'laserblade')) return;
+    const sword = laserSword();
+    g.run.inventory.push(sword);
+    g.run.equipped.weapon = sword;
+    refreshStats();
   }
 
-  /* portrait: the game band is short, so keep the pad in proportion */
-  @media (orientation: portrait) {
-    :root {
-      --btn: clamp(44px, 11.5vw, 58px);
-      --gap: clamp(12px, 3.2vw, 18px);
+  // the queen never reaches the normal boss path: no crown, no keeper, no extra
+  function finishQueen(g, b) {
+    b.hp = 0;
+    b.dead = true;
+    queen = null;
+    g.bossDefeated = true;
+    g.fogActive = false;
+    g.shake = 14;
+    spark(g, b.x + b.w / 2, b.y + b.h / 2, 60, '#9fe8c8', 260, 1.5);
+    spark(g, b.x + b.w / 2, b.y + b.h / 2, 30, '#ffffff', 190, 1.1);
+    say('bossdie');
+    const run = g.run;
+    run.boons.hp += 12;
+    run.boons.dmg += 1;
+    refreshStats();
+    if (g.player) {
+      g.player.hp = g.player.maxHp;
+      g.player.mp = g.player.maxMp;
+    }
+    g.level.gateOpen = true;
+    giveSword(g);
+    banner('THE QUEEN FALLS', 'LASER SWORD TAKEN  ·  THE BEAM AT THE END TAKES YOU HOME', '#9fe8c8');
+  }
+
+  const baseDamageBoss = damageBoss;
+  damageBoss = function (g, b, dmg, srcX, crit) {
+    if (b && b.queen && !b.dead && b.hp - dmg <= 0) {
+      finishQueen(g, b);
+      return;
+    }
+    baseDamageBoss(g, b, dmg, srcX, crit);
+  };
+
+  // ---------------------------------------------------------------- art
+  function drawGrey(g, e) {
+    const x = Math.round(e.x), y = Math.round(e.y);
+    const hurt = e.hurt > 0;
+    const skin = hurt ? '#ffffff' : '#b9c4bd';
+    const skinD = hurt ? '#ffffff' : '#93a199';
+    const step = e.state === 'idle' ? Math.sin(e.anim * 8) * 1.2 : 0;
+    // legs
+    rect(x + 4, y + 18 + step, 3, 8, skinD);
+    rect(x + 9, y + 18 - step, 3, 8, skinD);
+    // thin body
+    rect(x + 3, y + 8, 10, 12, skin);
+    rect(x + 3, y + 8, 10, 1, '#d8e2db');
+    // long arms
+    rect(x + 0, y + 9, 3, 9, skinD);
+    rect(x + 13, y + 9, 3, 9, skinD);
+    // long neck and big head
+    rect(x + 6, y + 6, 4, 3, skinD);
+    rect(x + 2, y - 3, 12, 10, skin);
+    rect(x + 2, y - 3, 12, 1, '#d8e2db');
+    // the black eyes, tilted
+    const f = e.face > 0 ? 1 : -1;
+    rect(x + 4 + (f > 0 ? 0 : 4), y + 1, 3, 3, '#0a0d14');
+    rect(x + 9 + (f > 0 ? 0 : 4), y + 1, 3, 3, '#0a0d14');
+    rect(x + 5 + (f > 0 ? 0 : 4), y + 2, 1, 1, '#2b3a4a');
+    rect(x + 10 + (f > 0 ? 0 : 4), y + 2, 1, 1, '#2b3a4a');
+    if (e.state === 'wind') {
+      ctx.globalAlpha = 0.18;
+      rect(x - 4, y - 6, e.w + 8, e.h + 8, '#9fe8c8');
+      ctx.globalAlpha = 1;
+    }
+    if (hurt) {
+      ctx.globalAlpha = 0.35;
+      rect(x, y, e.w, e.h, '#ffffff');
+      ctx.globalAlpha = 1;
     }
   }
 
-  .pad button, .hud-btn {
-    appearance: none;
-    -webkit-appearance: none;
-    margin: 0;
-    padding: 0;
-    border: 1px solid rgba(200, 215, 240, 0.22);
-    background: rgba(9, 12, 19, 0.55);
-    color: #dfe6f5;
-    font-family: inherit;
-    font-weight: bold;
-    border-radius: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
-    pointer-events: auto;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
+  function drawQueen(g, b) {
+    const x = Math.round(b.x), y = Math.round(b.y);
+    const hurt = b.hurt > 0;
+    const skin = hurt ? '#ffffff' : '#a9b8ae';
+    const dark = hurt ? '#ffffff' : '#7d8d84';
+    const robe = hurt ? '#ffffff' : '#2c3a44';
+    const f = b.face || 1;
+
+    // robe
+    rect(x + 6, y + 34, 44, 32, robe);
+    rect(x + 6, y + 34, 44, 3, hurt ? '#ffffff' : '#4a5c68');
+    rect(x + 14, y + 40, 28, 26, hurt ? '#ffffff' : '#1e2a32');
+    // shoulders and arms
+    rect(x + 0, y + 26, 12, 22, skin);
+    rect(x + 44, y + 26, 12, 22, skin);
+    rect(x + 0, y + 26, 12, 2, dark);
+    rect(x + 44, y + 26, 12, 2, dark);
+    // claw hands
+    rect(x - 2, y + 44, 6, 6, dark);
+    rect(x + 50, y + 44, 6, 6, dark);
+    // neck and huge head
+    rect(x + 22, y + 20, 12, 10, skin);
+    rect(x + 10, y + 2, 36, 22, skin);
+    rect(x + 10, y + 2, 36, 2, '#c8d8ce');
+    // black eyes
+    rect(x + 15, y + 8, 8, 7, '#07090f');
+    rect(x + 33, y + 8, 8, 7, '#07090f');
+    rect(x + 17, y + 10, 2, 2, '#7dffe0');
+    rect(x + 35, y + 10, 2, 2, '#7dffe0');
+    // mouth
+    rect(x + 24, y + 18, 8, 2, '#0a0d14');
+    // crown of bone
+    rect(x + 12, y - 2, 32, 4, hurt ? '#ffffff' : '#d8c9a8');
+    for (let k = 0; k < 5; k++) {
+      rect(x + 13 + k * 7, y - 8, 2, 7, hurt ? '#ffffff' : '#e8dcc0');
+      rect(x + 13 + k * 7, y - 9, 2, 1, hurt ? '#ffffff' : '#fff4d8');
+    }
+    // green glow behind the eyes and in the hands
+    if (!hurt) {
+      ctx.globalAlpha = 0.22;
+      rect(x + 14, y + 7, 10, 9, '#7dffe0');
+      rect(x + 32, y + 7, 10, 9, '#7dffe0');
+      ctx.globalAlpha = 0.16;
+      rect(x - 1, y + 28, 56, 24, '#7dffe0');
+      ctx.globalAlpha = 1;
+    }
+    if (hurt) {
+      ctx.globalAlpha = 0.35;
+      rect(x, y, b.w, b.h, '#ffffff');
+      ctx.globalAlpha = 1;
+    }
   }
 
-  .pad button {
-    width: var(--btn);
-    height: var(--btn);
-    font-size: calc(var(--btn) * 0.21);
-    letter-spacing: 0.5px;
-    line-height: 1;
-  }
-  .pad button.arrow { font-size: calc(var(--btn) * 0.4); }
-  .pad button.primary {
-    border-color: rgba(232, 189, 99, 0.45);
-    background: rgba(60, 44, 20, 0.55);
-    color: #ffe6b0;
-  }
-  .pad button.pressed,
-  .hud-btn.pressed {
-    background: rgba(232, 189, 99, 0.3);
-    border-color: rgba(232, 189, 99, 0.8);
-    transform: scale(0.94);
-  }
+  function drawShip(g) {
+    const grd = ctx.createLinearGradient(0, 0, 0, H);
+    grd.addColorStop(0, '#05070f');
+    grd.addColorStop(0.7, '#0d1424');
+    grd.addColorStop(1, '#070a12');
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, 0, W, H);
 
-  .hud-btn {
-    position: absolute;
-    top: var(--top);
-    height: 38px;
-    padding: 0 13px;
-    font-size: 11px;
-    display: none;
-    z-index: 14;
-    border-radius: 10px;
-  }
-  .hud-btn.pause { right: max(10px, env(safe-area-inset-right)); }
-  .hud-btn.menu { right: calc(max(10px, env(safe-area-inset-right)) + 62px); }
-  .hud-btn.spell { right: calc(max(10px, env(safe-area-inset-right)) + 142px); }
+    // stars
+    for (let i = 0; i < 60; i++) {
+      const x = ((i * 197 + 31) % (W + 20)) - 10;
+      const y = ((i * 71) % 210);
+      ctx.globalAlpha = 0.25 + ((i * 13) % 7) * 0.09;
+      rect(x - g.cam.x * 0.04 % W, y, 1, 1, '#dfe9ff');
+    }
+    ctx.globalAlpha = 1;
 
-  body.has-touch[data-mode="play"] .hud-btn.spell,
-  body.has-touch[data-mode="play"] .hud-btn.menu,
-  body.has-touch[data-mode="play"] .hud-btn.pause { display: flex; }
-  body.has-touch[data-mode="build"] .hud-btn.menu { display: flex; }
-  body.has-touch[data-mode="paused"] .hud-btn.pause { display: flex; }
+    // the planet below the ship
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = '#2b4a72';
+    ctx.beginPath();
+    ctx.arc(W * 0.24 - g.cam.x * 0.06, H + 60, 130, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#3f6a8a';
+    ctx.beginPath();
+    ctx.arc(W * 0.24 - g.cam.x * 0.06 + 14, H + 52, 118, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
 
-  /* sits in the empty band around the game, so it never covers a control */
-  #rotate {
-    position: fixed;
-    top: calc(env(safe-area-inset-top) + 10px);
-    left: 50%;
-    transform: translateX(-50%);
-    display: none;
-    padding: 6px 12px;
-    font-size: 11px;
-    letter-spacing: 1px;
-    color: #8b93a6;
-    background: rgba(8, 10, 16, 0.75);
-    border: 1px solid #232838;
-    border-radius: 999px;
-    z-index: 16;
-    pointer-events: none;
-  }
-  body.has-touch[data-mode="play"] #rotate { display: block; }
-  @media (orientation: landscape) {
-    #rotate { display: none !important; }
+    // hull ribs
+    for (let i = 0; i < 10; i++) {
+      const x = i * 260 - (g.cam.x * 0.5) % 260;
+      rect(x, 40, 10, g.level.groundY - 40, '#131c2e');
+      rect(x + 3, 40, 2, g.level.groundY - 40, '#223049');
+    }
+    // glowing strips
+    for (let i = 0; i < 8; i++) {
+      const x = i * 320 - (g.cam.x * 0.5) % 320;
+      rect(x, 96, 120, 3, 'rgba(125,255,224,0.22)');
+      rect(x, 104, 60, 1, 'rgba(125,255,224,0.12)');
+    }
+    // mist near the floor
+    const fog = ctx.createLinearGradient(0, g.level.groundY - 60, 0, g.level.groundY);
+    fog.addColorStop(0, 'rgba(125,255,224,0)');
+    fog.addColorStop(1, 'rgba(125,255,224,0.10)');
+    ctx.fillStyle = fog;
+    ctx.fillRect(0, g.level.groundY - 60, W, 60);
   }
 
-  /* ---------- home screen app ---------- */
-  #install {
-    position: absolute;
-    top: var(--top);
-    left: var(--side);
-    z-index: 15;
-    height: 34px;
-    padding: 0 13px;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    font-family: inherit;
-    font-size: 11px;
-    font-weight: bold;
-    letter-spacing: 1px;
-    color: #ffe6b0;
-    background: rgba(60, 44, 20, 0.62);
-    border: 1px solid rgba(232, 189, 99, 0.55);
-    border-radius: 10px;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
-    touch-action: manipulation;
-  }
-  #install.show { display: flex; }
-  #install:active { transform: scale(0.95); }
-  /* never sit on top of the health bar while playing */
-  body[data-mode="play"] #install { display: none !important; }
+  const baseDrawBackground = drawBackground;
+  drawBackground = function (g) {
+    if (!inUfo) { baseDrawBackground(g); return; }
+    drawShip(g);
+  };
 
-  #hint {
-    position: absolute;
-    left: 50%;
-    bottom: calc(var(--edge) + 4px);
-    transform: translateX(-50%);
-    max-width: 88%;
-    padding: 7px 12px;
-    font-size: 11px;
-    line-height: 1.4;
-    letter-spacing: 0.5px;
-    text-align: center;
-    color: #cfd6e6;
-    background: rgba(8, 10, 16, 0.88);
-    border: 1px solid #232838;
-    border-radius: 10px;
-    z-index: 17;
-    display: none;
-  }
-  #hint.show { display: block; }
+  const baseDrawEnemy = drawEnemy;
+  drawEnemy = function (g, e) {
+    if (e && e.grey) { drawGrey(g, e); return; }
+    baseDrawEnemy(g, e);
+  };
 
-</style>
-</head>
-<body>
-  <div id="frame">
-    <canvas id="game" width="640" height="360" tabindex="0"></canvas>
+  const baseDrawBoss = drawBoss;
+  drawBoss = function (g, b) {
+    if (b && b.queen) { if (!b.dead) drawQueen(g, b); return; }
+    baseDrawBoss(g, b);
+  };
 
-    <button class="hud-btn spell" id="btn-spell" aria-label="Cycle spell">SPELL</button>
-    <button class="hud-btn menu" id="btn-menu" aria-label="Armaments">MENU</button>
-    <button class="hud-btn pause" id="btn-pause" aria-label="Pause">II</button>
+  // the laser sword glows in the hand, over the thin blade the game draws
+  const baseDrawPlayer = drawPlayer;
+  drawPlayer = function (g, p) {
+    baseDrawPlayer(g, p);
+    if (!p || p.dead) return;
+    const w = g.run && g.run.equipped ? g.run.equipped.weapon : null;
+    if (!w || w.base !== 'laserblade') return;
+    const L = Math.max(14, 18 * g.stats.reach);
+    let rot = -1.35;
+    let hx = 11, hy = 12;
+    if (p.state === 'attack') {
+      const prog = clamp(p.t / p.dur, 0, 1);
+      hx = 10;
+      rot = lerp(-1.5, 1.35, prog);
+    }
+    ctx.save();
+    ctx.translate(Math.round(p.x) + (p.face > 0 ? 0 : p.w), Math.round(p.y));
+    ctx.scale(p.face, 1);
+    ctx.save();
+    ctx.translate(hx, hy);
+    ctx.rotate(rot);
+    ctx.globalAlpha = 0.28;
+    rect(2, -3, L + 4, 6, '#7dffe0');
+    ctx.globalAlpha = 1;
+    rect(2, -2, 3, 4, '#2c3140');
+    rect(4, -1, L, 2, '#c8fff0');
+    rect(4, -2, L, 1, '#ffffff');
+    rect(4, 1, L, 1, '#7dffe0');
+    ctx.restore();
+    ctx.restore();
+  };
 
-    <div class="pad" aria-hidden="true">
-      <div class="cluster left">
-        <button class="arrow" id="btn-left" aria-label="Move left">&#9664;</button>
-        <button class="arrow" id="btn-right" aria-label="Move right">&#9654;</button>
-      </div>
-      <div class="cluster right">
-        <button id="btn-roll" aria-label="Dodge roll">ROLL</button>
-        <button id="btn-cast" aria-label="Cast spell or shoot">CAST</button>
-        <button id="btn-flask" aria-label="Drink flask">FLASK</button>
-        <button id="btn-jump" aria-label="Jump">JUMP</button>
-        <button class="primary" id="btn-attack" aria-label="Attack">ATTACK</button>
-        <button id="btn-use" aria-label="Interact">USE</button>
-      </div>
-    </div>
+  // ---------------------------------------------------------------- hooks
+  const baseCreateBoss = createBoss;
+  createBoss = function (def, level) {
+    const b = baseCreateBoss(def, level);
+    if (def && def.name === 'The Alien Queen') {
+      b.queen = true;
+      queen = b;
+    }
+    return b;
+  };
 
-    <button id="install" type="button" aria-label="Install Hollow Vigil">&#8681; INSTALL</button>
-    <div id="hint" role="button" tabindex="0">Install: tap Share, then &#8220;Add to Home Screen&#8221;</div>
-  </div>
-
-  <div id="rotate">&#8635; rotate to landscape</div>
-
-  <script src="js/core.js"></script>
-  <script src="js/items.js"></script>
-  <script src="js/world.js"></script>
-  <script src="js/entities.js"></script>
-  <script src="js/pit.js"></script>
-  <script src="js/main.js"></script>
-  <script src="js/terrain.js"></script>
-  <script src="js/art.js"></script>
-  <script src="js/art2.js"></script>
-  <script src="js/weaponskin.js"></script>
-  <script src="js/art3.js"></script>
-  <script src="js/itemart.js"></script>
-  <script src="js/packs.js"></script>
-  <script src="js/shop.js"></script>
-  <script src="js/bosshud.js"></script>
-  <script src="js/touch.js"></script>
-  <script src="js/keymap.js"></script>
-  <script src="js/menu.js"></script>
-  <script src="js/runs.js"></script>
-  <script src="js/theme.js"></script>
-  <script src="js/pc.js"></script>
-  <script src="js/gamepad.js"></script>
-  <script src="js/rift.js"></script>
-  <script src="js/past.js"></script>
-  <script src="js/firearms.js"></script>
-  <script src="js/terminator.js"></script>
-  <script src="js/backdrops.js"></script>
-  <script src="js/spells.js"></script>
-  <script src="js/heaven.js"></script>
-  <script src="js/valhalla.js"></script>
-  <script src="js/quips.js"></script>
-  <script src="js/helmets.js"></script>
-  <script src="js/name.js"></script>
-  <script src="js/save.js"></script>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="js/coop.js"></script>
-  <script src="js/party4.js"></script>
-  <script src="js/hazards.js"></script>
-  <script src="js/summon.js"></script>
-  <script src="js/companionhp.js"></script>
-  <script src="js/devmenu.js"></script>
-  <script src="js/eventtest.js"></script>
-  <script src="js/padtype.js"></script>
-  <script>
-    // The event diagnostic must wrap every event module, and those modules are
-    // added after the page is parsed: it loads last, when the page is ready.
-    (function () {
-      function add() {
-        try {
-          if (document.querySelector('script[src="js/eventdiag.js"]')) return;
-          var s = document.createElement('script');
-          s.src = 'js/eventdiag.js';
-          document.body.appendChild(s);
-        } catch (e) { /* no page */ }
+  const baseUpdateBoss = updateBoss;
+  updateBoss = function (g, b, dt) {
+    if (b && b.queen && !b.dead) {
+      b.acidT = (b.acidT === undefined ? 2 : b.acidT) - dt;
+      if (b.acidT <= 0 && b.state !== 'intro') {
+        b.acidT = b.enraged ? 1.4 : 2.1;
+        bossFan(g, b, b.enraged ? 5 : 3, 0.28, 260);
+        say('cast');
       }
-      if (document.readyState === 'complete') add();
-      else window.addEventListener('load', add);
-    })();
-  </script>
+    }
+    baseUpdateBoss(g, b, dt);
+  };
 
-  <script>
-    // Home screen app: install button, iPhone hint, offline cache.
-    (function () {
-      var installBtn = document.getElementById('install');
-      var hint = document.getElementById('hint');
-      var installPrompt = null;
-
-      window.addEventListener('beforeinstallprompt', function (e) {
-        e.preventDefault();
-        installPrompt = e;
-        if (installBtn) installBtn.classList.add('show');
-      });
-
-      window.addEventListener('appinstalled', function () {
-        installPrompt = null;
-        if (installBtn) installBtn.classList.remove('show');
-        if (hint) hint.classList.remove('show');
-      });
-
-      if (installBtn) {
-        installBtn.addEventListener('click', function () {
-          if (!installPrompt) return;
-          installPrompt.prompt();
-          installPrompt.userChoice.then(function () {
-            installPrompt = null;
-            installBtn.classList.remove('show');
-          }).catch(function () {});
-        });
+  const baseUpdate = update;
+  update = function (dt) {
+    const g = GAME;
+    if (inUfo && g.mode === 'play' && g.level && g.level.gateOpen && g.player && typeof K !== 'undefined' && K.interact()) {
+      const gate = g.level.gate;
+      if (Math.abs(gate.x - (g.player.x + g.player.w / 2)) < 48) {
+        leaveUfo(g);
+        endFrameInput();
+        baseUpdate(dt);
+        return;
       }
+    }
+    baseUpdate(dt);
+  };
 
-      function installed() {
-        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
-          || window.navigator.standalone === true;
-      }
+  const baseLoadLevel = loadLevel;
+  loadLevel = function (i, fresh) {
+    inUfo = false;
+    back = null;
+    queen = null;
+    baseLoadLevel(i, fresh);
+    const g = GAME;
+    if (!g.run || !g.player) return;
+    // the beam only finds you on the road: level 1 may be the Old West
+    if (i < 1) return;
+    if (!g.run.ufoPlan) {
+      g.run.ufoPlan = {
+        hit: Math.random() < ngChance(CHANCE),
+        at: 1 + Math.floor(Math.random() * 12),
+        fired: false
+      };
+    }
+    const plan = g.run.ufoPlan;
+    // an "armed" plan only means something while the scheduler still holds it
+    if (plan.armed && !(window.__kidnap && window.__kidnap.pending && window.__kidnap.pending.id === 'ufo')) plan.armed = false;
+    if (!plan.hit || plan.fired || plan.armed || plan.at !== i) return;
+    if (window.__ufo && window.__ufo.disabled) return;
+    // one event at a time: wait for the next level if another world is open
+    if (window.__rift && window.__rift.active) { plan.at = i + 1; return; }
+    if (window.__past && window.__past.active) { plan.at = i + 1; return; }
+    if (window.__hunter && window.__hunter.active) { plan.at = i + 1; return; }
+    if (window.__pirates && window.__pirates.active) { plan.at = i + 1; return; }
+    if (window.__hell && window.__hell.active) { plan.at = i + 1; return; }
+    if (window.__dragon && window.__dragon.active) { plan.at = i + 1; return; }
+    if (window.__valhalla && window.__valhalla.stage) { plan.at = i + 1; return; }
+    // the roll already happened; the beam now waits for an ordinary walk
+    if (window.__kidnap && window.__kidnap.arm) {
+      plan.armed = true;
+      if (!window.__kidnap.arm('ufo', g)) { plan.armed = false; plan.at = i + 1; }
+      return;
+    }
+    plan.fired = true;
+    enterUfo(g);
+  };
 
-      // iPhone and iPad have no install prompt: point at the Share sheet, once.
-      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
-      if (hint && ios && !installed()) {
-        var seen = true;
-        try { seen = localStorage.getItem('hv-install-hint') === '1'; } catch (err) {}
-        if (!seen) {
-          setTimeout(function () { hint.classList.add('show'); }, 2500);
-          setTimeout(function () { hint.classList.remove('show'); }, 16000);
-          hint.addEventListener('click', function () {
-            hint.classList.remove('show');
-            try { localStorage.setItem('hv-install-hint', '1'); } catch (err) {}
-          });
-        }
-      }
-
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', function () {
-          navigator.serviceWorker.register('sw.js').catch(function () {});
-        });
-      }
-    })();
-  </script>
-</body>
-</html>
+  window.__ufo = {
+    get chance() { return CHANCE; },
+    get active() { return inUfo; },
+    get plan() { return GAME.run && GAME.run.ufoPlan; },
+    get back() { return back ? { index: back.index, x: back.x, y: back.y } : null; },
+    get level() { return GAME.level && GAME.level.def && GAME.level.def.name; },
+    get queen() { return !!(GAME.boss && GAME.boss.queen && !GAME.boss.dead); },
+    get sword() { return !!(GAME.run && GAME.run.inventory.some(it => it && it.base === 'laserblade')); },
+    enter: () => enterUfo(GAME),
+    leave: () => leaveUfo(GAME)
+  };
+})();

@@ -1,390 +1,636 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-<meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-title" content="Hollow Vigil" />
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta name="theme-color" content="#07080c" />
-<meta name="description" content="Hollow Vigil - a hard souls-like side-scroller. 13 levels, a boss at the end of each. Your gear is never lost." />
-<link rel="manifest" href="manifest.webmanifest" />
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-<link rel="apple-touch-icon" href="icons/icon-192.png" />
-<title>Hollow Vigil</title>
-<style>
-  :root {
-    color-scheme: dark;
-    --btn: clamp(58px, 15vmin, 76px);
-    --gap: clamp(18px, 4.2vmin, 26px);
-    --edge: max(14px, env(safe-area-inset-bottom));
-    --side: max(14px, env(safe-area-inset-left));
-    --top: max(8px, env(safe-area-inset-top));
+/* Hollow Vigil: the Old West.
+   Three runs in a hundred begin in a dusty street, not in the castle.
+   The knight rides in on a horse with a revolver. Billy the Kid holds the far
+   end of the street. Talk to Doc Holliday and win, and Doc rides with you for
+   the rest of the run. */
+
+(function () {
+  'use strict';
+  if (typeof GAME === 'undefined' || typeof loadLevel !== 'function') return;
+  if (typeof createBoss !== 'function' || typeof proj !== 'function') return;
+
+  const CHANCE = 0.03;        // three runs in a hundred
+  const DOC_X = 1720;         // where Doc waits, before the boss arena
+  const REVOLVER_COST = 14;   // stamina for one shot
+  const WEST_NAME = 'The Old West';
+
+  let inWest = false;
+  let asked = false;          // the knight talked to Doc
+  let docAlly = null;         // Doc, following after the west
+
+  function say(s) {
+    try { sfx(s); } catch (e) { /* no audio */ }
   }
 
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-
-  html, body {
-    margin: 0;
-    padding: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    position: fixed;
-    inset: 0;
-    overscroll-behavior: none;
-    touch-action: none;
-    -webkit-user-select: none;
-    user-select: none;
-    -webkit-touch-callout: none;
-    background: #05060a;
-    color: #c3cad8;
-    font-family: "Courier New", monospace;
+  function banner(t, sub, c) {
+    GAME.banner = { text: t, sub: sub || '', t: 3.4, color: c || '#ffd76a' };
   }
 
-  body {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: radial-gradient(circle at 50% 18%, #191a24 0%, #05060a 66%);
+  // ---------------------------------------------------------------- the level
+  function westLevel() {
+    const groundY = 300;
+    const width = 2400;
+    const arenaW = 520;
+    const arenaStart = width - arenaW;
+    const plats = [{ x: -80, y: -400, w: 80, h: H + 800, wall: true }];
+    const grounds = [];
+
+    // flat street in four boards, with two narrow cracks in it
+    const boards = [[0, 560], [588, 980], [1008, 1500], [1528, arenaStart - 40]];
+    for (const b of boards) {
+      const p = { x: b[0], y: groundY, w: b[1] - b[0], h: 74, g: true };
+      plats.push(p);
+      grounds.push(p);
+    }
+    const arenaFloor = { x: arenaStart - 40, y: groundY, w: arenaW + 180, h: 74, g: true };
+    plats.push(arenaFloor);
+    grounds.push(arenaFloor);
+
+    // porch roofs to fight on
+    for (const px of [300, 760, 1240, 1560]) {
+      plats.push({ x: px, y: 262, w: 104, h: 14, oneway: true });
+    }
+    plats.push({ x: arenaStart + 40, y: 262, w: 96, h: 14, oneway: true });
+    plats.push({ x: arenaStart + 380, y: 262, w: 96, h: 14, oneway: true });
+    plats.push({ x: width + 40, y: -400, w: 80, h: H + 800, wall: true });
+
+    const chests = [420, 880, 1240].map(x => ({
+      x, y: groundY - 18, opened: false,
+      item: makeItem(pick(['weapon', 'weapon', 'armor', 'relic']), 0, 0.2)
+    }));
+
+    const cacti = [180, 560, 690, 1020, 1360, 1640].map((x, i) => ({
+      x, h: 26 + (i % 3) * 8, w: 8
+    }));
+
+    return {
+      index: 0,
+      def: {
+        name: WEST_NAME,
+        sky: ['#f0c070', '#b9753f'],
+        far: '#8a5a34', mid: '#a9713f',
+        stone: '#9a6b40', stoneDark: '#5a3a22', top: '#e0b070',
+        accent: '#ffd76a'
+      },
+      width, arenaStart, arenaW, groundY,
+      plats, grounds, deco: [],
+      cacti,
+      spawn: { x: 44, y: groundY - 40 },
+      ember: { x: 1000, y: groundY - 24, used: false },
+      chests,
+      gate: { x: width - 96, y: groundY - 78 },
+      gateOpen: false,
+      boss: {
+        name: 'Billy the Kid', ai: 'duelist', color: '#d9a35b',
+        hp: 300, dmg: 14, w: 36, h: 58,
+        x: arenaStart + 300, y: groundY - 58, billy: true
+      }
+    };
   }
 
-  #frame {
-    position: relative;
-    width: min(100vw, calc(100dvh * 16 / 9));
-    aspect-ratio: 16 / 9;
-    max-height: 100dvh;
-    box-shadow: 0 0 0 1px #0b0d13, 0 20px 60px rgba(0, 0, 0, 0.8);
-    overflow: hidden;
+  function bandits(lv, g) {
+    const spots = [430, 700, 940, 1180, 1430];
+    const list = [];
+    for (let i = 0; i < spots.length; i++) {
+      const e = createEnemy(i % 4 === 3 ? 'brute' : 'husk', spots[i], lv.groundY, 0);
+      e.bandit = true;
+      e.hp = Math.round(e.hp * 1.25);
+      e.maxHp = e.hp;
+      e.gold = 6 + i;
+      e.color = i % 2 ? '#8a6a4a' : '#7a5a3c';
+      e.accent = '#3a2a1c';
+      list.push(e);
+    }
+    return list;
   }
 
-  #game {
-    display: block;
-    width: 100%;
-    height: 100%;
-    image-rendering: pixelated;
-    image-rendering: crisp-edges;
-    background: #0a0b10;
-    touch-action: none;
-    cursor: crosshair;
+  // ---------------------------------------------------------------- the gear
+  function revolverItem() {
+    return {
+      uid: ITEM_UID++, kind: 'weapon', rarity: 3, base: 'revolver',
+      firearm: true, name: 'Revolver', dmg: 16, spd: 0.9, reach: 1.0
+    };
+  }
+  if (window.__itemDefs) window.__itemDefs.register({
+    id: 'revolver', kind: 'weapon', name: 'Revolver', source: 'THE OLD WEST',
+    desc: 'Six shots, one hand, no manners.', make: revolverItem
+  });
+
+  function giveRevolver(g) {
+    const run = g.run;
+    if (!run) return;
+    let gun = run.inventory.find(it => it && it.base === 'revolver');
+    if (!gun) {
+      gun = revolverItem();
+      run.inventory.push(gun);
+    }
+    run.equipped.weapon = gun;
+    // a horse lost to death stays lost for the rest of this run
+    if (!run.horseLost) run.horse = true;
+    refreshStats();
   }
 
-  /* ---------- overlay controls ---------- */
-  .pad {
-    position: absolute;
-    inset: 0;
-    display: none;
-    pointer-events: none;
-    z-index: 12;
+  function enterWest(g) {
+    const lv = westLevel();
+    const p = g.player;
+    g.level = lv;
+    g.levelIndex = 0;
+    g.enemies = bandits(lv, g);
+    g.projectiles = [];
+    g.particles = [];
+    g.boss = null;
+    g.bossDefeated = false;
+    g.fogActive = false;
+    g.bossIntro = 0;
+    p.dead = false;
+    p.x = lv.spawn.x;
+    p.y = lv.spawn.y;
+    p.vx = 0;
+    p.vy = 0;
+    p.state = 'idle';
+    p.t = 0;
+    p.iframes = 1.2;
+    p.safeX = p.x;
+    p.safeY = p.y;
+    g.cam.x = 0;
+    g.shake = 0;
+    inWest = true;
+    asked = false;
+    docAlly = null;
+    giveRevolver(g);
+    banner('THE OLD WEST', 'LEVEL 1 / ' + LEVEL_TOTAL + '   ·   BILLY THE KID', '#ffd76a');
+    say('level');
   }
-  body.has-touch[data-mode="play"] .pad { display: block; }
 
-  .cluster {
-    position: absolute;
-    bottom: var(--edge);
-    display: grid;
-    gap: var(--gap);
-    pointer-events: none;
-  }
-  .cluster.left {
-    left: var(--side);
-    grid-auto-flow: column;
-  }
-  .cluster.right {
-    right: max(14px, env(safe-area-inset-right));
-    grid-template-columns: repeat(3, var(--btn));
-    row-gap: calc(var(--gap) * 1.25);
+  function talkDoc(g) {
+    if (!inWest || asked) return false;
+    asked = true;
+    banner('DOC HOLLIDAY', '"KILL BILLY AND I RIDE WITH YOU."', '#ffd76a');
+    say('pickup');
+    return true;
   }
 
-  /* portrait: the game band is short, so keep the pad in proportion */
-  @media (orientation: portrait) {
-    :root {
-      --btn: clamp(44px, 11.5vw, 58px);
-      --gap: clamp(12px, 3.2vw, 18px);
+  // ---------------------------------------------------------------- the revolver
+  function revolverEquipped(g, p) {
+    const run = (p && p.run) || (g && g.run);
+    const w = run && run.equipped ? run.equipped.weapon : null;
+    return !!(w && w.base === 'revolver');
+  }
+
+  function fire(g, p) {
+    if (!p || p.dead) return;
+    if (p.stam < REVOLVER_COST) {
+      floatText(g, p.x + p.w / 2, p.y - 10, 'NO STAMINA', '#c9a227', 7);
+      say('miss');
+      return;
+    }
+    p.stam -= REVOLVER_COST;
+    p.state = 'attack';
+    p.t = 0;
+    p.dur = 0.3;
+    p.attackType = 'shot';
+    p.hitSet = new Set(g.enemies.concat(g.boss ? [g.boss] : []));
+    const cx = p.x + p.w / 2 + p.face * 12;
+    const cy = p.y + p.h * 0.45;
+    const dmg = (window.__firearmDamage && window.__firearmDamage.shot)
+      ? window.__firearmDamage.shot(p, 1.55)
+      : Math.max(1, Math.round(g.stats.dmg * 1.55));
+    proj(g, {
+      x: cx, y: cy, vx: p.face * 760, vy: rand(-14, 14),
+      r: 2, dmg, color: '#ffe6a8', team: 'player', src: p,
+      life: 0.9, solid: true, kind: 'bullet'
+    });
+    spark(g, cx, cy, 9, '#ffe6a8', 150, 0.18);
+    floatText(g, cx, cy - 10, 'BANG', '#ffe6a8', 8);
+    g.shake = Math.max(g.shake, 5);
+    say('boss');
+  }
+
+  // ---------------------------------------------------------------- Doc, the friend
+  function spawnDoc(g, quiet) {
+    const p = g.player;
+    docAlly = { x: p.x - 22, y: p.y, cool: 0.8, atk: 0, face: 1, wind: 0, hitDone: true, target: null };
+    if (!quiet) banner('DOC HOLLIDAY RIDES WITH YOU', 'HE FOLLOWS FOR THE REST OF THE RUN', '#ffd76a');
+    return docAlly;
+  }
+
+  function updateDoc(g, dt) {
+    if (!(window.__summon ? window.__summon.allows('doc') : true)) { docAlly = null; return; }
+    if (!docAlly) spawnDoc(g, true);
+    const p = g.player;
+    if (!p) { docAlly = null; return; }
+    const d = docAlly;
+    d.atk = Math.max(0, d.atk - dt);
+    d.cool -= dt;
+    const side = p.face >= 0 ? -1 : 1;
+    const tx = p.x + side * 26;
+    d.x += (tx - d.x) * Math.min(1, dt * 4);
+    d.y += ((p.y + 2) - d.y) * Math.min(1, dt * 6);
+    d.face = p.face;
+
+    // the rifle fires on its frame: aim, then the shot
+    if (d.wind > 0) {
+      d.wind -= dt;
+      if (d.wind <= 0 && d.target && !d.hitDone) {
+        d.hitDone = true;
+        const t = d.target;
+        if (t.dead) { d.target = null; }
+        else {
+          const dmg = 16 + g.levelIndex * 3;
+          const fromX = d.x + 10, fromY = d.y + 6;
+          if (t === g.boss) damageBoss(g, t, dmg, fromX, false);
+          else damageEnemy(g, t, dmg, fromX, false);
+          proj(g, {
+            x: fromX, y: fromY, vx: d.face * 620, vy: 0, r: 2,
+            dmg: 0, color: '#ffd76a', team: 'player', life: 0.2, solid: false, kind: 'spark'
+          });
+          spark(g, t.x + t.w / 2, t.y + t.h / 2, 8, '#ffd76a', 100, 0.3);
+          g.shake = Math.max(g.shake, 2);
+          say('boss');
+        }
+      }
+      if (d.wind > 0) return;
+    }
+    if (d.cool > 0) return;
+    let best = null, bd = 1e9;
+    for (const e of g.enemies) {
+      if (e.dead) continue;
+      const dist = Math.abs(e.x - p.x);
+      if (dist < 380 && dist < bd) { bd = dist; best = e; }
+    }
+    if (!best && g.boss && !g.boss.dead) {
+      const dist = Math.abs(g.boss.x - p.x);
+      if (dist < 420) best = g.boss;
+    }
+    if (!best) { d.cool = 0.3; return; }
+    d.cool = 1.1;
+    d.atk = 0.34;                // raise, fire, lower
+    d.wind = 0.16;
+    d.hitDone = false;
+    d.target = best;
+    d.face = best.x > d.x ? 1 : -1;
+    say('swing');
+  }
+
+  // ---------------------------------------------------------------- art
+  function drawHorse(g, p) {
+    const x = Math.round(p.x), y = Math.round(p.y);
+    // the art is drawn with its head on the left. A rider who faces right gets
+    // the whole horse mirrored; a rider who faces left keeps it as drawn.
+    // p.face keeps its last value, so a still horse keeps its last direction.
+    const flip = p.face > 0;
+    const trot = Math.abs(p.vx) > 20 && p.onGround;
+    const s = trot ? Math.sin(g.time * 14) * 2 : 0;
+    if (flip) {
+      const cx = x + 3;                   // mirror around the horse's middle
+      ctx.save();
+      ctx.translate(cx, 0);
+      ctx.scale(-1, 1);
+      ctx.translate(-cx, 0);
+    }
+    rect(x - 8, y + 12, 26, 9, '#6a4426');
+    rect(x - 8, y + 12, 26, 2, '#8a5c34');
+    rect(x + 4, y + 14, 14, 5, '#5a3620');
+    // neck, head, ears
+    rect(x - 11, y + 5, 7, 11, '#6a4426');
+    rect(x - 15, y + 3, 9, 5, '#7a4e2c');
+    rect(x - 16, y + 4, 2, 2, '#1a120c');
+    rect(x - 13, y + 0, 2, 4, '#6a4426');
+    rect(x - 9, y + 0, 2, 4, '#6a4426');
+    // mane and tail
+    rect(x - 11, y + 6, 2, 8, '#2a1a0e');
+    rect(x + 18, y + 11, 4, 9, '#2a1a0e');
+    // legs
+    rect(x - 5, y + 20, 3, 4 + s, '#54341e');
+    rect(x + 2, y + 20, 3, 4 - s, '#54341e');
+    rect(x + 11, y + 20, 3, 4 - s, '#54341e');
+    rect(x + 15, y + 20, 3, 4 + s, '#54341e');
+    // saddle
+    rect(x - 1, y + 10, 12, 3, '#8a2f24');
+    rect(x + 1, y + 9, 8, 1, '#b8481e');
+    if (flip) ctx.restore();
+  }
+
+  function drawBanditHat(e) {
+    const x = Math.round(e.x), y = Math.round(e.y);
+    rect(x + 1, y - 3, e.w - 2, 2, '#241a12');
+    rect(x + Math.round(e.w * 0.22), y - 6, Math.max(4, Math.round(e.w * 0.56)), 3, '#241a12');
+  }
+
+  function drawDocArt(x, y, face, rifle, atk, mx, my) {
+    const f = face >= 0 ? 1 : -1;
+    const coat = '#2c3340';
+    const trim = '#4a5266';
+    const skin = '#d8b088';
+    const hat = '#1a1d24';
+    // legs
+    rect(x + 2, y + 16, 4, 8, '#23252c');
+    rect(x + 8, y + 16, 4, 8, '#1c1e24');
+    // coat
+    rect(x + 1, y + 6, 12, 12, coat);
+    rect(x + 1, y + 6, 12, 2, trim);
+    rect(x + 5, y + 8, 2, 10, '#1a1d24');
+    // arms
+    rect(x - 2, y + 8, 3, 8, coat);
+    rect(x + 13, y + 8, 3, 8, coat);
+    // head
+    rect(x + 3, y + 1, 8, 7, skin);
+    // moustache and eye
+    rect(x + 4, y + 6, 6, 1, '#5a4030');
+    rect(f > 0 ? x + 8 : x + 4, y + 4, 2, 1, '#1a120c');
+    // bowler hat
+    rect(x + 1, y - 2, 12, 2, hat);
+    rect(x + 3, y - 5, 8, 4, hat);
+    rect(x + 2, y - 1, 10, 1, '#3a3f4a');
+    // rifle
+    if (rifle) {
+      const up = atk > 0;                       // the rifle comes up to the shoulder
+      const rx = f > 0 ? x + 13 : x - 10;
+      const ry = y + (up ? 7 : 9);
+      rect(rx, ry, 3, 2, '#5a3a20');
+      rect(rx + (f > 0 ? 3 : -14), ry, 14, 1, '#b8c2d4');
+      if (up) {
+        const fx = mx !== undefined ? mx : (f > 0 ? rx + 18 : rx - 21);
+        const fy = my !== undefined ? my : ry - 1;
+        ctx.globalAlpha = 0.9;
+        rect(fx, fy, 6, 3, '#ffe6a8');
+        rect(f > 0 ? fx + 5 : fx - 3, fy + 1, 4, 1, '#ffffff');
+        ctx.globalAlpha = 0.22;
+        rect(fx - f * 3, fy - 3, 14, 8, '#ffd76a');
+        ctx.globalAlpha = 1;
+      }
     }
   }
 
-  .pad button, .hud-btn {
-    appearance: none;
-    -webkit-appearance: none;
-    margin: 0;
-    padding: 0;
-    border: 1px solid rgba(200, 215, 240, 0.22);
-    background: rgba(9, 12, 19, 0.55);
-    color: #dfe6f5;
-    font-family: inherit;
-    font-weight: bold;
-    border-radius: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
-    pointer-events: auto;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
+  function drawDocNpc(g) {
+    const y = g.level.groundY - 24;
+    drawDocArt(DOC_X, y, 1, true, 0);
+    if (asked) return;
+    const p = g.player;
+    if (!p) return;
+    const near = Math.abs(p.x + p.w / 2 - DOC_X) < 46;
+    text('DOC HOLLIDAY', DOC_X + 6, y - 22, 7, '#ffe6b0', 'center');
+    const use = (typeof TOUCH_UI !== 'undefined' && TOUCH_UI) ? 'USE · TALK' : '[E] TALK';
+    if (near) text(use, DOC_X + 6, y - 12, 7, '#ffd76a', 'center');
   }
 
-  .pad button {
-    width: var(--btn);
-    height: var(--btn);
-    font-size: calc(var(--btn) * 0.21);
-    letter-spacing: 0.5px;
-    line-height: 1;
-  }
-  .pad button.arrow { font-size: calc(var(--btn) * 0.4); }
-  .pad button.primary {
-    border-color: rgba(232, 189, 99, 0.45);
-    background: rgba(60, 44, 20, 0.55);
-    color: #ffe6b0;
-  }
-  .pad button.pressed,
-  .hud-btn.pressed {
-    background: rgba(232, 189, 99, 0.3);
-    border-color: rgba(232, 189, 99, 0.8);
-    transform: scale(0.94);
-  }
-
-  .hud-btn {
-    position: absolute;
-    top: var(--top);
-    height: 38px;
-    padding: 0 13px;
-    font-size: 11px;
-    display: none;
-    z-index: 14;
-    border-radius: 10px;
-  }
-  .hud-btn.pause { right: max(10px, env(safe-area-inset-right)); }
-  .hud-btn.menu { right: calc(max(10px, env(safe-area-inset-right)) + 62px); }
-  .hud-btn.spell { right: calc(max(10px, env(safe-area-inset-right)) + 142px); }
-
-  body.has-touch[data-mode="play"] .hud-btn.spell,
-  body.has-touch[data-mode="play"] .hud-btn.menu,
-  body.has-touch[data-mode="play"] .hud-btn.pause { display: flex; }
-  body.has-touch[data-mode="build"] .hud-btn.menu { display: flex; }
-  body.has-touch[data-mode="paused"] .hud-btn.pause { display: flex; }
-
-  /* sits in the empty band around the game, so it never covers a control */
-  #rotate {
-    position: fixed;
-    top: calc(env(safe-area-inset-top) + 10px);
-    left: 50%;
-    transform: translateX(-50%);
-    display: none;
-    padding: 6px 12px;
-    font-size: 11px;
-    letter-spacing: 1px;
-    color: #8b93a6;
-    background: rgba(8, 10, 16, 0.75);
-    border: 1px solid #232838;
-    border-radius: 999px;
-    z-index: 16;
-    pointer-events: none;
-  }
-  body.has-touch[data-mode="play"] #rotate { display: block; }
-  @media (orientation: landscape) {
-    #rotate { display: none !important; }
+  function drawBilly(g, b) {
+    const x = Math.round(b.x), y = Math.round(b.y);
+    const hurt = b.hurt > 0;
+    const f = b.face || 1;
+    const coat = hurt ? '#ffffff' : '#3a2a1c';
+    const skin = hurt ? '#ffffff' : '#d8a878';
+    const hat = hurt ? '#ffffff' : '#241a12';
+    rect(x + 12, y + 38, 6, 18, hurt ? '#ffffff' : '#2a2018');
+    rect(x + 22, y + 38, 6, 18, hurt ? '#ffffff' : '#241a12');
+    rect(x + 10, y + 54, 9, 4, hurt ? '#ffffff' : '#1a120c');
+    rect(x + 21, y + 54, 9, 4, hurt ? '#ffffff' : '#1a120c');
+    rect(x + 8, y + 16, 22, 26, coat);
+    rect(x + 8, y + 16, 22, 3, hurt ? '#ffffff' : '#54402a');
+    rect(x + 14, y + 16, 10, 26, hurt ? '#ffffff' : '#4a3524');
+    rect(x + 10, y + 38, 18, 3, hurt ? '#ffffff' : '#1a120c');
+    rect(x + 4, y + 20, 6, 14, coat);
+    rect(x + 28, y + 20, 6, 14, coat);
+    rect(x + 2, y + 32, 5, 4, skin);
+    rect(x + 31, y + 32, 5, 4, skin);
+    if (b.state !== 'intro' && !b.dead) {
+      rect(f > 0 ? x + 34 : x - 8, y + 30, 10, 3, hurt ? '#ffffff' : '#b8c2d4');
+      rect(f > 0 ? x + 36 : x - 8, y + 33, 4, 3, hurt ? '#ffffff' : '#5a3a20');
+    }
+    rect(x + 13, y + 6, 12, 11, skin);
+    rect(x + 8, y + 2, 22, 4, hat);
+    rect(x + 12, y - 4, 14, 7, hat);
+    rect(x + 9, y + 1, 20, 1, hurt ? '#ffffff' : '#4a3420');
+    rect(f > 0 ? x + 20 : x + 15, y + 10, 3, 2, hurt ? '#ffffff' : '#1a120c');
+    rect(x + 13, y + 17, 12, 4, hurt ? '#ffffff' : '#a83228');
+    if (hurt) {
+      ctx.globalAlpha = 0.35;
+      rect(x, y, b.w, b.h, '#ffffff');
+      ctx.globalAlpha = 1;
+    }
   }
 
-  /* ---------- home screen app ---------- */
-  #install {
-    position: absolute;
-    top: var(--top);
-    left: var(--side);
-    z-index: 15;
-    height: 34px;
-    padding: 0 13px;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    font-family: inherit;
-    font-size: 11px;
-    font-weight: bold;
-    letter-spacing: 1px;
-    color: #ffe6b0;
-    background: rgba(60, 44, 20, 0.62);
-    border: 1px solid rgba(232, 189, 99, 0.55);
-    border-radius: 10px;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
-    touch-action: manipulation;
-  }
-  #install.show { display: flex; }
-  #install:active { transform: scale(0.95); }
-  /* never sit on top of the health bar while playing */
-  body[data-mode="play"] #install { display: none !important; }
+  const baseDrawBackground = drawBackground;
+  drawBackground = function (g) {
+    if (!inWest) { baseDrawBackground(g); return; }
+    const def = g.level.def;
+    const grd = ctx.createLinearGradient(0, 0, 0, H);
+    grd.addColorStop(0, def.sky[0]);
+    grd.addColorStop(0.7, def.sky[1]);
+    grd.addColorStop(1, '#7a4a26');
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, 0, W, H);
+    // sun
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = '#ffe9b0';
+    ctx.beginPath();
+    ctx.arc(W * 0.72, 66, 26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.18;
+    ctx.beginPath();
+    ctx.arc(W * 0.72, 66, 44, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    // far mesas
+    for (let i = 0; i < 6; i++) {
+      const x = i * 140 - g.cam.x * 0.2;
+      if (x < -180 || x > W + 180) continue;
+      const h = 44 + (i % 3) * 16;
+      rect(x, g.level.groundY - h - 24, 120, h, '#8a5a34');
+      rect(x + 10, g.level.groundY - h - 18, 100, h - 6, '#9a6a3e');
+    }
+    // near mesas
+    for (let i = 0; i < 5; i++) {
+      const x = i * 200 - g.cam.x * 0.45;
+      if (x < -220 || x > W + 220) continue;
+      rect(x, g.level.groundY - 70, 170, 70, '#7a4e2c');
+      rect(x, g.level.groundY - 70, 170, 4, '#a9713f');
+    }
+    // cacti
+    for (const c of g.level.cacti || []) {
+      const x = c.x - g.cam.x * 0.75;
+      if (x < -40 || x > W + 40) continue;
+      const y = g.level.groundY;
+      rect(x, y - c.h, c.w, c.h, '#4a6a34');
+      rect(x - 5, y - c.h + 8, 5, 3, '#4a6a34');
+      rect(x - 5, y - c.h + 4, 3, 7, '#4a6a34');
+      rect(x + c.w, y - c.h + 12, 5, 3, '#4a6a34');
+      rect(x + c.w + 2, y - c.h + 6, 3, 9, '#4a6a34');
+    }
+    // dust in the air
+    for (let i = 0; i < 12; i++) {
+      const x = ((i * 137 + g.time * (6 + i % 3) * 4) % (W + 60)) - 30;
+      const y = 90 + ((i * 61) % 160);
+      ctx.globalAlpha = 0.18;
+      rect(x, y, 2, 2, '#ffe9b0');
+    }
+    ctx.globalAlpha = 1;
+  };
 
-  #hint {
-    position: absolute;
-    left: 50%;
-    bottom: calc(var(--edge) + 4px);
-    transform: translateX(-50%);
-    max-width: 88%;
-    padding: 7px 12px;
-    font-size: 11px;
-    line-height: 1.4;
-    letter-spacing: 0.5px;
-    text-align: center;
-    color: #cfd6e6;
-    background: rgba(8, 10, 16, 0.88);
-    border: 1px solid #232838;
-    border-radius: 10px;
-    z-index: 17;
-    display: none;
-  }
-  #hint.show { display: block; }
+  const baseDrawEnemy = drawEnemy;
+  drawEnemy = function (g, e) {
+    if (e && e.bandit) {
+      baseDrawEnemy(g, e);
+      drawBanditHat(e);
+      return;
+    }
+    baseDrawEnemy(g, e);
+  };
 
-</style>
-</head>
-<body>
-  <div id="frame">
-    <canvas id="game" width="640" height="360" tabindex="0"></canvas>
+  const baseDrawBoss = drawBoss;
+  drawBoss = function (g, b) {
+    if (b && b.billy) { drawBilly(g, b); return; }
+    baseDrawBoss(g, b);
+  };
 
-    <button class="hud-btn spell" id="btn-spell" aria-label="Cycle spell">SPELL</button>
-    <button class="hud-btn menu" id="btn-menu" aria-label="Armaments">MENU</button>
-    <button class="hud-btn pause" id="btn-pause" aria-label="Pause">II</button>
+  const baseDrawPlayer = drawPlayer;
+  drawPlayer = function (g, p) {
+    const mounted = !!(g.run && g.run.horse && p && !p.dead);
+    if (mounted) {
+      drawHorse(g, p);
+      p.y -= 8;
+    }
+    if (inWest && p && !p.dead) drawDocNpc(g);
+    if (!inWest && docAlly && g.mode === 'play') {
+      drawDocArt(Math.round(docAlly.x), Math.round(docAlly.y), docAlly.face, true, docAlly.atk, docAlly.face > 0 ? docAlly.x + 18 : docAlly.x - 18, docAlly.y + 8);
+    }
+    baseDrawPlayer(g, p);
+    if (mounted) p.y += 8;
+  };
 
-    <div class="pad" aria-hidden="true">
-      <div class="cluster left">
-        <button class="arrow" id="btn-left" aria-label="Move left">&#9664;</button>
-        <button class="arrow" id="btn-right" aria-label="Move right">&#9654;</button>
-      </div>
-      <div class="cluster right">
-        <button id="btn-roll" aria-label="Dodge roll">ROLL</button>
-        <button id="btn-cast" aria-label="Cast spell or shoot">CAST</button>
-        <button id="btn-flask" aria-label="Drink flask">FLASK</button>
-        <button id="btn-jump" aria-label="Jump">JUMP</button>
-        <button class="primary" id="btn-attack" aria-label="Attack">ATTACK</button>
-        <button id="btn-use" aria-label="Interact">USE</button>
-      </div>
-    </div>
+  // ---------------------------------------------------------------- hooks
+  const baseCreateBoss = createBoss;
+  createBoss = function (def, level) {
+    const b = baseCreateBoss(def, level);
+    if (def && def.name === 'Billy the Kid') b.billy = true;
+    return b;
+  };
 
-    <button id="install" type="button" aria-label="Install Hollow Vigil">&#8681; INSTALL</button>
-    <div id="hint" role="button" tabindex="0">Install: tap Share, then &#8220;Add to Home Screen&#8221;</div>
-  </div>
+  const baseStartAttack = startAttack;
+  startAttack = function (g, p, type) {
+    if (revolverEquipped(g, p)) { fire(g, p); return; }
+    baseStartAttack(g, p, type);
+  };
 
-  <div id="rotate">&#8635; rotate to landscape</div>
+  const baseStartCast = startCast;
+  startCast = function (g, p) {
+    if (revolverEquipped(g, p)) { fire(g, p); return; }
+    baseStartCast(g, p);
+  };
 
-  <script src="js/core.js"></script>
-  <script src="js/items.js"></script>
-  <script src="js/world.js"></script>
-  <script src="js/entities.js"></script>
-  <script src="js/pit.js"></script>
-  <script src="js/main.js"></script>
-  <script src="js/terrain.js"></script>
-  <script src="js/art.js"></script>
-  <script src="js/art2.js"></script>
-  <script src="js/weaponskin.js"></script>
-  <script src="js/art3.js"></script>
-  <script src="js/itemart.js"></script>
-  <script src="js/packs.js"></script>
-  <script src="js/shop.js"></script>
-  <script src="js/bosshud.js"></script>
-  <script src="js/touch.js"></script>
-  <script src="js/keymap.js"></script>
-  <script src="js/menu.js"></script>
-  <script src="js/runs.js"></script>
-  <script src="js/theme.js"></script>
-  <script src="js/pc.js"></script>
-  <script src="js/gamepad.js"></script>
-  <script src="js/rift.js"></script>
-  <script src="js/past.js"></script>
-  <script src="js/firearms.js"></script>
-  <script src="js/terminator.js"></script>
-  <script src="js/backdrops.js"></script>
-  <script src="js/spells.js"></script>
-  <script src="js/heaven.js"></script>
-  <script src="js/valhalla.js"></script>
-  <script src="js/quips.js"></script>
-  <script src="js/helmets.js"></script>
-  <script src="js/name.js"></script>
-  <script src="js/save.js"></script>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="js/coop.js"></script>
-  <script src="js/party4.js"></script>
-  <script src="js/hazards.js"></script>
-  <script src="js/summon.js"></script>
-  <script src="js/companionhp.js"></script>
-  <script src="js/devmenu.js"></script>
-  <script src="js/eventtest.js"></script>
-  <script src="js/padtype.js"></script>
-  <script>
-    // The event diagnostic must wrap every event module, and those modules are
-    // added after the page is parsed: it loads last, when the page is ready.
-    (function () {
-      function add() {
-        try {
-          if (document.querySelector('script[src="js/eventdiag.js"]')) return;
-          var s = document.createElement('script');
-          s.src = 'js/eventdiag.js';
-          document.body.appendChild(s);
-        } catch (e) { /* no page */ }
-      }
-      if (document.readyState === 'complete') add();
-      else window.addEventListener('load', add);
-    })();
-  </script>
+  const baseUpdatePlayer = updatePlayer;
+  updatePlayer = function (g, dt, who) {
+    const rider = who || g.player;
+    const mounted = !!(g.run && g.run.horse && rider && !rider.dead);
+    const st = who ? playerStats(g, who) : (g.stats || null);
+    const spd = st ? st.moveSpd : 1;
+    if (mounted && st) st.moveSpd = spd * 1.35;
+    baseUpdatePlayer(g, dt, who);
+    if (mounted && st) st.moveSpd = spd;
+  };
 
-  <script>
-    // Home screen app: install button, iPhone hint, offline cache.
-    (function () {
-      var installBtn = document.getElementById('install');
-      var hint = document.getElementById('hint');
-      var installPrompt = null;
-
-      window.addEventListener('beforeinstallprompt', function (e) {
-        e.preventDefault();
-        installPrompt = e;
-        if (installBtn) installBtn.classList.add('show');
-      });
-
-      window.addEventListener('appinstalled', function () {
-        installPrompt = null;
-        if (installBtn) installBtn.classList.remove('show');
-        if (hint) hint.classList.remove('show');
-      });
-
-      if (installBtn) {
-        installBtn.addEventListener('click', function () {
-          if (!installPrompt) return;
-          installPrompt.prompt();
-          installPrompt.userChoice.then(function () {
-            installPrompt = null;
-            installBtn.classList.remove('show');
-          }).catch(function () {});
-        });
-      }
-
-      function installed() {
-        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
-          || window.navigator.standalone === true;
-      }
-
-      // iPhone and iPad have no install prompt: point at the Share sheet, once.
-      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
-      if (hint && ios && !installed()) {
-        var seen = true;
-        try { seen = localStorage.getItem('hv-install-hint') === '1'; } catch (err) {}
-        if (!seen) {
-          setTimeout(function () { hint.classList.add('show'); }, 2500);
-          setTimeout(function () { hint.classList.remove('show'); }, 16000);
-          hint.addEventListener('click', function () {
-            hint.classList.remove('show');
-            try { localStorage.setItem('hv-install-hint', '1'); } catch (err) {}
+  const baseUpdateBoss = updateBoss;
+  updateBoss = function (g, b, dt) {
+    if (b && b.billy && !b.dead) {
+      b.gunT = (b.gunT === undefined ? 1.6 : b.gunT) - dt;
+      if (b.gunT <= 0 && b.state !== 'intro') {
+        b.gunT = b.enraged ? 1.0 : 1.7;
+        const p = g.player;
+        if (p && !p.dead && g.mode === 'play') {
+          const a = Math.atan2((p.y + p.h / 2) - (b.y + b.h * 0.45), (p.x + p.w / 2) - (b.x + b.w / 2));
+          proj(g, {
+            x: b.x + b.w / 2, y: b.y + b.h * 0.45,
+            vx: Math.cos(a) * 430, vy: Math.sin(a) * 430,
+            r: 3, dmg: b.dmg * 0.8, color: '#ffd76a', team: 'enemy',
+            life: 2.6, solid: true, kind: 'bullet'
           });
+          spark(g, b.x + b.w / 2, b.y + b.h * 0.45, 8, '#ffd76a', 120, 0.2);
+          say('boss');
         }
       }
+    }
+    baseUpdateBoss(g, b, dt);
+  };
 
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', function () {
-          navigator.serviceWorker.register('sw.js').catch(function () {});
-        });
+  const baseBossDie = bossDie;
+  bossDie = function (g, b) {
+    baseBossDie(g, b);
+    if (!b || !b.dead || !b.billy) return;
+    if (asked && g.run) {
+      g.run.doc = true;
+      banner('DOC HOLLIDAY RIDES WITH YOU', 'HE FOLLOWS FOR THE REST OF THE RUN', '#ffd76a');
+      say('pickup');
+    } else {
+      banner('BILLY THE KID FALLS', 'TALK TO DOC NEXT TIME  ·  THE ROAD GOES ON', '#d9a35b');
+    }
+  };
+
+  const baseUpdate = update;
+  update = function (dt) {
+    const g = GAME;
+    if (inWest && g.mode === 'play' && !asked && g.player && typeof K !== 'undefined' && K.interact()) {
+      if (Math.abs(g.player.x + g.player.w / 2 - DOC_X) < 46) {
+        talkDoc(g);
+        endFrameInput();
+        baseUpdate(dt);
+        return;
       }
-    })();
-  </script>
-</body>
-</html>
+    }
+    baseUpdate(dt);
+    const g2 = GAME;
+    if (!g2.run || !g2.player || g2.mode !== 'play' || g2.player.dead) return;
+    if (g2.run.doc && !inWest) updateDoc(g2, dt);
+  };
+
+  const baseLoadLevel = loadLevel;
+  loadLevel = function (i, fresh) {
+    inWest = false;
+    asked = false;
+    docAlly = null;
+    baseLoadLevel(i, fresh);
+    const g = GAME;
+    if (!g.run || !g.player || i !== 0) return;
+    if (!g.run.westPlan) g.run.westPlan = { hit: Math.random() < ngChance(CHANCE) };
+    if (!g.run.westPlan.hit) return;
+    if (window.__west && window.__west.disabled) return;
+    enterWest(g);
+  };
+
+  const basePlayerDie = playerDie;
+  playerDie = function (g) {
+    const game = g || GAME;
+    const wasPlay = !!(game && game.mode === 'play');
+    if (inWest) {
+      inWest = false;
+      asked = false;
+    }
+    basePlayerDie(game);
+    // only a real death takes the horse. An event that wakes the knight up or
+    // sends him back leaves the mode in play and is left alone. The lost flag
+    // rides in the run, so respawning cannot hand the horse back
+    if (wasPlay && game && game.mode === 'dead' && game.run) {
+      game.run.horse = false;
+      game.run.horseLost = true;
+    }
+  };
+
+  window.__west = {
+    get chance() { return CHANCE; },
+    get active() { return inWest; },
+    get asked() { return asked; },
+    get doc() { return !!(GAME.run && GAME.run.doc); },
+    get ally() { return docAlly; },
+    spawnDoc: () => {
+      const a = (GAME.player && GAME.level) ? (docAlly || spawnDoc(GAME, true)) : null;
+      if (a && GAME.run) GAME.run.pal = 'doc';
+      return a;
+    },
+    dismissDoc: () => { docAlly = null; return true; },
+    get plan() { return GAME.run && GAME.run.westPlan; },
+    get level() { return GAME.level && GAME.level.def && GAME.level.def.name; },
+    start: () => enterWest(GAME),
+    leave: () => { inWest = false; docAlly = null; asked = false; },
+    talk: () => talkDoc(GAME),
+    fire: () => fire(GAME, GAME.player)
+  };
+})();

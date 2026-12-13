@@ -1,390 +1,242 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-<meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-title" content="Hollow Vigil" />
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta name="theme-color" content="#07080c" />
-<meta name="description" content="Hollow Vigil - a hard souls-like side-scroller. 13 levels, a boss at the end of each. Your gear is never lost." />
-<link rel="manifest" href="manifest.webmanifest" />
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-<link rel="apple-touch-icon" href="icons/icon-192.png" />
-<title>Hollow Vigil</title>
-<style>
-  :root {
-    color-scheme: dark;
-    --btn: clamp(58px, 15vmin, 76px);
-    --gap: clamp(18px, 4.2vmin, 26px);
-    --edge: max(14px, env(safe-area-inset-bottom));
-    --side: max(14px, env(safe-area-inset-left));
-    --top: max(8px, env(safe-area-inset-top));
-  }
+/* Hollow Vigil: the two other worlds.
+   The far future is a modern city at night.
+   The deep past is a jungle before people.
+   This replaces the level backdrop only while an event is open. */
+(function () {
+  'use strict';
+  if (typeof drawBackground !== 'function' || typeof rect !== 'function') return;
 
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  function wrap(v, m) { return ((v % m) + m) % m; }
+  function hash(n) {
+    const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  }
+  function groundY(g) { return g.level ? g.level.groundY : H - 60; }
 
-  html, body {
-    margin: 0;
-    padding: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    position: fixed;
-    inset: 0;
-    overscroll-behavior: none;
-    touch-action: none;
-    -webkit-user-select: none;
-    user-select: none;
-    -webkit-touch-callout: none;
-    background: #05060a;
-    color: #c3cad8;
-    font-family: "Courier New", monospace;
-  }
+  // ---------------------------------------------------------------- the future
+  function drawCity(g) {
+    const t = g.time || 0;
+    const gy = groundY(g);
 
-  body {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: radial-gradient(circle at 50% 18%, #191a24 0%, #05060a 66%);
-  }
+    const grd = ctx.createLinearGradient(0, 0, 0, H);
+    grd.addColorStop(0, '#05070f');
+    grd.addColorStop(0.45, '#101a33');
+    grd.addColorStop(0.8, '#2a1b3d');
+    grd.addColorStop(1, '#3a2038');
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, 0, W, H);
 
-  #frame {
-    position: relative;
-    width: min(100vw, calc(100dvh * 16 / 9));
-    aspect-ratio: 16 / 9;
-    max-height: 100dvh;
-    box-shadow: 0 0 0 1px #0b0d13, 0 20px 60px rgba(0, 0, 0, 0.8);
-    overflow: hidden;
-  }
-
-  #game {
-    display: block;
-    width: 100%;
-    height: 100%;
-    image-rendering: pixelated;
-    image-rendering: crisp-edges;
-    background: #0a0b10;
-    touch-action: none;
-    cursor: crosshair;
-  }
-
-  /* ---------- overlay controls ---------- */
-  .pad {
-    position: absolute;
-    inset: 0;
-    display: none;
-    pointer-events: none;
-    z-index: 12;
-  }
-  body.has-touch[data-mode="play"] .pad { display: block; }
-
-  .cluster {
-    position: absolute;
-    bottom: var(--edge);
-    display: grid;
-    gap: var(--gap);
-    pointer-events: none;
-  }
-  .cluster.left {
-    left: var(--side);
-    grid-auto-flow: column;
-  }
-  .cluster.right {
-    right: max(14px, env(safe-area-inset-right));
-    grid-template-columns: repeat(3, var(--btn));
-    row-gap: calc(var(--gap) * 1.25);
-  }
-
-  /* portrait: the game band is short, so keep the pad in proportion */
-  @media (orientation: portrait) {
-    :root {
-      --btn: clamp(44px, 11.5vw, 58px);
-      --gap: clamp(12px, 3.2vw, 18px);
+    // moon with a soft halo
+    const halo = ctx.createRadialGradient(W * 0.76, 62, 8, W * 0.76, 62, 92);
+    halo.addColorStop(0, 'rgba(190,210,255,0.30)');
+    halo.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(W * 0.76 - 92, 62 - 92, 184, 184);
+    ctx.globalAlpha = 0.95;
+    const moonW = [8, 14, 18, 20, 20, 20, 18, 14, 8];
+    for (let r = 0; r < moonW.length; r++) {
+      rect(W * 0.76 - moonW[r] / 2, 44 + r * 4, moonW[r], 4, '#dfe6ff');
     }
-  }
+    ctx.globalAlpha = 1;
 
-  .pad button, .hud-btn {
-    appearance: none;
-    -webkit-appearance: none;
-    margin: 0;
-    padding: 0;
-    border: 1px solid rgba(200, 215, 240, 0.22);
-    background: rgba(9, 12, 19, 0.55);
-    color: #dfe6f5;
-    font-family: inherit;
-    font-weight: bold;
-    border-radius: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
-    pointer-events: auto;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
-  }
-
-  .pad button {
-    width: var(--btn);
-    height: var(--btn);
-    font-size: calc(var(--btn) * 0.21);
-    letter-spacing: 0.5px;
-    line-height: 1;
-  }
-  .pad button.arrow { font-size: calc(var(--btn) * 0.4); }
-  .pad button.primary {
-    border-color: rgba(232, 189, 99, 0.45);
-    background: rgba(60, 44, 20, 0.55);
-    color: #ffe6b0;
-  }
-  .pad button.pressed,
-  .hud-btn.pressed {
-    background: rgba(232, 189, 99, 0.3);
-    border-color: rgba(232, 189, 99, 0.8);
-    transform: scale(0.94);
-  }
-
-  .hud-btn {
-    position: absolute;
-    top: var(--top);
-    height: 38px;
-    padding: 0 13px;
-    font-size: 11px;
-    display: none;
-    z-index: 14;
-    border-radius: 10px;
-  }
-  .hud-btn.pause { right: max(10px, env(safe-area-inset-right)); }
-  .hud-btn.menu { right: calc(max(10px, env(safe-area-inset-right)) + 62px); }
-  .hud-btn.spell { right: calc(max(10px, env(safe-area-inset-right)) + 142px); }
-
-  body.has-touch[data-mode="play"] .hud-btn.spell,
-  body.has-touch[data-mode="play"] .hud-btn.menu,
-  body.has-touch[data-mode="play"] .hud-btn.pause { display: flex; }
-  body.has-touch[data-mode="build"] .hud-btn.menu { display: flex; }
-  body.has-touch[data-mode="paused"] .hud-btn.pause { display: flex; }
-
-  /* sits in the empty band around the game, so it never covers a control */
-  #rotate {
-    position: fixed;
-    top: calc(env(safe-area-inset-top) + 10px);
-    left: 50%;
-    transform: translateX(-50%);
-    display: none;
-    padding: 6px 12px;
-    font-size: 11px;
-    letter-spacing: 1px;
-    color: #8b93a6;
-    background: rgba(8, 10, 16, 0.75);
-    border: 1px solid #232838;
-    border-radius: 999px;
-    z-index: 16;
-    pointer-events: none;
-  }
-  body.has-touch[data-mode="play"] #rotate { display: block; }
-  @media (orientation: landscape) {
-    #rotate { display: none !important; }
-  }
-
-  /* ---------- home screen app ---------- */
-  #install {
-    position: absolute;
-    top: var(--top);
-    left: var(--side);
-    z-index: 15;
-    height: 34px;
-    padding: 0 13px;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    font-family: inherit;
-    font-size: 11px;
-    font-weight: bold;
-    letter-spacing: 1px;
-    color: #ffe6b0;
-    background: rgba(60, 44, 20, 0.62);
-    border: 1px solid rgba(232, 189, 99, 0.55);
-    border-radius: 10px;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
-    touch-action: manipulation;
-  }
-  #install.show { display: flex; }
-  #install:active { transform: scale(0.95); }
-  /* never sit on top of the health bar while playing */
-  body[data-mode="play"] #install { display: none !important; }
-
-  #hint {
-    position: absolute;
-    left: 50%;
-    bottom: calc(var(--edge) + 4px);
-    transform: translateX(-50%);
-    max-width: 88%;
-    padding: 7px 12px;
-    font-size: 11px;
-    line-height: 1.4;
-    letter-spacing: 0.5px;
-    text-align: center;
-    color: #cfd6e6;
-    background: rgba(8, 10, 16, 0.88);
-    border: 1px solid #232838;
-    border-radius: 10px;
-    z-index: 17;
-    display: none;
-  }
-  #hint.show { display: block; }
-
-</style>
-</head>
-<body>
-  <div id="frame">
-    <canvas id="game" width="640" height="360" tabindex="0"></canvas>
-
-    <button class="hud-btn spell" id="btn-spell" aria-label="Cycle spell">SPELL</button>
-    <button class="hud-btn menu" id="btn-menu" aria-label="Armaments">MENU</button>
-    <button class="hud-btn pause" id="btn-pause" aria-label="Pause">II</button>
-
-    <div class="pad" aria-hidden="true">
-      <div class="cluster left">
-        <button class="arrow" id="btn-left" aria-label="Move left">&#9664;</button>
-        <button class="arrow" id="btn-right" aria-label="Move right">&#9654;</button>
-      </div>
-      <div class="cluster right">
-        <button id="btn-roll" aria-label="Dodge roll">ROLL</button>
-        <button id="btn-cast" aria-label="Cast spell or shoot">CAST</button>
-        <button id="btn-flask" aria-label="Drink flask">FLASK</button>
-        <button id="btn-jump" aria-label="Jump">JUMP</button>
-        <button class="primary" id="btn-attack" aria-label="Attack">ATTACK</button>
-        <button id="btn-use" aria-label="Interact">USE</button>
-      </div>
-    </div>
-
-    <button id="install" type="button" aria-label="Install Hollow Vigil">&#8681; INSTALL</button>
-    <div id="hint" role="button" tabindex="0">Install: tap Share, then &#8220;Add to Home Screen&#8221;</div>
-  </div>
-
-  <div id="rotate">&#8635; rotate to landscape</div>
-
-  <script src="js/core.js"></script>
-  <script src="js/items.js"></script>
-  <script src="js/world.js"></script>
-  <script src="js/entities.js"></script>
-  <script src="js/pit.js"></script>
-  <script src="js/main.js"></script>
-  <script src="js/terrain.js"></script>
-  <script src="js/art.js"></script>
-  <script src="js/art2.js"></script>
-  <script src="js/weaponskin.js"></script>
-  <script src="js/art3.js"></script>
-  <script src="js/itemart.js"></script>
-  <script src="js/packs.js"></script>
-  <script src="js/shop.js"></script>
-  <script src="js/bosshud.js"></script>
-  <script src="js/touch.js"></script>
-  <script src="js/keymap.js"></script>
-  <script src="js/menu.js"></script>
-  <script src="js/runs.js"></script>
-  <script src="js/theme.js"></script>
-  <script src="js/pc.js"></script>
-  <script src="js/gamepad.js"></script>
-  <script src="js/rift.js"></script>
-  <script src="js/past.js"></script>
-  <script src="js/firearms.js"></script>
-  <script src="js/terminator.js"></script>
-  <script src="js/backdrops.js"></script>
-  <script src="js/spells.js"></script>
-  <script src="js/heaven.js"></script>
-  <script src="js/valhalla.js"></script>
-  <script src="js/quips.js"></script>
-  <script src="js/helmets.js"></script>
-  <script src="js/name.js"></script>
-  <script src="js/save.js"></script>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="js/coop.js"></script>
-  <script src="js/party4.js"></script>
-  <script src="js/hazards.js"></script>
-  <script src="js/summon.js"></script>
-  <script src="js/companionhp.js"></script>
-  <script src="js/devmenu.js"></script>
-  <script src="js/eventtest.js"></script>
-  <script src="js/padtype.js"></script>
-  <script>
-    // The event diagnostic must wrap every event module, and those modules are
-    // added after the page is parsed: it loads last, when the page is ready.
-    (function () {
-      function add() {
-        try {
-          if (document.querySelector('script[src="js/eventdiag.js"]')) return;
-          var s = document.createElement('script');
-          s.src = 'js/eventdiag.js';
-          document.body.appendChild(s);
-        } catch (e) { /* no page */ }
-      }
-      if (document.readyState === 'complete') add();
-      else window.addEventListener('load', add);
-    })();
-  </script>
-
-  <script>
-    // Home screen app: install button, iPhone hint, offline cache.
-    (function () {
-      var installBtn = document.getElementById('install');
-      var hint = document.getElementById('hint');
-      var installPrompt = null;
-
-      window.addEventListener('beforeinstallprompt', function (e) {
-        e.preventDefault();
-        installPrompt = e;
-        if (installBtn) installBtn.classList.add('show');
-      });
-
-      window.addEventListener('appinstalled', function () {
-        installPrompt = null;
-        if (installBtn) installBtn.classList.remove('show');
-        if (hint) hint.classList.remove('show');
-      });
-
-      if (installBtn) {
-        installBtn.addEventListener('click', function () {
-          if (!installPrompt) return;
-          installPrompt.prompt();
-          installPrompt.userChoice.then(function () {
-            installPrompt = null;
-            installBtn.classList.remove('show');
-          }).catch(function () {});
-        });
-      }
-
-      function installed() {
-        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
-          || window.navigator.standalone === true;
-      }
-
-      // iPhone and iPad have no install prompt: point at the Share sheet, once.
-      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
-      if (hint && ios && !installed()) {
-        var seen = true;
-        try { seen = localStorage.getItem('hv-install-hint') === '1'; } catch (err) {}
-        if (!seen) {
-          setTimeout(function () { hint.classList.add('show'); }, 2500);
-          setTimeout(function () { hint.classList.remove('show'); }, 16000);
-          hint.addEventListener('click', function () {
-            hint.classList.remove('show');
-            try { localStorage.setItem('hv-install-hint', '1'); } catch (err) {}
-          });
+    // far skyline, dim and slow
+    for (let i = 0; i < 20; i++) {
+      const seed = i * 3.7;
+      const bw = 24 + Math.floor(hash(seed) * 26);
+      const bh = 54 + Math.floor(hash(seed + 2) * 96);
+      const x = wrap(i * 47 - g.cam.x * 0.16, W + 140) - 70;
+      const y = gy - 34 - bh;
+      rect(x, y, bw, bh + 34, '#0b1020');
+      rect(x, y, bw, 2, '#1b2540');
+      const cols = Math.floor((bw - 6) / 7);
+      const rows = Math.floor((bh - 8) / 9);
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const h = hash(i * 31.7 + r * 7.3 + c * 2.1);
+          if (h > 0.6) {
+            rect(x + 4 + c * 7, y + 7 + r * 9, 2, 3, h > 0.88 ? '#ffe2a0' : '#5f7fc0');
+          }
         }
       }
+    }
 
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', function () {
-          navigator.serviceWorker.register('sw.js').catch(function () {});
-        });
+    // near towers with neon
+    for (let i = 0; i < 14; i++) {
+      const seed = i * 5.1 + 40;
+      const bw = 34 + Math.floor(hash(seed) * 34);
+      const bh = 80 + Math.floor(hash(seed + 1) * 120);
+      const x = wrap(i * 73 - g.cam.x * 0.34, W + 200) - 100;
+      const y = gy - 20 - bh;
+      rect(x, y, bw, bh + 20, '#070a14');
+      rect(x, y, bw, 2, '#141c30');
+      rect(x, y, 2, bh + 20, '#0d1424');
+
+      // neon sign
+      const neon = ['#ff5c8a', '#5ce1ff', '#ffd76a'][i % 3];
+      if (hash(seed + 3) > 0.45) {
+        ctx.globalAlpha = 0.2;
+        rect(x + 1, y + 6, 9, 24, neon);
+        ctx.globalAlpha = 0.85;
+        rect(x + 4, y + 8, 3, 20, neon);
+        ctx.globalAlpha = 1;
       }
-    })();
-  </script>
-</body>
-</html>
+      // antenna and a blinking light
+      if (hash(seed + 4) > 0.5) {
+        rect(x + bw / 2, y - 14, 2, 14, '#0d1220');
+        if (Math.sin(t * 2 + i) > 0.4) rect(x + bw / 2 - 1, y - 17, 4, 3, '#ff4d5c');
+      }
+      // a few lit windows
+      const cols = Math.floor((bw - 8) / 9);
+      const rows = Math.floor((bh - 10) / 12);
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const h = hash(i * 17.3 + r * 5.9 + c * 3.7);
+          if (h > 0.72) rect(x + 6 + c * 9, y + 10 + r * 12, 3, 4, h > 0.93 ? '#ffe2a0' : '#7f9fd8');
+        }
+      }
+    }
+
+    // traffic in the air
+    for (let k = 0; k < 3; k++) {
+      const x = wrap(k * 240 + t * (22 + k * 9), W + 100) - 50;
+      const y = 66 + k * 30 + Math.sin(t * 0.8 + k * 2) * 5;
+      ctx.globalAlpha = 0.25;
+      rect(x - 10, y, 8, 1, '#ffd76a');
+      ctx.globalAlpha = 1;
+      rect(x, y, 7, 2, '#ffd76a');
+      rect(x - 2, y, 2, 2, '#ff5c8a');
+    }
+
+    // haze over the street
+    ctx.globalAlpha = 0.22;
+    rect(0, gy - 46, W, 46, '#2a2a5a');
+    ctx.globalAlpha = 1;
+  }
+
+  // ---------------------------------------------------------------- the past
+  function drawJungle(g) {
+    const t = g.time || 0;
+    const gy = groundY(g);
+
+    const grd = ctx.createLinearGradient(0, 0, 0, H);
+    grd.addColorStop(0, '#0d2b26');
+    grd.addColorStop(0.45, '#2a5a3a');
+    grd.addColorStop(0.75, '#6a7a3c');
+    grd.addColorStop(1, '#8a7a3a');
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, 0, W, H);
+
+    // sun through the haze
+    const sunX = W * 0.68, sunY = 62;
+    const glow = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 120);
+    glow.addColorStop(0, 'rgba(255,236,170,0.45)');
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(sunX - 120, sunY - 120, 240, 240);
+    ctx.globalAlpha = 0.55;
+    const sunW = [10, 16, 20, 22, 22, 22, 20, 16, 10];
+    for (let r = 0; r < sunW.length; r++) {
+      rect(sunX - sunW[r] / 2, 44 + r * 4, sunW[r], 4, '#ffe9a8');
+    }
+    ctx.globalAlpha = 1;
+
+    // light shafts through the canopy
+    ctx.globalAlpha = 0.05;
+    ctx.fillStyle = '#ffe9a8';
+    for (let k = 0; k < 3; k++) {
+      const x = sunX - 40 + k * 34;
+      ctx.beginPath();
+      ctx.moveTo(x, 60);
+      ctx.lineTo(x + 26, 60);
+      ctx.lineTo(x - 60, gy);
+      ctx.lineTo(x - 96, gy);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // a volcano on the horizon
+    const vx = W * 0.2 - g.cam.x * 0.06;
+    for (let r = 0; r < 10; r++) {
+      const w = 30 + r * 12;
+      rect(vx - w / 2, gy - 120 + r * 9, w, 9, '#1d3a2c');
+    }
+    ctx.globalAlpha = 0.55;
+    rect(vx - 8, gy - 122, 16, 4, '#ff7a3d');
+    ctx.globalAlpha = 0.18;
+    rect(vx - 14, gy - 132, 28, 12, '#ff7a3d');
+    ctx.globalAlpha = 1;
+    for (let k = 0; k < 4; k++) {
+      const sx = vx + Math.sin(t * 0.4 + k) * 6;
+      ctx.globalAlpha = 0.12;
+      rect(sx - 10 + k * 3, gy - 150 - k * 12, 20, 10, '#c8d8c0');
+      ctx.globalAlpha = 1;
+    }
+
+    // far tree line
+    for (let i = 0; i < 16; i++) {
+      const x = wrap(i * 61 - g.cam.x * 0.18, W + 160) - 80;
+      const h = 60 + Math.floor(hash(i * 4.3) * 50);
+      const y = gy - 40 - h;
+      rect(x, y + 14, 10, h, '#173425');
+      rect(x - 16, y, 42, 16, '#1e4630');
+      rect(x - 8, y - 10, 26, 12, '#245238');
+      rect(x + 2, y - 4, 20, 10, '#2a5c3e');
+    }
+
+    // near trees, big and dark
+    for (let i = 0; i < 9; i++) {
+      const x = wrap(i * 113 - g.cam.x * 0.42, W + 260) - 130;
+      const h = 110 + Math.floor(hash(i * 9.1) * 70);
+      const y = gy - 30 - h;
+      rect(x, y + 20, 14, h, '#0f2418');
+      rect(x + 2, y + 20, 3, h, '#163020');
+      for (let k = -3; k <= 3; k++) {
+        const fx = x + 7 + k * 12;
+        const fy = y + 18 - Math.abs(k) * 4;
+        rect(fx - 6, fy, 12, 4, '#14301f');
+        rect(fx - 3, fy - 4, 6, 4, '#1a3a26');
+      }
+      rect(x + 4, y + 20, 2, 30 + (i % 3) * 10, '#1c3a26');
+    }
+
+    // low mist
+    for (let k = 0; k < 3; k++) {
+      const y = gy - 70 + k * 22;
+      ctx.globalAlpha = 0.1 - k * 0.02;
+      rect(0, y + Math.sin(t * 0.5 + k) * 2, W, 12, '#cfe8c8');
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.globalAlpha = 0.18;
+    rect(0, gy - 30, W, 30, '#3a5a2a');
+    ctx.globalAlpha = 1;
+  }
+
+  // ---------------------------------------------------------------- hook
+  const baseDrawBackground = drawBackground;
+  drawBackground = function (g) {
+    const past = window.__past;
+    if (past && past.active && past.state && past.state.phase === 'world') {
+      drawJungle(g);
+      return;
+    }
+    const rift = window.__rift;
+    if (rift && rift.active) {
+      drawCity(g);
+      return;
+    }
+    baseDrawBackground(g);
+  };
+
+  window.__backdrop = {
+    get mode() {
+      const past = window.__past, rift = window.__rift;
+      if (past && past.active && past.state && past.state.phase === 'world') return 'jungle';
+      if (rift && rift.active) return 'city';
+      return 'level';
+    },
+    city: () => drawCity(GAME),
+    jungle: () => drawJungle(GAME)
+  };
+})();

@@ -1,390 +1,277 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-<meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-title" content="Hollow Vigil" />
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta name="theme-color" content="#07080c" />
-<meta name="description" content="Hollow Vigil - a hard souls-like side-scroller. 13 levels, a boss at the end of each. Your gear is never lost." />
-<link rel="manifest" href="manifest.webmanifest" />
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-<link rel="apple-touch-icon" href="icons/icon-192.png" />
-<title>Hollow Vigil</title>
-<style>
-  :root {
-    color-scheme: dark;
-    --btn: clamp(58px, 15vmin, 76px);
-    --gap: clamp(18px, 4.2vmin, 26px);
-    --edge: max(14px, env(safe-area-inset-bottom));
-    --side: max(14px, env(safe-area-inset-left));
-    --top: max(8px, env(safe-area-inset-top));
+/* Hollow Vigil: firearms.
+   A gun is a weapon you point, not a spell you speak.
+   With a firearm in the weapon slot, the cast action becomes SHOOT.
+   Swap back to a blade and the same action is a spell again. */
+(function () {
+  'use strict';
+  if (typeof GAME === 'undefined' || typeof startCast !== 'function') return;
+
+  // pellets, spread and punch for each gun
+  const GUNS = {
+    shotgun:  { pellets: 6,  spread: 0.085, jitter: 0.02, dmg: 0.52, cost: 20, life: 0.42, speed: 430, color: '#ffd76a', boom: 4 },
+    sawedoff: { pellets: 10, spread: 0.125, jitter: 0.03, dmg: 0.62, cost: 24, life: 0.32, speed: 520, color: '#ffb35c', boom: 7 },
+    ma5:      { pellets: 1,  spread: 0.02,  jitter: 0.012, dmg: 0.62, cost: 0,  life: 0.7,  speed: 900, color: '#8fe8ff', boom: 2, ammo: 32, reload: 1.1 },
+    uzi:      { pellets: 1,  spread: 0.035, jitter: 0.018, dmg: 0.48, cost: 4,  life: 0.55, speed: 760, color: '#ffd76a', boom: 2 }
+  };
+
+  function isFirearm(it) {
+    if (!it || it.kind !== 'weapon') return false;
+    return it.base === 'shotgun' || it.base === 'sawedoff' || it.firearm === true;
   }
 
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-
-  html, body {
-    margin: 0;
-    padding: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    position: fixed;
-    inset: 0;
-    overscroll-behavior: none;
-    touch-action: none;
-    -webkit-user-select: none;
-    user-select: none;
-    -webkit-touch-callout: none;
-    background: #05060a;
-    color: #c3cad8;
-    font-family: "Courier New", monospace;
+  // each knight has their own pack; Player 1's run is GAME.run
+  function runOf(g, p) {
+    if (p && p.run) return p.run;
+    return g && g.run ? g.run : null;
   }
 
-  body {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: radial-gradient(circle at 50% 18%, #191a24 0%, #05060a 66%);
+  function firearmEquipped(g, p) {
+    const run = runOf(g, p);
+    const w = run && run.equipped ? run.equipped.weapon : null;
+    return isFirearm(w) ? w : null;
   }
+  // the HUD (an earlier script) asks this at draw time
+  window.firearmEquipped = firearmEquipped;
 
-  #frame {
-    position: relative;
-    width: min(100vw, calc(100dvh * 16 / 9));
-    aspect-ratio: 16 / 9;
-    max-height: 100dvh;
-    box-shadow: 0 0 0 1px #0b0d13, 0 20px 60px rgba(0, 0, 0, 0.8);
-    overflow: hidden;
-  }
+  // ---------------------------------------------------------------- progression
+  // Every firearm carries the same lifetime bonus: +0.3 damage for each boss
+  // the character has beaten. It is read from the saved boss count and is never
+  // written into the weapon, so a new gun gets the whole history at once.
+  const BOSS_STEP = 0.3;
 
-  #game {
-    display: block;
-    width: 100%;
-    height: 100%;
-    image-rendering: pixelated;
-    image-rendering: crisp-edges;
-    background: #0a0b10;
-    touch-action: none;
-    cursor: crosshair;
-  }
-
-  /* ---------- overlay controls ---------- */
-  .pad {
-    position: absolute;
-    inset: 0;
-    display: none;
-    pointer-events: none;
-    z-index: 12;
-  }
-  body.has-touch[data-mode="play"] .pad { display: block; }
-
-  .cluster {
-    position: absolute;
-    bottom: var(--edge);
-    display: grid;
-    gap: var(--gap);
-    pointer-events: none;
-  }
-  .cluster.left {
-    left: var(--side);
-    grid-auto-flow: column;
-  }
-  .cluster.right {
-    right: max(14px, env(safe-area-inset-right));
-    grid-template-columns: repeat(3, var(--btn));
-    row-gap: calc(var(--gap) * 1.25);
-  }
-
-  /* portrait: the game band is short, so keep the pad in proportion */
-  @media (orientation: portrait) {
-    :root {
-      --btn: clamp(44px, 11.5vw, 58px);
-      --gap: clamp(12px, 3.2vw, 18px);
+  function bossesFor(p) {
+    if (p && p.guestPack && Number.isFinite(Number(p.guestPack.bosses))) {
+      return Math.max(0, Math.floor(Number(p.guestPack.bosses)));
     }
+    try {
+      if (window.__ng && window.__ng.state) return Math.max(0, window.__ng.state().bosses | 0);
+    } catch (e) { /* a test or an older page may not have New Game+ */ }
+    return 0;
   }
 
-  .pad button, .hud-btn {
-    appearance: none;
-    -webkit-appearance: none;
-    margin: 0;
-    padding: 0;
-    border: 1px solid rgba(200, 215, 240, 0.22);
-    background: rgba(9, 12, 19, 0.55);
-    color: #dfe6f5;
-    font-family: inherit;
-    font-weight: bold;
-    border-radius: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
-    pointer-events: auto;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
+  // The melee boss boon already sits in the knight's damage stat. A firearm
+  // leaves that one term out and uses its own flat rule instead; gear, relics
+  // and every other damage modifier still count exactly as before.
+  function baseDamageFor(g, p) {
+    const st = (p && p.stats) || (g && g.stats) || { dmg: 1 };
+    let boon = 0;
+    if (p && p.guestPack && p.guestPack.boons) boon = Number(p.guestPack.boons.dmg) || 0;
+    else {
+      const run = runOf(g, p);
+      boon = (run && run.boons && Number(run.boons.dmg)) || 0;
+    }
+    return Math.max(0, (Number(st.dmg) || 0) - Math.max(0, boon));
   }
 
-  .pad button {
-    width: var(--btn);
-    height: var(--btn);
-    font-size: calc(var(--btn) * 0.21);
-    letter-spacing: 0.5px;
-    line-height: 1;
-  }
-  .pad button.arrow { font-size: calc(var(--btn) * 0.4); }
-  .pad button.primary {
-    border-color: rgba(232, 189, 99, 0.45);
-    background: rgba(60, 44, 20, 0.55);
-    color: #ffe6b0;
-  }
-  .pad button.pressed,
-  .hud-btn.pressed {
-    background: rgba(232, 189, 99, 0.3);
-    border-color: rgba(232, 189, 99, 0.8);
-    transform: scale(0.94);
+  // Keep the gun's shipped base damage as an integer. The lifetime bonus is
+  // added to the whole shot, so a six-pellet shotgun and a one-round rifle
+  // both gain the same +6 at 20 bosses. Tenths keep every step exact.
+  function shotDamage(g, p, coefficient, pellets) {
+    const count = Math.max(1, Math.floor(Number(pellets) || 1));
+    const base = Math.round(baseDamageFor(g, p) * (coefficient || 1));
+    const bonus = bossesFor(p) * BOSS_STEP / count;
+    return Math.max(0.1, Math.round((base + bonus) * 100) / 100);
   }
 
-  .hud-btn {
-    position: absolute;
-    top: var(--top);
-    height: 38px;
-    padding: 0 13px;
-    font-size: 11px;
-    display: none;
-    z-index: 14;
-    border-radius: 10px;
-  }
-  .hud-btn.pause { right: max(10px, env(safe-area-inset-right)); }
-  .hud-btn.menu { right: calc(max(10px, env(safe-area-inset-right)) + 62px); }
-  .hud-btn.spell { right: calc(max(10px, env(safe-area-inset-right)) + 142px); }
+  window.__firearmDamage = {
+    bossesFor: p => bossesFor(p),
+    baseFor: p => baseDamageFor(GAME, p),
+    shot: (p, coefficient, pellets) => shotDamage(GAME, p, coefficient, pellets),
+    step: BOSS_STEP
+  };
 
-  body.has-touch[data-mode="play"] .hud-btn.spell,
-  body.has-touch[data-mode="play"] .hud-btn.menu,
-  body.has-touch[data-mode="play"] .hud-btn.pause { display: flex; }
-  body.has-touch[data-mode="build"] .hud-btn.menu { display: flex; }
-  body.has-touch[data-mode="paused"] .hud-btn.pause { display: flex; }
+  // The MA5 is a full-auto rifle: one timer per knight. A held trigger keeps
+  // feeding rounds at a steady rate; a released trigger stops on the next
+  // frame, so nothing is queued after the button comes up.
+  const MA5_INTERVAL = 0.12;      // about eight rounds a second
 
-  /* sits in the empty band around the game, so it never covers a control */
-  #rotate {
-    position: fixed;
-    top: calc(env(safe-area-inset-top) + 10px);
-    left: 50%;
-    transform: translateX(-50%);
-    display: none;
-    padding: 6px 12px;
-    font-size: 11px;
-    letter-spacing: 1px;
-    color: #8b93a6;
-    background: rgba(8, 10, 16, 0.75);
-    border: 1px solid #232838;
-    border-radius: 999px;
-    z-index: 16;
-    pointer-events: none;
-  }
-  body.has-touch[data-mode="play"] #rotate { display: block; }
-  @media (orientation: landscape) {
-    #rotate { display: none !important; }
-  }
-
-  /* ---------- home screen app ---------- */
-  #install {
-    position: absolute;
-    top: var(--top);
-    left: var(--side);
-    z-index: 15;
-    height: 34px;
-    padding: 0 13px;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    font-family: inherit;
-    font-size: 11px;
-    font-weight: bold;
-    letter-spacing: 1px;
-    color: #ffe6b0;
-    background: rgba(60, 44, 20, 0.62);
-    border: 1px solid rgba(232, 189, 99, 0.55);
-    border-radius: 10px;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
-    touch-action: manipulation;
-  }
-  #install.show { display: flex; }
-  #install:active { transform: scale(0.95); }
-  /* never sit on top of the health bar while playing */
-  body[data-mode="play"] #install { display: none !important; }
-
-  #hint {
-    position: absolute;
-    left: 50%;
-    bottom: calc(var(--edge) + 4px);
-    transform: translateX(-50%);
-    max-width: 88%;
-    padding: 7px 12px;
-    font-size: 11px;
-    line-height: 1.4;
-    letter-spacing: 0.5px;
-    text-align: center;
-    color: #cfd6e6;
-    background: rgba(8, 10, 16, 0.88);
-    border: 1px solid #232838;
-    border-radius: 10px;
-    z-index: 17;
-    display: none;
-  }
-  #hint.show { display: block; }
-
-</style>
-</head>
-<body>
-  <div id="frame">
-    <canvas id="game" width="640" height="360" tabindex="0"></canvas>
-
-    <button class="hud-btn spell" id="btn-spell" aria-label="Cycle spell">SPELL</button>
-    <button class="hud-btn menu" id="btn-menu" aria-label="Armaments">MENU</button>
-    <button class="hud-btn pause" id="btn-pause" aria-label="Pause">II</button>
-
-    <div class="pad" aria-hidden="true">
-      <div class="cluster left">
-        <button class="arrow" id="btn-left" aria-label="Move left">&#9664;</button>
-        <button class="arrow" id="btn-right" aria-label="Move right">&#9654;</button>
-      </div>
-      <div class="cluster right">
-        <button id="btn-roll" aria-label="Dodge roll">ROLL</button>
-        <button id="btn-cast" aria-label="Cast spell or shoot">CAST</button>
-        <button id="btn-flask" aria-label="Drink flask">FLASK</button>
-        <button id="btn-jump" aria-label="Jump">JUMP</button>
-        <button class="primary" id="btn-attack" aria-label="Attack">ATTACK</button>
-        <button id="btn-use" aria-label="Interact">USE</button>
-      </div>
-    </div>
-
-    <button id="install" type="button" aria-label="Install Hollow Vigil">&#8681; INSTALL</button>
-    <div id="hint" role="button" tabindex="0">Install: tap Share, then &#8220;Add to Home Screen&#8221;</div>
-  </div>
-
-  <div id="rotate">&#8635; rotate to landscape</div>
-
-  <script src="js/core.js"></script>
-  <script src="js/items.js"></script>
-  <script src="js/world.js"></script>
-  <script src="js/entities.js"></script>
-  <script src="js/pit.js"></script>
-  <script src="js/main.js"></script>
-  <script src="js/terrain.js"></script>
-  <script src="js/art.js"></script>
-  <script src="js/art2.js"></script>
-  <script src="js/weaponskin.js"></script>
-  <script src="js/art3.js"></script>
-  <script src="js/itemart.js"></script>
-  <script src="js/packs.js"></script>
-  <script src="js/shop.js"></script>
-  <script src="js/bosshud.js"></script>
-  <script src="js/touch.js"></script>
-  <script src="js/keymap.js"></script>
-  <script src="js/menu.js"></script>
-  <script src="js/runs.js"></script>
-  <script src="js/theme.js"></script>
-  <script src="js/pc.js"></script>
-  <script src="js/gamepad.js"></script>
-  <script src="js/rift.js"></script>
-  <script src="js/past.js"></script>
-  <script src="js/firearms.js"></script>
-  <script src="js/terminator.js"></script>
-  <script src="js/backdrops.js"></script>
-  <script src="js/spells.js"></script>
-  <script src="js/heaven.js"></script>
-  <script src="js/valhalla.js"></script>
-  <script src="js/quips.js"></script>
-  <script src="js/helmets.js"></script>
-  <script src="js/name.js"></script>
-  <script src="js/save.js"></script>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="js/coop.js"></script>
-  <script src="js/party4.js"></script>
-  <script src="js/hazards.js"></script>
-  <script src="js/summon.js"></script>
-  <script src="js/companionhp.js"></script>
-  <script src="js/devmenu.js"></script>
-  <script src="js/eventtest.js"></script>
-  <script src="js/padtype.js"></script>
-  <script>
-    // The event diagnostic must wrap every event module, and those modules are
-    // added after the page is parsed: it loads last, when the page is ready.
-    (function () {
-      function add() {
-        try {
-          if (document.querySelector('script[src="js/eventdiag.js"]')) return;
-          var s = document.createElement('script');
-          s.src = 'js/eventdiag.js';
-          document.body.appendChild(s);
-        } catch (e) { /* no page */ }
+  // is the fire action still down? keyboard first, then the pad
+  function triggerHeld() {
+    try {
+      if (typeof keys !== 'undefined' && keys && typeof window !== 'undefined' &&
+          window.__keys && window.__keys.binds) {
+        const b = window.__keys.binds;
+        if (b.light && keys[b.light]) return true;
+        if (b.cast && keys[b.cast]) return true;
       }
-      if (document.readyState === 'complete') add();
-      else window.addEventListener('load', add);
-    })();
-  </script>
+      const pad = (typeof window !== 'undefined' && window.__pad) || null;
+      if (pad && pad.btn && pad.map) {
+        if (pad.btn(pad.map.light) || pad.btn(pad.map.cast)) return true;
+      }
+    } catch (e) { /* no input */ }
+    return false;
+  }
 
-  <script>
-    // Home screen app: install button, iPhone hint, offline cache.
-    (function () {
-      var installBtn = document.getElementById('install');
-      var hint = document.getElementById('hint');
-      var installPrompt = null;
+  // Each knight reads only their own controls. Player 2 owns the second key
+  // set and the second pad; Players 3 and 4 carry their own input object.
+  function triggerHeldFor(g, p) {
+    if (!p) return false;
+    if (!g || p === g.player) return triggerHeld();
+    try {
+      if (p.input && typeof p.input.fireHeld === 'function' && p.input.fireHeld()) return true;
+      if (typeof window !== 'undefined' && window.__keys && window.__keys.binds2) {
+        const b2 = window.__keys.binds2;
+        if (b2.light && keys[b2.light]) return true;
+        if (b2.cast && keys[b2.cast]) return true;
+      }
+      const pad2 = (typeof window !== 'undefined' && window.__pad2) || null;
+      const st = pad2 && pad2.state ? pad2.state : null;
+      if (st && (st.light || st.cast)) return true;
+    } catch (e) { /* no input */ }
+    return false;
+  }
 
-      window.addEventListener('beforeinstallprompt', function (e) {
-        e.preventDefault();
-        installPrompt = e;
-        if (installBtn) installBtn.classList.add('show');
+  function shoot(g, p) {
+    const w = firearmEquipped(g, p);
+    const run = runOf(g, p);
+    if (!w || !p || p.dead || !run) return;
+    const spec = GUNS[w.base] || GUNS.shotgun;
+    if (w.base === 'ma5') {
+      if (run.ma5Reload > 0) return;
+      if (typeof run.ma5Mag !== 'number') run.ma5Mag = spec.ammo;
+      if (run.ma5Mag <= 0) {
+        run.ma5Reload = spec.reload;
+        floatText(g, p.x + p.w / 2, p.y - 10, 'RELOADING', '#8fe8ff', 7);
+        sfx('pickup');
+        return;
+      }
+      run.ma5Mag = Math.max(0, run.ma5Mag - 1);
+      if (run.ma5Mag <= 0) run.ma5Reload = spec.reload;
+      // a tap and the held loop share the same clock, so one press is one shot
+      p.__ma5Cool = MA5_INTERVAL;
+    }
+    if (p.stam < spec.cost) {
+      floatText(g, p.x + p.w / 2, p.y - 10, 'NO STAMINA', '#c9a227', 7);
+      sfx('miss');
+      return;
+    }
+    p.stam -= spec.cost;
+    p.state = 'attack';
+    p.t = 0;
+    p.dur = 0.4;
+    p.attackType = 'shot';
+    // the pellets do the damage; the swing must not hit as well
+    p.hitSet = new Set(g.enemies.concat(g.boss ? [g.boss] : []));
+
+    const cx = p.x + p.w / 2 + p.face * 12;
+    const cy = p.y + p.h * 0.45;
+    const dmg = shotDamage(g, p, spec.dmg, spec.pellets);
+    const mid = (spec.pellets - 1) / 2;
+    for (let k = 0; k < spec.pellets; k++) {
+      const a = (k - mid) * spec.spread + rand(-spec.jitter, spec.jitter);
+      proj(g, {
+        x: cx, y: cy,
+        vx: Math.cos(a) * p.face * spec.speed,
+        vy: Math.sin(a) * spec.speed,
+        r: 2, dmg: dmg, color: spec.color, team: 'player', src: p,
+        life: spec.life, solid: true, kind: 'pellet'
       });
+    }
+    spark(g, cx, cy, w.base === 'ma5' ? 5 : 10, spec.color, 140, 0.2);
+    if (w.base === 'ma5') {
+      // muzzle flash and a hot casing
+      ctx.globalAlpha = 0.8;
+      rect(cx + p.face * 4, cy - 3, 7, 5, '#d8fbff');
+      ctx.globalAlpha = 1;
+      spark(g, cx, cy, 3, '#ffffff', 90, 0.1);
+      floatText(g, cx, cy - 10, 'BANG', spec.color, 6);
+    } else {
+      floatText(g, cx, cy - 10, 'BOOM', spec.color, 8);
+    }
+    g.shake = Math.max(g.shake, spec.boom);
+    sfx(w.base === 'ma5' ? 'hit' : (w.base === 'uzi' ? 'shot' : 'boss'));
+  }
 
-      window.addEventListener('appinstalled', function () {
-        installPrompt = null;
-        if (installBtn) installBtn.classList.remove('show');
-        if (hint) hint.classList.remove('show');
-      });
+  // one gun, one action: both the strike and the cast fire it
+  const baseStartAttack = startAttack;
+  startAttack = function (g, p, type) {
+    if (firearmEquipped(g, p)) { shoot(g, p); return; }
+    baseStartAttack(g, p, type);
+  };
 
-      if (installBtn) {
-        installBtn.addEventListener('click', function () {
-          if (!installPrompt) return;
-          installPrompt.prompt();
-          installPrompt.userChoice.then(function () {
-            installPrompt = null;
-            installBtn.classList.remove('show');
-          }).catch(function () {});
-        });
+  const baseStartCast = startCast;
+  startCast = function (g, p) {
+    if (firearmEquipped(g, p)) { shoot(g, p); return; }
+    baseStartCast(g, p);
+  };
+
+  // ---- the phone button says what the action really does
+  function syncLabels() {
+    if (typeof document === 'undefined' || !document.getElementById) return;
+    const btn = document.getElementById('btn-cast');
+    if (!btn) return;
+    const gun = firearmEquipped(GAME);
+    const label = gun ? 'SHOOT' : 'CAST';
+    if (btn.textContent !== label) btn.textContent = label;
+    btn.setAttribute('aria-label', gun ? 'Shoot firearm' : 'Cast spell');
+  }
+
+  const baseRefreshStats = refreshStats;
+  refreshStats = function () {
+    baseRefreshStats();
+    syncLabels();
+  };
+  syncLabels();
+
+  // the MA5 reloads itself when the magazine runs dry, once per pack
+  const baseUpdate = update;
+  update = function (dt) {
+    baseUpdate(dt);
+    const g = GAME;
+    if (!g || !g.run) return;
+    const party = [g.player, g.p2, g.p3, g.p4].filter(p => p && !p.dead);
+    const runs = [];
+    for (const p of party) { const r = runOf(g, p); if (r && runs.indexOf(r) < 0) runs.push(r); }
+    if (runs.indexOf(g.run) < 0) runs.push(g.run);
+    for (const r of runs) {
+      if (!(r.ma5Reload > 0)) continue;
+      r.ma5Reload -= dt;
+      if (r.ma5Reload <= 0) {
+        r.ma5Reload = 0;
+        r.ma5Mag = 32;
+        if (r === g.run && g.player) floatText(g, g.player.x + g.player.w / 2, g.player.y - 12, 'RELOADED', '#8fe8ff', 7);
       }
+    }
 
-      function installed() {
-        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
-          || window.navigator.standalone === true;
-      }
+    if (g.mode !== 'play') return;
+    // Only the MA5 loops. Every other weapon keeps its tap-to-swing action.
+    for (const p of party) {
+      const run = runOf(g, p);
+      const w = firearmEquipped(g, p);
+      p.__ma5Cool = Math.max(0, (p.__ma5Cool || 0) - dt);
+      if (!w || w.base !== 'ma5' || !run) { p.__ma5Cool = 0; continue; }
+      if (run.ma5Reload > 0) continue;            // the reload interrupts the burst
+      const st = p.state;
+      if (st === 'hurt' || st === 'roll' || st === 'cast') continue;
+      if (!triggerHeldFor(g, p)) { p.__ma5Cool = 0; continue; }
+      if (p.__ma5Cool > 0) continue;
+      shoot(g, p);
+      p.__ma5Cool = MA5_INTERVAL;
+    }
+  };
 
-      // iPhone and iPad have no install prompt: point at the Share sheet, once.
-      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
-      if (hint && ios && !installed()) {
-        var seen = true;
-        try { seen = localStorage.getItem('hv-install-hint') === '1'; } catch (err) {}
-        if (!seen) {
-          setTimeout(function () { hint.classList.add('show'); }, 2500);
-          setTimeout(function () { hint.classList.remove('show'); }, 16000);
-          hint.addEventListener('click', function () {
-            hint.classList.remove('show');
-            try { localStorage.setItem('hv-install-hint', '1'); } catch (err) {}
-          });
-        }
-      }
+  const baseRender = render;
+  render = function () {
+    baseRender();
+    const g = GAME;
+    if (!g || !g.run || g.mode !== 'play') return;
+    const w = firearmEquipped(g);
+    if (!w || w.base !== 'ma5') return;
+    const mag = typeof g.run.ma5Mag === 'number' ? g.run.ma5Mag : 32;
+    text(g.run.ma5Reload > 0 ? 'MA5  RELOADING' : 'MA5  ' + mag + ' / 32', 14, 74, 7, '#8fe8ff');
+  };
 
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', function () {
-          navigator.serviceWorker.register('sw.js').catch(function () {});
-        });
-      }
-    })();
-  </script>
-</body>
-</html>
+  window.__guns = {
+    isFirearm: isFirearm,
+    damageFor: (p, coefficient, pellets) => shotDamage(GAME, p || GAME.player, coefficient, pellets),
+    bossesFor: p => bossesFor(p || GAME.player),
+    step: BOSS_STEP,
+    equipped: () => firearmEquipped(GAME),
+    shoot: () => shoot(GAME, GAME.player),
+    label: syncLabels,
+    interval: MA5_INTERVAL,
+    holding: () => triggerHeld(),
+    holdingFor: p => triggerHeldFor(GAME, p),
+    get cool() { return (GAME && GAME.player && GAME.player.__ma5Cool) || 0; }
+  };
+})();

@@ -1,390 +1,262 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-<meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-title" content="Hollow Vigil" />
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta name="theme-color" content="#07080c" />
-<meta name="description" content="Hollow Vigil - a hard souls-like side-scroller. 13 levels, a boss at the end of each. Your gear is never lost." />
-<link rel="manifest" href="manifest.webmanifest" />
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-<link rel="apple-touch-icon" href="icons/icon-192.png" />
-<title>Hollow Vigil</title>
-<style>
-  :root {
-    color-scheme: dark;
-    --btn: clamp(58px, 15vmin, 76px);
-    --gap: clamp(18px, 4.2vmin, 26px);
-    --edge: max(14px, env(safe-area-inset-bottom));
-    --side: max(14px, env(safe-area-inset-left));
-    --top: max(8px, env(safe-area-inset-top));
+/* Hollow Vigil: typing with an Xbox pad.
+
+   A short on-screen keyboard for the two places that ask for letters: the
+   knight's name and the co-op password. The D-pad moves, A types, X deletes,
+   Y accepts, B cancels. The real keyboard works in the same panel, so a
+   player can type a letter and then pick up the pad again.
+
+   Nothing here changes a game rule. It only writes text into the screen that
+   asked for it. */
+(function () {
+  'use strict';
+  if (typeof GAME === 'undefined' || typeof update !== 'function' || typeof render !== 'function') return;
+  if (typeof rect !== 'function' || typeof text !== 'function') return;
+
+  const ROWS = ['ABCDEFGHIJ', 'KLMNOPQRST', 'UVWXYZ0123', "456789 .,'"];
+  const ACTIONS = ['DEL', 'CLEAR', 'OK', 'CANCEL'];
+  const COLS = 10;
+  const CW = 48, CH = 30;
+  const GX = 100, GY = 120;
+  const AW = 116, AH = 26;
+  const AY = GY + ROWS.length * CH + 12;
+
+  let open = false;
+  let opts = null;
+  let value = '';
+  let row = 0, col = 0;
+  let padPrev = [];
+  let typedAt = 0;
+
+  function say(s) {
+    try { sfx(s); } catch (e) { /* no audio */ }
   }
 
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-
-  html, body {
-    margin: 0;
-    padding: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    position: fixed;
-    inset: 0;
-    overscroll-behavior: none;
-    touch-action: none;
-    -webkit-user-select: none;
-    user-select: none;
-    -webkit-touch-callout: none;
-    background: #05060a;
-    color: #c3cad8;
-    font-family: "Courier New", monospace;
+  function limit(v) {
+    const max = (opts && opts.max) || 18;
+    return String(v == null ? '' : v).slice(0, max);
   }
 
-  body {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: radial-gradient(circle at 50% 18%, #191a24 0%, #05060a 66%);
+  function allowed(ch) {
+    if (!opts || !ch) return false;
+    if (opts.allow === 'digits') return /[0-9]/.test(ch);
+    return /[A-Za-z0-9 .,'\-]/.test(ch);
   }
 
-  #frame {
-    position: relative;
-    width: min(100vw, calc(100dvh * 16 / 9));
-    aspect-ratio: 16 / 9;
-    max-height: 100dvh;
-    box-shadow: 0 0 0 1px #0b0d13, 0 20px 60px rgba(0, 0, 0, 0.8);
-    overflow: hidden;
+  function cleanIn(v) {
+    let out = '';
+    for (const ch of String(v == null ? '' : v)) if (allowed(ch)) out += ch;
+    return limit(out);
   }
 
-  #game {
-    display: block;
-    width: 100%;
-    height: 100%;
-    image-rendering: pixelated;
-    image-rendering: crisp-edges;
-    background: #0a0b10;
-    touch-action: none;
-    cursor: crosshair;
+  function start(o) {
+    if (open) return false;
+    opts = Object.assign({ title: 'TYPE', max: 18, allow: 'text', value: '' }, o || {});
+    value = cleanIn(opts.value);
+    row = 0;
+    col = 0;
+    // the press that opened the panel must not also type a letter
+    padPrev = padNow() || [];
+    open = true;
+    bindRender();
+    // a real page may have a focused field: the pad keyboard takes the focus
+    try {
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    } catch (e) { /* ignore */ }
+    say('cast');
+    return true;
   }
 
-  /* ---------- overlay controls ---------- */
-  .pad {
-    position: absolute;
-    inset: 0;
-    display: none;
-    pointer-events: none;
-    z-index: 12;
-  }
-  body.has-touch[data-mode="play"] .pad { display: block; }
-
-  .cluster {
-    position: absolute;
-    bottom: var(--edge);
-    display: grid;
-    gap: var(--gap);
-    pointer-events: none;
-  }
-  .cluster.left {
-    left: var(--side);
-    grid-auto-flow: column;
-  }
-  .cluster.right {
-    right: max(14px, env(safe-area-inset-right));
-    grid-template-columns: repeat(3, var(--btn));
-    row-gap: calc(var(--gap) * 1.25);
+  function close(v) {
+    if (!open) return false;
+    const o = opts;
+    open = false;
+    opts = null;
+    say(v === null ? 'miss' : 'pickup');
+    if (typeof (o && o.done) === 'function' && v !== null) o.done(v);
+    if (typeof (o && o.cancel) === 'function' && v === null) o.cancel();
+    return true;
   }
 
-  /* portrait: the game band is short, so keep the pad in proportion */
-  @media (orientation: portrait) {
-    :root {
-      --btn: clamp(44px, 11.5vw, 58px);
-      --gap: clamp(12px, 3.2vw, 18px);
+  function accept() { return close(value); }
+  function cancel() { return close(null); }
+
+  function add(ch) {
+    if (!open || !allowed(ch)) return false;
+    const next = limit(value + ch);
+    if (next === value) { say('miss'); return false; }
+    value = next;
+    typedAt = 0.18;
+    say('swing');
+    return true;
+  }
+
+  function back() {
+    if (!open || !value.length) return false;
+    value = value.slice(0, -1);
+    say('miss');
+    return true;
+  }
+
+  function rowLen(r) { return r < ROWS.length ? ROWS[r].length : ACTIONS.length; }
+
+  function move(dr, dc) {
+    if (!open) return;
+    const rows = ROWS.length + 1;
+    if (dr) row = (row + dr + rows) % rows;
+    if (dc) {
+      const n = rowLen(row);
+      if (col >= n) col = n - 1;
+      col = (col + dc + n) % n;
     }
+    if (col >= rowLen(row)) col = rowLen(row) - 1;
+    say('swing');
   }
 
-  .pad button, .hud-btn {
-    appearance: none;
-    -webkit-appearance: none;
-    margin: 0;
-    padding: 0;
-    border: 1px solid rgba(200, 215, 240, 0.22);
-    background: rgba(9, 12, 19, 0.55);
-    color: #dfe6f5;
-    font-family: inherit;
-    font-weight: bold;
-    border-radius: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
-    pointer-events: auto;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
+  function pick() {
+    if (!open) return false;
+    if (row < ROWS.length) return add(ROWS[row][col]);
+    const a = ACTIONS[col];
+    if (a === 'DEL') return back();
+    if (a === 'CLEAR') { value = ''; say('miss'); return true; }
+    if (a === 'OK') return accept();
+    if (a === 'CANCEL') return cancel();
+    return false;
   }
 
-  .pad button {
-    width: var(--btn);
-    height: var(--btn);
-    font-size: calc(var(--btn) * 0.21);
-    letter-spacing: 0.5px;
-    line-height: 1;
-  }
-  .pad button.arrow { font-size: calc(var(--btn) * 0.4); }
-  .pad button.primary {
-    border-color: rgba(232, 189, 99, 0.45);
-    background: rgba(60, 44, 20, 0.55);
-    color: #ffe6b0;
-  }
-  .pad button.pressed,
-  .hud-btn.pressed {
-    background: rgba(232, 189, 99, 0.3);
-    border-color: rgba(232, 189, 99, 0.8);
-    transform: scale(0.94);
+  // ---- the pad: its own edges, so the frame's menu keys stay untouched
+  function padNow() {
+    const p = window.__pad;
+    if (!p || !p.connected || !p.btn) return null;
+    const out = [];
+    for (let i = 0; i < 16; i++) out.push(!!p.btn(i));
+    return out;
   }
 
-  .hud-btn {
-    position: absolute;
-    top: var(--top);
-    height: 38px;
-    padding: 0 13px;
-    font-size: 11px;
-    display: none;
-    z-index: 14;
-    border-radius: 10px;
-  }
-  .hud-btn.pause { right: max(10px, env(safe-area-inset-right)); }
-  .hud-btn.menu { right: calc(max(10px, env(safe-area-inset-right)) + 62px); }
-  .hud-btn.spell { right: calc(max(10px, env(safe-area-inset-right)) + 142px); }
-
-  body.has-touch[data-mode="play"] .hud-btn.spell,
-  body.has-touch[data-mode="play"] .hud-btn.menu,
-  body.has-touch[data-mode="play"] .hud-btn.pause { display: flex; }
-  body.has-touch[data-mode="build"] .hud-btn.menu { display: flex; }
-  body.has-touch[data-mode="paused"] .hud-btn.pause { display: flex; }
-
-  /* sits in the empty band around the game, so it never covers a control */
-  #rotate {
-    position: fixed;
-    top: calc(env(safe-area-inset-top) + 10px);
-    left: 50%;
-    transform: translateX(-50%);
-    display: none;
-    padding: 6px 12px;
-    font-size: 11px;
-    letter-spacing: 1px;
-    color: #8b93a6;
-    background: rgba(8, 10, 16, 0.75);
-    border: 1px solid #232838;
-    border-radius: 999px;
-    z-index: 16;
-    pointer-events: none;
-  }
-  body.has-touch[data-mode="play"] #rotate { display: block; }
-  @media (orientation: landscape) {
-    #rotate { display: none !important; }
+  function readPad() {
+    if (!window.__input || !__input.pad()) return;     // a key is in hand: keys only
+    const now = padNow();
+    if (!now) return;
+    const tap = i => now[i] && !padPrev[i];
+    if (tap(12)) move(-1, 0);
+    if (tap(13)) move(1, 0);
+    if (tap(14)) move(0, -1);
+    if (tap(15)) move(0, 1);
+    if (tap(4)) move(0, -5);
+    if (tap(5)) move(0, 5);
+    if (tap(0)) pick();
+    if (tap(2)) back();
+    if (tap(3) || tap(9)) accept();
+    if (tap(1)) cancel();
+    padPrev = now;
   }
 
-  /* ---------- home screen app ---------- */
-  #install {
-    position: absolute;
-    top: var(--top);
-    left: var(--side);
-    z-index: 15;
-    height: 34px;
-    padding: 0 13px;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    font-family: inherit;
-    font-size: 11px;
-    font-weight: bold;
-    letter-spacing: 1px;
-    color: #ffe6b0;
-    background: rgba(60, 44, 20, 0.62);
-    border: 1px solid rgba(232, 189, 99, 0.55);
-    border-radius: 10px;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
-    touch-action: manipulation;
+  // ---- the real keyboard types here too, whatever the screen behind does
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('keydown', function (e) {
+      if (!open || !e) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const k = e.key;
+      if (k === 'Enter') { e.preventDefault(); e.stopPropagation(); just.Enter = false; accept(); return; }
+      if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); just.Escape = false; cancel(); return; }
+      if (k === 'Backspace') { e.preventDefault(); e.stopPropagation(); back(); return; }
+      if (k === 'ArrowUp') { move(-1, 0); e.preventDefault(); just.ArrowUp = false; return; }
+      if (k === 'ArrowDown') { move(1, 0); e.preventDefault(); just.ArrowDown = false; return; }
+      if (k === 'ArrowLeft') { move(0, -1); e.preventDefault(); just.ArrowLeft = false; return; }
+      if (k === 'ArrowRight') { move(0, 1); e.preventDefault(); just.ArrowRight = false; return; }
+      if (k && k.length === 1 && add(k)) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
   }
-  #install.show { display: flex; }
-  #install:active { transform: scale(0.95); }
-  /* never sit on top of the health bar while playing */
-  body[data-mode="play"] #install { display: none !important; }
 
-  #hint {
-    position: absolute;
-    left: 50%;
-    bottom: calc(var(--edge) + 4px);
-    transform: translateX(-50%);
-    max-width: 88%;
-    padding: 7px 12px;
-    font-size: 11px;
-    line-height: 1.4;
-    letter-spacing: 0.5px;
-    text-align: center;
-    color: #cfd6e6;
-    background: rgba(8, 10, 16, 0.88);
-    border: 1px solid #232838;
-    border-radius: 10px;
-    z-index: 17;
-    display: none;
-  }
-  #hint.show { display: block; }
+  const baseUpdate = update;
+  update = function (dt) {
+    if (open) {
+      readPad();
+      // the menu keys must not reach the title or the name screen behind us
+      for (const k of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Escape', 'Space']) just[k] = false;
+      mouse.justDown = false;
+      if (typedAt > 0) typedAt = Math.max(0, typedAt - dt);
+    }
+    baseUpdate(dt);
+  };
 
-</style>
-</head>
-<body>
-  <div id="frame">
-    <canvas id="game" width="640" height="360" tabindex="0"></canvas>
+  function draw() {
+    const px = GX - 28, py = 74, pw = COLS * CW + 56, ph = 258;
+    rect(0, 0, W, H, 'rgba(3,4,7,0.86)');
+    rect(px, py, pw, ph, 'rgba(10,12,18,1)');
+    rect(px, py, pw, 1, 'rgba(232,189,99,0.6)');
+    rect(px, py + ph - 1, pw, 1, 'rgba(0,0,0,0.85)');
+    rect(px, py, 1, ph, 'rgba(232,189,99,0.22)');
+    rect(px + pw - 1, py, 1, ph, 'rgba(232,189,99,0.22)');
+    for (const [cx, cy] of [[px, py], [px + pw - 3, py], [px, py + ph - 3], [px + pw - 3, py + ph - 3]]) {
+      rect(cx, cy, 3, 3, 'rgba(232,189,99,0.6)');
+    }
 
-    <button class="hud-btn spell" id="btn-spell" aria-label="Cycle spell">SPELL</button>
-    <button class="hud-btn menu" id="btn-menu" aria-label="Armaments">MENU</button>
-    <button class="hud-btn pause" id="btn-pause" aria-label="Pause">II</button>
+    text((opts && opts.title) || 'TYPE', W / 2, py + 10, 13, '#f0cd7c', 'center');
+    const shown = (opts && opts.mask) ? '*'.repeat(value.length) : value;
+    rect(px + 24, py + 32, pw - 48, 26, '#12151c');
+    rect(px + 24, py + 32, pw - 48, 1, 'rgba(232,189,99,0.45)');
+    text(shown ? shown.toUpperCase() : 'TYPE HERE', px + 34, py + 41, 10, shown ? '#ffe6a8' : '#4a5266');
 
-    <div class="pad" aria-hidden="true">
-      <div class="cluster left">
-        <button class="arrow" id="btn-left" aria-label="Move left">&#9664;</button>
-        <button class="arrow" id="btn-right" aria-label="Move right">&#9654;</button>
-      </div>
-      <div class="cluster right">
-        <button id="btn-roll" aria-label="Dodge roll">ROLL</button>
-        <button id="btn-cast" aria-label="Cast spell or shoot">CAST</button>
-        <button id="btn-flask" aria-label="Drink flask">FLASK</button>
-        <button id="btn-jump" aria-label="Jump">JUMP</button>
-        <button class="primary" id="btn-attack" aria-label="Attack">ATTACK</button>
-        <button id="btn-use" aria-label="Interact">USE</button>
-      </div>
-    </div>
-
-    <button id="install" type="button" aria-label="Install Hollow Vigil">&#8681; INSTALL</button>
-    <div id="hint" role="button" tabindex="0">Install: tap Share, then &#8220;Add to Home Screen&#8221;</div>
-  </div>
-
-  <div id="rotate">&#8635; rotate to landscape</div>
-
-  <script src="js/core.js"></script>
-  <script src="js/items.js"></script>
-  <script src="js/world.js"></script>
-  <script src="js/entities.js"></script>
-  <script src="js/pit.js"></script>
-  <script src="js/main.js"></script>
-  <script src="js/terrain.js"></script>
-  <script src="js/art.js"></script>
-  <script src="js/art2.js"></script>
-  <script src="js/weaponskin.js"></script>
-  <script src="js/art3.js"></script>
-  <script src="js/itemart.js"></script>
-  <script src="js/packs.js"></script>
-  <script src="js/shop.js"></script>
-  <script src="js/bosshud.js"></script>
-  <script src="js/touch.js"></script>
-  <script src="js/keymap.js"></script>
-  <script src="js/menu.js"></script>
-  <script src="js/runs.js"></script>
-  <script src="js/theme.js"></script>
-  <script src="js/pc.js"></script>
-  <script src="js/gamepad.js"></script>
-  <script src="js/rift.js"></script>
-  <script src="js/past.js"></script>
-  <script src="js/firearms.js"></script>
-  <script src="js/terminator.js"></script>
-  <script src="js/backdrops.js"></script>
-  <script src="js/spells.js"></script>
-  <script src="js/heaven.js"></script>
-  <script src="js/valhalla.js"></script>
-  <script src="js/quips.js"></script>
-  <script src="js/helmets.js"></script>
-  <script src="js/name.js"></script>
-  <script src="js/save.js"></script>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="js/coop.js"></script>
-  <script src="js/party4.js"></script>
-  <script src="js/hazards.js"></script>
-  <script src="js/summon.js"></script>
-  <script src="js/companionhp.js"></script>
-  <script src="js/devmenu.js"></script>
-  <script src="js/eventtest.js"></script>
-  <script src="js/padtype.js"></script>
-  <script>
-    // The event diagnostic must wrap every event module, and those modules are
-    // added after the page is parsed: it loads last, when the page is ready.
-    (function () {
-      function add() {
-        try {
-          if (document.querySelector('script[src="js/eventdiag.js"]')) return;
-          var s = document.createElement('script');
-          s.src = 'js/eventdiag.js';
-          document.body.appendChild(s);
-        } catch (e) { /* no page */ }
+    for (let r = 0; r < ROWS.length; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const ch = ROWS[r][c];
+        if (!ch) continue;
+        const on = row === r && col === c;
+        const ok = allowed(ch);
+        const x = GX + c * CW, y = GY + r * CH;
+        rect(x, y, CW - 4, CH - 4, on ? 'rgba(232,189,99,0.24)' : 'rgba(255,255,255,0.04)');
+        if (on) rect(x, y, 2, CH - 4, '#e8bd63');
+        text(ch, x + (CW - 4) / 2, y + 7, 11, ok ? (on ? '#ffe6a8' : '#d7dfef') : '#3b4152', 'center');
       }
-      if (document.readyState === 'complete') add();
-      else window.addEventListener('load', add);
-    })();
-  </script>
+    }
+    for (let i = 0; i < ACTIONS.length; i++) {
+      const on = row === ROWS.length && col === i;
+      const x = GX + i * (AW + 8);
+      rect(x, AY, AW, AH, on ? 'rgba(232,189,99,0.22)' : 'rgba(255,255,255,0.05)');
+      rect(x, AY, AW, 1, on ? '#e8bd63' : 'rgba(255,255,255,0.10)');
+      text(ACTIONS[i], x + AW / 2, AY + 9, 8, on ? '#ffe6a8' : '#9aa3b2', 'center');
+    }
 
-  <script>
-    // Home screen app: install button, iPhone hint, offline cache.
-    (function () {
-      var installBtn = document.getElementById('install');
-      var hint = document.getElementById('hint');
-      var installPrompt = null;
+    const on = window.__input && __input.pad ? __input.pad() : false;
+    text(on ? 'A TYPE  ·  X DELETE  ·  Y OK  ·  B BACK'
+      : 'TYPE ON THE KEYBOARD  ·  ENTER OK  ·  ESC BACK',
+      W / 2, AY + AH + 8, 7, '#8b93a6', 'center');
+  }
 
-      window.addEventListener('beforeinstallprompt', function (e) {
-        e.preventDefault();
-        installPrompt = e;
-        if (installBtn) installBtn.classList.add('show');
-      });
+  let token = 0;
+  function bindRender() {
+    const prev = render;
+    const mine = ++token;
+    render = function () {
+      prev();
+      if (open && mine === token) draw();
+    };
+  }
+  bindRender();
 
-      window.addEventListener('appinstalled', function () {
-        installPrompt = null;
-        if (installBtn) installBtn.classList.remove('show');
-        if (hint) hint.classList.remove('show');
-      });
-
-      if (installBtn) {
-        installBtn.addEventListener('click', function () {
-          if (!installPrompt) return;
-          installPrompt.prompt();
-          installPrompt.userChoice.then(function () {
-            installPrompt = null;
-            installBtn.classList.remove('show');
-          }).catch(function () {});
-        });
-      }
-
-      function installed() {
-        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
-          || window.navigator.standalone === true;
-      }
-
-      // iPhone and iPad have no install prompt: point at the Share sheet, once.
-      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
-      if (hint && ios && !installed()) {
-        var seen = true;
-        try { seen = localStorage.getItem('hv-install-hint') === '1'; } catch (err) {}
-        if (!seen) {
-          setTimeout(function () { hint.classList.add('show'); }, 2500);
-          setTimeout(function () { hint.classList.remove('show'); }, 16000);
-          hint.addEventListener('click', function () {
-            hint.classList.remove('show');
-            try { localStorage.setItem('hv-install-hint', '1'); } catch (err) {}
-          });
-        }
-      }
-
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', function () {
-          navigator.serviceWorker.register('sw.js').catch(function () {});
-        });
-      }
-    })();
-  </script>
-</body>
-</html>
+  window.__padtype = {
+    get open() { return open; },
+    get value() { return value; },
+    get max() { return (opts && opts.max) || 18; },
+    get cursor() { return { row, col }; },
+    start,
+    close: () => cancel(),
+    accept,
+    cancel,
+    move,
+    pick,
+    add,
+    back,
+    type: (s) => { let any = false; for (const ch of String(s || '')) any = add(ch) || any; return any; },
+    key: (k) => {
+      if (k === 'Enter') return accept();
+      if (k === 'Escape') return cancel();
+      if (k === 'Backspace') return back();
+      if (k === 'ArrowUp') { move(-1, 0); return true; }
+      if (k === 'ArrowDown') { move(1, 0); return true; }
+      if (k === 'ArrowLeft') { move(0, -1); return true; }
+      if (k === 'ArrowRight') { move(0, 1); return true; }
+      return false;
+    }
+  };
+})();

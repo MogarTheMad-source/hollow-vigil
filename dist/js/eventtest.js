@@ -1,390 +1,619 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-<meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-title" content="Hollow Vigil" />
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta name="theme-color" content="#07080c" />
-<meta name="description" content="Hollow Vigil - a hard souls-like side-scroller. 13 levels, a boss at the end of each. Your gear is never lost." />
-<link rel="manifest" href="manifest.webmanifest" />
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-<link rel="apple-touch-icon" href="icons/icon-192.png" />
-<title>Hollow Vigil</title>
-<style>
-  :root {
-    color-scheme: dark;
-    --btn: clamp(58px, 15vmin, 76px);
-    --gap: clamp(18px, 4.2vmin, 26px);
-    --edge: max(14px, env(safe-area-inset-bottom));
-    --side: max(14px, env(safe-area-inset-left));
-    --top: max(8px, env(safe-area-inset-top));
+/* Hollow Vigil: the event testing menu.
+
+   A developer screen. It reads the real event registry that js/devmenu.js
+   keeps: every event, optional boss, alternate world and hidden room that is
+   registered there, plus the event diagnostic catalogue, so a newly registered
+   event appears here without a second list to edit.
+
+   Open it with View + Menu held for three seconds on a pad, or F8 + F9 held
+   for three seconds on a keyboard. A launches the selected event through the
+   dev menu, so the real event code runs, with its real dialogue, fights and
+   rewards. Testing turns on GAME.devTest: the game then writes to a separate
+   test save, and RETURN puts the knight back where they stood.
+
+   NORMAL ODDS ARE NEVER CHANGED. */
+(function () {
+  'use strict';
+  if (typeof GAME === 'undefined' || typeof update !== 'function' || typeof render !== 'function') return;
+  if (typeof rect !== 'function' || typeof text !== 'function') return;
+
+  const HOLD = 3;                       // seconds, pad or keyboard
+  const CATS = ['ALL', 'RANDOM', 'ROOMS', 'BOSS', 'WORLDS', 'SPECIAL', 'LEGENDS', 'OTHER'];
+  const URBAN = ['lunar', 'godzilla', 'krakenboss', 'kingclover', 'rancor', 'bard', 'glimmerbug', 'hoarddragon'];
+
+  let open = false;
+  let returnMode = 'play';
+  let events = [];
+  let view = [];
+  let sel = 0;
+  let top = 0;
+  let cat = 'ALL';
+  let q = '';
+  let searching = false;
+  let notice = '';
+  let noticeT = 0;
+  let holdT = 0;
+  let armed = false;
+  let keyHold = { f8: false, f9: false };
+  let realRewards = false;   // explicit opt-in: let a test keep its rewards
+  const hist = {};
+
+  function ls() {
+    try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; }
   }
 
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-
-  html, body {
-    margin: 0;
-    padding: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    position: fixed;
-    inset: 0;
-    overscroll-behavior: none;
-    touch-action: none;
-    -webkit-user-select: none;
-    user-select: none;
-    -webkit-touch-callout: none;
-    background: #05060a;
-    color: #c3cad8;
-    font-family: "Courier New", monospace;
+  function pct(c) {
+    if (typeof c !== 'number' || !isFinite(c)) return '—';
+    const p = c * 100;
+    if (p >= 1) return (Math.round(p * 10) / 10) + '%';
+    if (p >= 0.01) return (Math.round(p * 100) / 100) + '%';
+    return (Math.round(p * 100000) / 100000) + '%';
   }
 
-  body {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: radial-gradient(circle at 50% 18%, #191a24 0%, #05060a 66%);
+  function triggerFor(kind) {
+    if (kind === 'BOSS') return 'BOSS ENCOUNTER';
+    if (kind === 'WORLD') return 'RUN START / LEVEL LOAD';
+    if (kind === 'QUEST') return 'QUEST MEETING';
+    return 'RANDOM EVENT';
   }
 
-  #frame {
-    position: relative;
-    width: min(100vw, calc(100dvh * 16 / 9));
-    aspect-ratio: 16 / 9;
-    max-height: 100dvh;
-    box-shadow: 0 0 0 1px #0b0d13, 0 20px 60px rgba(0, 0, 0, 0.8);
-    overflow: hidden;
+  function categoryOf(id, kind, group) {
+    if (group === 'room') return 'ROOMS';
+    if (kind === 'BOSS') return 'BOSS';
+    if (id === 'kidnap') return 'SPECIAL';
+    if (URBAN.indexOf(id) >= 0) return 'LEGENDS';
+    if (kind === 'WORLD') return 'WORLDS';
+    if (group === 'death' || group === 'pit' || group === 'chest') return 'SPECIAL';
+    if (kind === 'QUEST') return 'SPECIAL';
+    if (group === 'run' || group === 'level') return 'RANDOM';
+    return 'OTHER';
   }
 
-  #game {
-    display: block;
-    width: 100%;
-    height: 100%;
-    image-rendering: pixelated;
-    image-rendering: crisp-edges;
-    background: #0a0b10;
-    touch-action: none;
-    cursor: crosshair;
+  // ---------------------------------------------------------------- the list
+  function build() {
+    const dev = (window.__dev && window.__dev.catalog) ? window.__dev.catalog : [];
+    const diag = (window.__evd && window.__evd.list) ? window.__evd.list : [];
+    const meta = {};
+    for (const d of diag) meta[d.id] = d;
+    const out = [];
+    const seen = {};
+    for (const d of dev) {
+      if (!d || !d.id || seen[d.id]) continue;
+      if (d.kind === 'SYSTEM') continue;      // hazards and co-op are systems, not events
+      seen[d.id] = 1;
+      const m = meta[d.id] || {};
+      out.push({
+        id: d.id,
+        name: d.name || d.id.toUpperCase(),
+        kind: d.kind || 'EVENT',
+        desc: d.desc || m.trigger || '',
+        chance: (d.chance && d.chance !== '—') ? d.chance : (m.chance !== undefined ? pct(m.chance) : '—'),
+        trigger: m.trigger || triggerFor(d.kind),
+        status: d.status || 'idle',
+        can: !!d.can,
+        category: categoryOf(d.id, d.kind, m.group)
+      });
+    }
+    // a catalogue entry with no dev handle still has to be visible, never silent
+    for (const m of diag) {
+      if (!m || !m.id || seen[m.id]) continue;
+      seen[m.id] = 1;
+      out.push({
+        id: m.id, name: m.name || m.id.toUpperCase(), kind: 'EVENT',
+        desc: '', chance: pct(m.chance), trigger: m.trigger || 'RANDOM EVENT',
+        status: 'idle', can: false, category: categoryOf(m.id, 'EVENT', m.group)
+      });
+    }
+    out.sort(function (a, b) { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1; });
+    events = out;
+    refresh();
   }
 
-  /* ---------- overlay controls ---------- */
-  .pad {
-    position: absolute;
-    inset: 0;
-    display: none;
-    pointer-events: none;
-    z-index: 12;
-  }
-  body.has-touch[data-mode="play"] .pad { display: block; }
-
-  .cluster {
-    position: absolute;
-    bottom: var(--edge);
-    display: grid;
-    gap: var(--gap);
-    pointer-events: none;
-  }
-  .cluster.left {
-    left: var(--side);
-    grid-auto-flow: column;
-  }
-  .cluster.right {
-    right: max(14px, env(safe-area-inset-right));
-    grid-template-columns: repeat(3, var(--btn));
-    row-gap: calc(var(--gap) * 1.25);
+  function refresh() {
+    const term = q.trim().toLowerCase();
+    view = events.filter(function (e) {
+      if (cat !== 'ALL' && e.category !== cat) return false;
+      if (!term) return true;
+      return (e.name + ' ' + e.id + ' ' + e.desc + ' ' + e.trigger).toLowerCase().indexOf(term) >= 0;
+    });
+    if (sel >= view.length) sel = Math.max(0, view.length - 1);
+    const rows = visibleRows();
+    if (sel < top) top = sel;
+    if (sel >= top + rows) top = sel - rows + 1;
+    if (top > Math.max(0, view.length - rows)) top = Math.max(0, view.length - rows);
   }
 
-  /* portrait: the game band is short, so keep the pad in proportion */
-  @media (orientation: portrait) {
-    :root {
-      --btn: clamp(44px, 11.5vw, 58px);
-      --gap: clamp(12px, 3.2vw, 18px);
+  function layout() {
+    const pad = 8;
+    const searchY = 27, searchH = 13;
+    const tabsY = 43, tabsH = 12;
+    const listY = 59;
+    const btnY = H - 36, btnH = 18;
+    const listH = Math.max(60, btnY - 6 - listY);
+    const listW = Math.max(170, Math.floor((W - pad * 2) * 0.55));
+    const detX = pad + listW + 8;
+    const detW = Math.max(120, W - detX - pad);
+    const tabW = (W - pad * 2) / CATS.length;
+    const rowH = 13;
+    const rows = Math.max(5, Math.floor((listH - 14) / rowH));
+    return { pad, searchY, searchH, tabsY, tabsH, listY, listH, listW, detX, detW, tabW, rowH, rows, btnY, btnH };
+  }
+
+  function visibleRows() { return layout().rows; }
+
+  function current() { return view[sel] || null; }
+
+  function byId(id) {
+    for (const e of events) if (e.id === id) return e;
+    return null;
+  }
+
+  function statusNow(e) {
+    if (!e) return '—';
+    try {
+      const dev = window.__dev && window.__dev.catalog;
+      if (dev) for (const d of dev) if (d.id === e.id) return d.status || 'idle';
+    } catch (err) { /* no panel */ }
+    return e.status || 'idle';
+  }
+
+  function busyOther(id) {
+    try {
+      const list = (window.__dev && window.__dev.busy) ? window.__dev.busy : [];
+      return list.filter(function (x) { return x !== id; });
+    } catch (err) { return []; }
+  }
+
+  // ---------------------------------------------------------------- HUD
+  // The touch buttons and the co-op button are DOM elements over the canvas,
+  // and the game rewrites their style every frame. A body class with
+  // !important is the only way to keep them off the menu.
+  let hudStyle = null;
+  function hideHud(on) {
+    try {
+      if (typeof document === 'undefined' || !document.body) return;
+      if (!hudStyle && document.createElement && document.head) {
+        hudStyle = document.createElement('style');
+        hudStyle.textContent = 'body.etest-open #frame > *:not(#game){visibility:hidden !important;} body.etest-open #rotate{display:none !important;}';
+        document.head.appendChild(hudStyle);
+      }
+      if (document.body.classList) {
+        if (on) document.body.classList.add('etest-open');
+        else document.body.classList.remove('etest-open');
+      }
+    } catch (err) { /* no DOM */ }
+  }
+
+  // ---------------------------------------------------------------- actions
+  function bang(s) { notice = s; noticeT = 4; }
+
+  function openMenu() {
+    if (open) return false;
+    if (window.__dev && window.__dev.isOpen) window.__dev.close();
+    build();
+    returnMode = (GAME.mode && GAME.mode !== 'dev') ? GAME.mode : (GAME.level ? 'play' : 'title');
+    open = true;
+    searching = false;
+    notice = '';
+    GAME.mode = 'dev';
+    sel = 0;
+    top = 0;
+    q = '';
+    cat = 'ALL';
+    resetNav();
+    refresh();
+    hideHud(true);
+    return true;
+  }
+
+  function closeMenu() {
+    if (!open) return false;
+    open = false;
+    searching = false;
+    hideHud(false);
+    if (GAME.mode === 'dev') GAME.mode = returnMode || (GAME.level ? 'play' : 'title');
+    return true;
+  }
+
+  function toggle() { return open ? closeMenu() : openMenu(); }
+
+  function setCategory(name) {
+    const up = String(name || '').toUpperCase();
+    if (CATS.indexOf(up) < 0) return false;
+    cat = up;
+    sel = 0;
+    top = 0;
+    refresh();
+    return true;
+  }
+
+  function search(v) {
+    q = String(v === undefined ? '' : v);
+    searching = true;
+    sel = 0;
+    top = 0;
+    refresh();
+    return q;
+  }
+
+  function trigger(id) {
+    const e = byId(id) || current();
+    if (!e) { bang('THAT EVENT IS NOT IN THE REGISTRY.'); return false; }
+    if (!e.can && !(window.__dev && window.__dev.trigger)) { bang('THIS EVENT HAS NO LAUNCH HANDLE.'); return false; }
+    const busy = busyOther(e.id);
+    if (busy.length) {
+      bang('ANOTHER EVENT IS ACTIVE: ' + busy[0].toUpperCase() + '. RETURN FIRST.');
+      return false;
+    }
+    let ok = false;
+    try { ok = !!(window.__dev && window.__dev.trigger && window.__dev.trigger(e.id)); } catch (err) { ok = false; }
+    if (!ok) {
+      hist[e.id] = { tried: true, ok: false };
+      bang('THE EVENT DID NOT START. THE RUN IS UNCHANGED.');
+      return false;
+    }
+    hist[e.id] = { tried: true, ok: true };
+    GAME.devTest = !realRewards;   // safe by default; the toggle is explicit
+    open = false;
+    searching = false;
+    hideHud(false);
+    return true;
+  }
+
+  function returnToRun() {
+    let ok = false;
+    try { ok = !!(window.__dev && window.__dev.exit && window.__dev.exit()); } catch (err) { ok = false; }
+    open = false;
+    hideHud(false);
+    if (GAME.mode === 'dev') GAME.mode = 'play';
+    build();
+    return ok;
+  }
+
+  function resetTest() {
+    try { if (window.__dev && window.__dev.reset) return !!window.__dev.reset(); } catch (err) { /* ignore */ }
+    return false;
+  }
+
+  // ---------------------------------------------------------------- combo
+  function padRaw() {
+    try {
+      if (typeof navigator === 'undefined' || !navigator.getGamepads) return null;
+      const list = navigator.getGamepads();
+      for (let i = 0; i < list.length; i++) if (list[i]) return list[i];
+    } catch (err) { /* no pad */ }
+    return null;
+  }
+
+  function pressed(p, i) {
+    if (!p || !p.buttons || !p.buttons[i]) return false;
+    const b = p.buttons[i];
+    return b === true || !!b.pressed;
+  }
+
+  function tickCombo(dt) {
+    const p = padRaw();
+    const padBoth = !!(p && pressed(p, 8) && pressed(p, 9));
+    const keyBoth = !!(keyHold.f8 && keyHold.f9);
+    if (padBoth || keyBoth) {
+      holdT += dt;
+      if (holdT >= HOLD && !armed) {
+        armed = true;
+        openMenu();
+      }
+    } else {
+      holdT = 0;
+      armed = false;
     }
   }
 
-  .pad button, .hud-btn {
-    appearance: none;
-    -webkit-appearance: none;
-    margin: 0;
-    padding: 0;
-    border: 1px solid rgba(200, 215, 240, 0.22);
-    background: rgba(9, 12, 19, 0.55);
-    color: #dfe6f5;
-    font-family: inherit;
-    font-weight: bold;
-    border-radius: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
-    pointer-events: auto;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
+  function holdKey(name, on) {
+    const k = String(name || '').toLowerCase();
+    if (k !== 'f8' && k !== 'f9') return false;
+    keyHold[k] = !!on;
+    return true;
   }
 
-  .pad button {
-    width: var(--btn);
-    height: var(--btn);
-    font-size: calc(var(--btn) * 0.21);
-    letter-spacing: 0.5px;
-    line-height: 1;
-  }
-  .pad button.arrow { font-size: calc(var(--btn) * 0.4); }
-  .pad button.primary {
-    border-color: rgba(232, 189, 99, 0.45);
-    background: rgba(60, 44, 20, 0.55);
-    color: #ffe6b0;
-  }
-  .pad button.pressed,
-  .hud-btn.pressed {
-    background: rgba(232, 189, 99, 0.3);
-    border-color: rgba(232, 189, 99, 0.8);
-    transform: scale(0.94);
+  // ---------------------------------------------------------------- input
+  // One list step per press. A held direction waits, then repeats at a steady
+  // rate, so the list never jumps past an event. The keyboard, the D-pad and
+  // the stick all feed this one state, and the pad does not also write key
+  // edges, so one physical press can never move the selection twice.
+  const NAV_DELAY = 0.36;              // seconds before a held key starts to repeat
+  const NAV_RATE = 0.09;               // one step this often while it stays held
+  const navWas = { up: false, down: false, left: false, right: false };
+  const stickWas = { up: false, down: false };
+  let navDir = null;
+  let navT = 0;
+
+  function padHeld(p, i) {
+    if (!p || !p.buttons || !p.buttons[i]) return false;
+    const b = p.buttons[i];
+    return b === true || !!b.pressed;
   }
 
-  .hud-btn {
-    position: absolute;
-    top: var(--top);
-    height: 38px;
-    padding: 0 13px;
-    font-size: 11px;
-    display: none;
-    z-index: 14;
-    border-radius: 10px;
-  }
-  .hud-btn.pause { right: max(10px, env(safe-area-inset-right)); }
-  .hud-btn.menu { right: calc(max(10px, env(safe-area-inset-right)) + 62px); }
-  .hud-btn.spell { right: calc(max(10px, env(safe-area-inset-right)) + 142px); }
-
-  body.has-touch[data-mode="play"] .hud-btn.spell,
-  body.has-touch[data-mode="play"] .hud-btn.menu,
-  body.has-touch[data-mode="play"] .hud-btn.pause { display: flex; }
-  body.has-touch[data-mode="build"] .hud-btn.menu { display: flex; }
-  body.has-touch[data-mode="paused"] .hud-btn.pause { display: flex; }
-
-  /* sits in the empty band around the game, so it never covers a control */
-  #rotate {
-    position: fixed;
-    top: calc(env(safe-area-inset-top) + 10px);
-    left: 50%;
-    transform: translateX(-50%);
-    display: none;
-    padding: 6px 12px;
-    font-size: 11px;
-    letter-spacing: 1px;
-    color: #8b93a6;
-    background: rgba(8, 10, 16, 0.75);
-    border: 1px solid #232838;
-    border-radius: 999px;
-    z-index: 16;
-    pointer-events: none;
-  }
-  body.has-touch[data-mode="play"] #rotate { display: block; }
-  @media (orientation: landscape) {
-    #rotate { display: none !important; }
+  function readNav() {
+    const k = (typeof keys !== 'undefined') ? keys : {};
+    const p = padRaw();
+    const ay = (p && p.axes) ? p.axes[1] : 0;
+    return {
+      up: !!(k.ArrowUp || k.KeyW) || padHeld(p, 12),
+      down: !!(k.ArrowDown || k.KeyS) || padHeld(p, 13),
+      left: !!(k.ArrowLeft || k.KeyA) || padHeld(p, 14),
+      right: !!(k.ArrowRight || k.KeyD) || padHeld(p, 15),
+      stickUp: typeof ay === 'number' && ay < -0.6,
+      stickDown: typeof ay === 'number' && ay > 0.6
+    };
   }
 
-  /* ---------- home screen app ---------- */
-  #install {
-    position: absolute;
-    top: var(--top);
-    left: var(--side);
-    z-index: 15;
-    height: 34px;
-    padding: 0 13px;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    font-family: inherit;
-    font-size: 11px;
-    font-weight: bold;
-    letter-spacing: 1px;
-    color: #ffe6b0;
-    background: rgba(60, 44, 20, 0.62);
-    border: 1px solid rgba(232, 189, 99, 0.55);
-    border-radius: 10px;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
-    touch-action: manipulation;
+  function resetNav() {
+    const n = readNav();
+    navWas.up = n.up; navWas.down = n.down; navWas.left = n.left; navWas.right = n.right;
+    stickWas.up = n.stickUp; stickWas.down = n.stickDown;
+    navDir = null;
+    navT = 0;
   }
-  #install.show { display: flex; }
-  #install:active { transform: scale(0.95); }
-  /* never sit on top of the health bar while playing */
-  body[data-mode="play"] #install { display: none !important; }
 
-  #hint {
-    position: absolute;
-    left: 50%;
-    bottom: calc(var(--edge) + 4px);
-    transform: translateX(-50%);
-    max-width: 88%;
-    padding: 7px 12px;
-    font-size: 11px;
-    line-height: 1.4;
-    letter-spacing: 0.5px;
-    text-align: center;
-    color: #cfd6e6;
-    background: rgba(8, 10, 16, 0.88);
-    border: 1px solid #232838;
-    border-radius: 10px;
-    z-index: 17;
-    display: none;
+  function moveSel(dir) {
+    const n = Math.max(1, view.length);
+    if (dir === 'left') { setCategory(CATS[(CATS.indexOf(cat) + CATS.length - 1) % CATS.length]); return; }
+    if (dir === 'right') { setCategory(CATS[(CATS.indexOf(cat) + 1) % CATS.length]); return; }
+    if (dir === 'up') sel = (sel - 1 + n) % n;
+    else if (dir === 'down') sel = (sel + 1) % n;
+    else return;
+    refresh();
   }
-  #hint.show { display: block; }
 
-</style>
-</head>
-<body>
-  <div id="frame">
-    <canvas id="game" width="640" height="360" tabindex="0"></canvas>
-
-    <button class="hud-btn spell" id="btn-spell" aria-label="Cycle spell">SPELL</button>
-    <button class="hud-btn menu" id="btn-menu" aria-label="Armaments">MENU</button>
-    <button class="hud-btn pause" id="btn-pause" aria-label="Pause">II</button>
-
-    <div class="pad" aria-hidden="true">
-      <div class="cluster left">
-        <button class="arrow" id="btn-left" aria-label="Move left">&#9664;</button>
-        <button class="arrow" id="btn-right" aria-label="Move right">&#9654;</button>
-      </div>
-      <div class="cluster right">
-        <button id="btn-roll" aria-label="Dodge roll">ROLL</button>
-        <button id="btn-cast" aria-label="Cast spell or shoot">CAST</button>
-        <button id="btn-flask" aria-label="Drink flask">FLASK</button>
-        <button id="btn-jump" aria-label="Jump">JUMP</button>
-        <button class="primary" id="btn-attack" aria-label="Attack">ATTACK</button>
-        <button id="btn-use" aria-label="Interact">USE</button>
-      </div>
-    </div>
-
-    <button id="install" type="button" aria-label="Install Hollow Vigil">&#8681; INSTALL</button>
-    <div id="hint" role="button" tabindex="0">Install: tap Share, then &#8220;Add to Home Screen&#8221;</div>
-  </div>
-
-  <div id="rotate">&#8635; rotate to landscape</div>
-
-  <script src="js/core.js"></script>
-  <script src="js/items.js"></script>
-  <script src="js/world.js"></script>
-  <script src="js/entities.js"></script>
-  <script src="js/pit.js"></script>
-  <script src="js/main.js"></script>
-  <script src="js/terrain.js"></script>
-  <script src="js/art.js"></script>
-  <script src="js/art2.js"></script>
-  <script src="js/weaponskin.js"></script>
-  <script src="js/art3.js"></script>
-  <script src="js/itemart.js"></script>
-  <script src="js/packs.js"></script>
-  <script src="js/shop.js"></script>
-  <script src="js/bosshud.js"></script>
-  <script src="js/touch.js"></script>
-  <script src="js/keymap.js"></script>
-  <script src="js/menu.js"></script>
-  <script src="js/runs.js"></script>
-  <script src="js/theme.js"></script>
-  <script src="js/pc.js"></script>
-  <script src="js/gamepad.js"></script>
-  <script src="js/rift.js"></script>
-  <script src="js/past.js"></script>
-  <script src="js/firearms.js"></script>
-  <script src="js/terminator.js"></script>
-  <script src="js/backdrops.js"></script>
-  <script src="js/spells.js"></script>
-  <script src="js/heaven.js"></script>
-  <script src="js/valhalla.js"></script>
-  <script src="js/quips.js"></script>
-  <script src="js/helmets.js"></script>
-  <script src="js/name.js"></script>
-  <script src="js/save.js"></script>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="js/coop.js"></script>
-  <script src="js/party4.js"></script>
-  <script src="js/hazards.js"></script>
-  <script src="js/summon.js"></script>
-  <script src="js/companionhp.js"></script>
-  <script src="js/devmenu.js"></script>
-  <script src="js/eventtest.js"></script>
-  <script src="js/padtype.js"></script>
-  <script>
-    // The event diagnostic must wrap every event module, and those modules are
-    // added after the page is parsed: it loads last, when the page is ready.
-    (function () {
-      function add() {
-        try {
-          if (document.querySelector('script[src="js/eventdiag.js"]')) return;
-          var s = document.createElement('script');
-          s.src = 'js/eventdiag.js';
-          document.body.appendChild(s);
-        } catch (e) { /* no page */ }
+  function stepNav(dt) {
+    const n = readNav();
+    const vertical = (n.up && !n.down) ? 'up' : ((n.down && !n.up) ? 'down' : null);
+    if (vertical !== navDir) {
+      navDir = vertical;
+      navT = -NAV_DELAY;
+      if (vertical) moveSel(vertical);
+    } else if (vertical) {
+      navT += dt;
+      if (navT >= 0) {
+        navT -= NAV_RATE;
+        moveSel(vertical);
       }
-      if (document.readyState === 'complete') add();
-      else window.addEventListener('load', add);
-    })();
-  </script>
+    }
+    // a tab is one step per press; a held tab key must not flick through them
+    if (n.left && !navWas.left) moveSel('left');
+    if (n.right && !navWas.right) moveSel('right');
+    // the stick keeps one step per crossing, so drift never scrolls the list
+    if (n.stickUp && !stickWas.up) moveSel('up');
+    if (n.stickDown && !stickWas.down) moveSel('down');
+    navWas.up = n.up; navWas.down = n.down; navWas.left = n.left; navWas.right = n.right;
+    stickWas.up = n.stickUp; stickWas.down = n.stickDown;
+  }
 
-  <script>
-    // Home screen app: install button, iPhone hint, offline cache.
-    (function () {
-      var installBtn = document.getElementById('install');
-      var hint = document.getElementById('hint');
-      var installPrompt = null;
+  function handleInput(dt) {
+    if (typeof just === 'undefined') return;
+    const L = layout();
+    stepNav(dt === undefined ? 1 / 60 : dt);
+    const run = just.Enter || just.Space;
+    const back = just.Escape || just.Backspace;
 
-      window.addEventListener('beforeinstallprompt', function (e) {
-        e.preventDefault();
-        installPrompt = e;
-        if (installBtn) installBtn.classList.add('show');
-      });
+    if (run) trigger(current() && current().id);
+    if (back) {
+      if (searching) { searching = false; if (q) { q = ''; refresh(); } }
+      else closeMenu();
+    }
+    if (just.KeyR && !searching) returnToRun();
+    if (just.KeyT && !searching) { realRewards = !realRewards; bang(realRewards ? 'REWARDS: REAL. THIS TEST CAN CHANGE THE SAVE.' : 'REWARDS: SAFE. THE SAVE IS KEPT.'); }
 
-      window.addEventListener('appinstalled', function () {
-        installPrompt = null;
-        if (installBtn) installBtn.classList.remove('show');
-        if (hint) hint.classList.remove('show');
-      });
-
-      if (installBtn) {
-        installBtn.addEventListener('click', function () {
-          if (!installPrompt) return;
-          installPrompt.prompt();
-          installPrompt.userChoice.then(function () {
-            installPrompt = null;
-            installBtn.classList.remove('show');
-          }).catch(function () {});
-        });
+    if (typeof mouse !== 'undefined' && mouse.justDown) {
+      const mx = mouse.x, my = mouse.y;
+      if (mx >= L.pad && mx <= L.pad + 300 && my >= L.searchY && my <= L.searchY + L.searchH) {
+        searching = true;
+      } else if (my >= L.tabsY && my <= L.tabsY + L.tabsH) {
+        const t = Math.floor((mx - L.pad) / L.tabW);
+        if (t >= 0 && t < CATS.length) setCategory(CATS[t]);
+      } else if (mx >= L.pad && mx <= L.pad + L.listW && my >= L.listY && my <= L.listY + L.listH) {
+        const row = Math.floor((my - L.listY) / L.rowH) + top;
+        if (row >= 0 && row < view.length) { sel = row; refresh(); }
+      } else if (mx >= L.detX && mx <= L.detX + L.detW && my >= L.listY + L.listH - 18 && my <= L.listY + L.listH - 4) {
+        realRewards = !realRewards;
+        bang(realRewards ? 'REWARDS: REAL. THIS TEST CAN CHANGE THE SAVE.' : 'REWARDS: SAFE. THE SAVE IS KEPT.');
+      } else if (my >= L.btnY && my <= L.btnY + L.btnH) {
+        if (mx >= L.pad && mx <= L.pad + 150) trigger(current() && current().id);
+        else if (mx >= L.pad + 158 && mx <= L.pad + 238) returnToRun();
+        else if (mx >= L.pad + 246 && mx <= L.pad + 316) closeMenu();
       }
+    }
+    if (noticeT > 0) noticeT -= 1 / 60;
+    for (const k of Object.keys(just)) just[k] = false;
+    if (typeof mouse !== 'undefined') mouse.justDown = false;
+  }
 
-      function installed() {
-        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
-          || window.navigator.standalone === true;
-      }
-
-      // iPhone and iPad have no install prompt: point at the Share sheet, once.
-      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
-      if (hint && ios && !installed()) {
-        var seen = true;
-        try { seen = localStorage.getItem('hv-install-hint') === '1'; } catch (err) {}
-        if (!seen) {
-          setTimeout(function () { hint.classList.add('show'); }, 2500);
-          setTimeout(function () { hint.classList.remove('show'); }, 16000);
-          hint.addEventListener('click', function () {
-            hint.classList.remove('show');
-            try { localStorage.setItem('hv-install-hint', '1'); } catch (err) {}
-          });
+  // real typing goes to the search box, so a name can be found quickly
+  try {
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('keydown', function (e) {
+        if (!e) return;
+        if (e.key === 'F8' || e.code === 'F8') { holdKey('f8', true); e.preventDefault(); return; }
+        if (e.key === 'F9' || e.code === 'F9') { holdKey('f9', true); e.preventDefault(); return; }
+        if (!open || !searching) return;
+        if (e.key === 'Backspace') { e.preventDefault(); q = q.slice(0, -1); refresh(); return; }
+        if (e.key === 'Enter') { e.preventDefault(); searching = false; return; }
+        if (e.key === 'Escape') { e.preventDefault(); searching = false; q = ''; refresh(); return; }
+        if (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          if (q.length < 28) { q += e.key; refresh(); }
         }
-      }
+      });
+      window.addEventListener('keyup', function (e) {
+        if (!e) return;
+        if (e.key === 'F8' || e.code === 'F8') holdKey('f8', false);
+        if (e.key === 'F9' || e.code === 'F9') holdKey('f9', false);
+      });
+    }
+  } catch (e) { /* no window */ }
 
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', function () {
-          navigator.serviceWorker.register('sw.js').catch(function () {});
-        });
-      }
-    })();
-  </script>
-</body>
-</html>
+  // ---------------------------------------------------------------- drawing
+  function wrapLine(s, n) {
+    const out = [];
+    let line = '';
+    for (const w of String(s || '').split(' ')) {
+      if ((line + ' ' + w).trim().length > n) { out.push(line.trim()); line = w; }
+      else line += ' ' + w;
+    }
+    if (line.trim()) out.push(line.trim());
+    return out;
+  }
+
+  function fit(s, n) {
+    s = String(s || '');
+    return s.length > n ? s.slice(0, n - 1) + '.' : s;
+  }
+
+  function draw() {
+    if (!open) return;
+    const L = layout();
+    rect(0, 0, W, H, '#05070b');
+    text('HOLLOW VIGIL — EVENT TESTING', L.pad, 2, 14, '#e8bd63');
+    text('TEST MODE', W - L.pad, 4, 7, '#ff6a6a', 'right');
+    text(events.length + ' EVENTS  ·  ' + view.length + ' SHOWN', W - L.pad, 18, 7, '#8b93a6', 'right');
+
+    // search
+    rect(L.pad, L.searchY, 300, L.searchH, searching ? 'rgba(232,189,99,0.22)' : 'rgba(255,255,255,0.06)');
+    if (searching) rect(L.pad, L.searchY, 2, L.searchH, '#e8bd63');
+    text('SEARCH  ' + (q || (searching ? '_' : 'CLICK OR TAB')), L.pad + 6, L.searchY + 3, 7, q ? '#fff2c8' : '#7b8496');
+
+    // category tabs
+    for (let i = 0; i < CATS.length; i++) {
+      const x = L.pad + i * L.tabW;
+      const on = CATS[i] === cat;
+      rect(x, L.tabsY, L.tabW - 2, L.tabsH, on ? 'rgba(232,189,99,0.3)' : 'rgba(255,255,255,0.05)');
+      text(CATS[i], x + (L.tabW - 2) / 2, L.tabsY + 3, 7, on ? '#fff2c8' : '#8b93a6', 'center');
+    }
+
+    // list
+    rect(L.pad, L.listY, L.listW, L.listH, 'rgba(255,255,255,0.03)');
+    if (sel < top) top = sel;
+    if (sel >= top + L.rows) top = sel - L.rows + 1;
+    const nameChars = Math.max(10, Math.floor((L.listW - 60) / 6));
+    for (let i = 0; i < L.rows; i++) {
+      const idx = top + i;
+      if (idx >= view.length) break;
+      const e = view[idx];
+      const y = L.listY + 2 + i * L.rowH;
+      if (idx === sel) { rect(L.pad, y - 1, L.listW, L.rowH, 'rgba(232,189,99,0.2)'); rect(L.pad, y - 1, 2, L.rowH, '#e8bd63'); }
+      const h = hist[e.id];
+      const col = e.category === 'BOSS' ? '#ff9a8a' : e.category === 'ROOMS' ? '#c9b6ff' : e.category === 'WORLDS' ? '#7fd2ff' : e.category === 'LEGENDS' ? '#ffd76a' : e.category === 'SPECIAL' ? '#7fd2a0' : '#c3cad8';
+      text((h ? (h.ok ? '+ ' : 'x ') : '  ') + fit(e.name, nameChars), L.pad + 6, y, 7, idx === sel ? '#fff2c8' : col);
+      text(e.category, L.pad + L.listW - 4, y, 7, '#5f6879', 'right');
+    }
+    text(view.length ? (sel + 1) + ' / ' + view.length : 'NOTHING MATCHES', L.pad + 4, L.listY + L.listH - 10, 7, '#5f6879');
+
+    // details
+    rect(L.detX, L.listY, L.detW, L.listH, 'rgba(255,255,255,0.03)');
+    const e = current();
+    const tx = L.detX + 6;
+    const chars = Math.max(12, Math.floor((L.detW - 12) / 6));
+    if (e) {
+      text(fit(e.name, chars), tx, L.listY + 4, 7, '#fff2c8');
+      text(fit(e.id.toUpperCase() + '  ·  ' + e.kind, chars), tx, L.listY + 15, 7, '#8b93a6');
+      text('CATEGORY  ' + e.category, tx, L.listY + 30, 7, '#c3cad8');
+      text('TRIGGER   ' + fit(e.trigger, chars - 10), tx, L.listY + 41, 7, '#c3cad8');
+      text('CHANCE    ' + e.chance, tx, L.listY + 52, 7, '#7fd2a0');
+      const st = statusNow(e);
+      const live = st && st !== 'idle' && st !== '—' ? st : 'IDLE';
+      text('STATUS    ' + fit(live, chars - 10), tx, L.listY + 63, 7, live === 'IDLE' ? '#8b93a6' : '#ffd76a');
+      const h = hist[e.id];
+      text('TESTED    ' + (h ? (h.ok ? 'LAUNCHED' : 'FAILED') : 'NOT YET'), tx, L.listY + 74, 7, h ? (h.ok ? '#7fd2a0' : '#ff8a7a') : '#8b93a6');
+      const lines = wrapLine(e.desc, chars);
+      for (let i = 0; i < lines.length && i < 5; i++) text(lines[i], tx, L.listY + 90 + i * 10, 7, '#9aa3b5');
+      text('THE REAL EVENT RUNS.', tx, L.listY + 146, 7, '#ff9a6a');
+      text('CHANCES ARE NOT CHANGED.', tx, L.listY + 157, 7, '#ff9a6a');
+      text('TESTING USES THE DEV SAVE.', tx, L.listY + 168, 7, '#ff9a6a');
+      text('THE NORMAL SAVE IS KEPT.', tx, L.listY + 179, 7, '#ff9a6a');
+      if (!e.can) text('NO LAUNCH HANDLE.', tx, L.listY + 194, 7, '#ff8a7a');
+      rect(L.detX + 4, L.listY + L.listH - 18, L.detW - 8, 14, realRewards ? 'rgba(255,106,106,0.22)' : 'rgba(127,210,160,0.16)');
+      text('REWARDS: ' + (realRewards ? 'REAL (T)' : 'SAFE (T)'), tx, L.listY + L.listH - 15, 7, realRewards ? '#ff9a8a' : '#7fd2a0');
+    } else {
+      text('NO EVENT SELECTED.', tx, L.listY + 8, 7, '#8b93a6');
+      text('CHANGE THE SEARCH', tx, L.listY + 20, 7, '#8b93a6');
+      text('OR THE FILTER.', tx, L.listY + 31, 7, '#8b93a6');
+    }
+
+    // buttons
+    rect(L.pad, L.btnY, 150, L.btnH, 'rgba(232,189,99,0.3)');
+    rect(L.pad, L.btnY, 150, 2, '#e8bd63');
+    text('TEST EVENT  (A)', L.pad + 75, L.btnY + 5, 7, '#fff2c8', 'center');
+    rect(L.pad + 158, L.btnY, 80, L.btnH, GAME.devTest ? 'rgba(127,210,160,0.26)' : 'rgba(255,255,255,0.05)');
+    text('RETURN', L.pad + 198, L.btnY + 5, 7, GAME.devTest ? '#c8f0d8' : '#6f7888', 'center');
+    rect(L.pad + 246, L.btnY, 70, L.btnH, 'rgba(255,255,255,0.06)');
+    text('CLOSE', L.pad + 281, L.btnY + 5, 7, '#c3cad8', 'center');
+
+    if (notice) text(fit(notice, Math.floor(W / 6)), W / 2, L.btnY - 12, 7, '#ff8a7a', 'center');
+    text('VIEW+MENU 3s  OR  F8+F9 3s  ·  UP/DOWN PICK  ·  B CLOSE', W / 2, H - 12, 7, '#5f6879', 'center');
+    if (GAME.devTest) text('TEST MODE ON  ·  R RETURNS TO THE RUN', W / 2, L.btnY - 24, 7, '#c8a45a', 'center');
+  }
+
+  function drawTimer() {
+    if (open || holdT <= 0) return;
+    const w = 120, x = (W - w) / 2, y = H - 22;
+    rect(x, y, w, 4, 'rgba(0,0,0,0.5)');
+    rect(x, y, Math.round(w * Math.min(1, holdT / HOLD)), 4, '#e8bd63');
+    text('EVENT MENU ' + Math.max(0, HOLD - holdT).toFixed(1), W / 2, y - 10, 7, '#e8bd63', 'center');
+  }
+
+  // ---------------------------------------------------------------- hooks
+  const baseUpdate = update;
+  update = function (dt) {
+    tickCombo(dt);
+    if (open) { handleInput(dt); return; }
+    if (noticeT > 0) noticeT -= dt;
+    baseUpdate(dt);
+  };
+
+  const baseRender = render;
+  render = function () {
+    baseRender();
+    if (open) draw();
+    else drawTimer();
+  };
+
+  // ---------------------------------------------------------------- export
+  window.__etest = {
+    get open() { return open; },
+    get count() { return events.length; },
+    get shown() { return view.length; },
+    get sel() { return sel; },
+    get top() { return top; },
+    get rows() { return visibleRows(); },
+    get timer() { return holdT; },
+    get armed() { return armed; },
+    get category() { return cat; },
+    get searching() { return searching; },
+    get query() { return q; },
+    get notice() { return notice; },
+    get test() { return !!(GAME && GAME.devTest); },
+    get realRewards() { return realRewards; },
+    rewards: function (on) { realRewards = on !== false; return realRewards; },
+    get list() {
+      return view.map(function (e) {
+        const h = hist[e.id];
+        return { id: e.id, name: e.name, category: e.category, chance: e.chance, trigger: e.trigger, status: statusNow(e), can: e.can, tried: !!(h && h.tried), ok: !!(h && h.ok) };
+      });
+    },
+    get all() { return events.map(function (e) { return e.id; }); },
+    history: id => hist[id] ? { tried: true, ok: !!hist[id].ok } : { tried: false, ok: false },
+    openMenu: openMenu,
+    close: closeMenu,
+    toggle: toggle,
+    refresh: function () { build(); return events.length; },
+    setCategory: setCategory,
+    search: search,
+    focus: function (on) { searching = on !== false; return searching; },
+    move: function (d) { if (!view.length) return sel; sel = (sel + (d | 0) + view.length) % view.length; refresh(); return sel; },
+    pick: function (i) { sel = Math.max(0, Math.min(view.length - 1, i | 0)); refresh(); return sel; },
+    trigger: trigger,
+    returnToRun: returnToRun,
+    resetTest: resetTest,
+    holdKey: holdKey,
+    hold: function (f8, f9) { keyHold.f8 = !!f8; keyHold.f9 = !!f9; return true; }
+  };
+})();

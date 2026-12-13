@@ -1,390 +1,180 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-<meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-title" content="Hollow Vigil" />
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta name="theme-color" content="#07080c" />
-<meta name="description" content="Hollow Vigil - a hard souls-like side-scroller. 13 levels, a boss at the end of each. Your gear is never lost." />
-<link rel="manifest" href="manifest.webmanifest" />
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-<link rel="apple-touch-icon" href="icons/icon-192.png" />
-<title>Hollow Vigil</title>
-<style>
-  :root {
-    color-scheme: dark;
-    --btn: clamp(58px, 15vmin, 76px);
-    --gap: clamp(18px, 4.2vmin, 26px);
-    --edge: max(14px, env(safe-area-inset-bottom));
-    --side: max(14px, env(safe-area-inset-left));
-    --top: max(8px, env(safe-area-inset-top));
+/* Hollow Vigil: the insides of the Game Boy world.
+   Every building the small machine shows can be walked into. Each one is a
+   small room with its own shape, its own people and its own job: a place to
+   heal, a place to spend, a place to learn, a home, and a mat to train on.
+
+   The lead file (js/gameboy.js) owns the tile helpers and the scripts. This
+   file returns plain map data, so it can be built and checked on its own.
+
+     window.__GBMAPS = { center, shop, lab, house, house2, dojo }
+     builder(h) -> { w, h, t, name, id, purpose, spawn, exit, npcs, items }
+
+   h = { grid(w, h, ch), put(m, x, y, ch), fill(m, x, y, w, h, ch), border(m, ch) }
+
+   Tiles used here:
+     'B'  a cut stone wall (solid)
+     '='  a worn stone floor
+     '.'  a grass floor with tufts
+     'c'  a dark stone / mat (walkable)
+     '~'  water (solid)
+     'R'  a rock or crystal (solid)
+     'D'  the door back outside (solid, used from the tile above it) */
+(function () {
+  'use strict';
+  if (typeof window === 'undefined') return;
+
+  // a room of floor, walled in cut stone, with one door in the bottom wall
+  function room(h, w, hh, name, id, purpose, floor) {
+    const m = h.grid(w, hh, floor || '=');
+    h.border(m, 'B');
+    m.id = id;
+    m.name = name;
+    m.purpose = purpose;
+    const dx = Math.floor(w / 2);
+    h.put(m, dx, hh - 1, 'D');
+    m.exit = { tx: dx, ty: hh - 1 };
+    m.spawn = { tx: dx, ty: hh - 2 };
+    m.npcs = [];
+    m.items = [];
+    return m;
   }
 
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-
-  html, body {
-    margin: 0;
-    padding: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    position: fixed;
-    inset: 0;
-    overscroll-behavior: none;
-    touch-action: none;
-    -webkit-user-select: none;
-    user-select: none;
-    -webkit-touch-callout: none;
-    background: #05060a;
-    color: #c3cad8;
-    font-family: "Courier New", monospace;
+  function person(m, role, name, tx, ty, dir) {
+    m.npcs.push({ role: role, name: name, tx: tx, ty: ty, dir: dir || 'down' });
+    return m;
   }
 
-  body {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: radial-gradient(circle at 50% 18%, #191a24 0%, #05060a 66%);
+  function sign(m, tx, ty, msg) {
+    m.items.push({ role: 'sign', kind: 'sign', tx: tx, ty: ty, msg: msg });
+    return m;
   }
 
-  #frame {
-    position: relative;
-    width: min(100vw, calc(100dvh * 16 / 9));
-    aspect-ratio: 16 / 9;
-    max-height: 100dvh;
-    box-shadow: 0 0 0 1px #0b0d13, 0 20px 60px rgba(0, 0, 0, 0.8);
-    overflow: hidden;
+  // ------------------------------------------------------------ creature center
+  // The first stop for every new keeper: a clean room, a long counter, a nurse
+  // who mends the whole team for nothing, and benches to wait on.
+  function center(h) {
+    const m = room(h, 14, 9, 'MOSSBELL CREATURE CENTER', 'center', 'HEALS THE WHOLE TEAM', '=');
+    h.fill(m, 5, 4, 2, 1, 'B');
+    h.fill(m, 8, 4, 2, 1, 'B');
+    h.put(m, 2, 2, '~');
+    h.put(m, 3, 2, '~');
+    h.fill(m, 3, 6, 2, 1, 'c');
+    h.fill(m, 9, 6, 2, 1, 'c');
+    h.put(m, 11, 2, '.');
+    h.put(m, 11, 3, '.');
+    person(m, 'nurse', 'NURSE MALLOW', 7, 3, 'down');
+    sign(m, 2, 5, 'THE NURSE MENDS EVERY CREATURE YOU CARRY. IT COSTS NOTHING.');
+    sign(m, 11, 5, 'A CREATURE WITH NO HEALTH CANNOT FIGHT. COME BACK OFTEN.');
+    return m;
   }
 
-  #game {
-    display: block;
-    width: 100%;
-    height: 100%;
-    image-rendering: pixelated;
-    image-rendering: crisp-edges;
-    background: #0a0b10;
-    touch-action: none;
-    cursor: crosshair;
+  // ------------------------------------------------------------ shop
+  // A long counter, shelves of stock, and a clerk with no interest in haggling.
+  function shop(h) {
+    const m = room(h, 15, 9, 'THE TIN LANTERN', 'shop', 'SELLS ORBS AND POTIONS', '=');
+    h.fill(m, 5, 4, 2, 1, 'B');
+    h.fill(m, 8, 4, 2, 1, 'B');
+    h.fill(m, 2, 2, 2, 1, 'B');
+    h.fill(m, 11, 2, 2, 1, 'B');
+    h.put(m, 2, 6, 'B');
+    h.put(m, 12, 6, 'B');
+    h.put(m, 4, 2, '.');
+    h.put(m, 10, 2, '.');
+    person(m, 'clerk', 'CLERK FENN', 7, 3, 'down');
+    sign(m, 3, 6, 'ORBS AND POTIONS SOLD HERE. GOLD ONLY. NO BROWSING FOREVER.');
+    sign(m, 11, 7, 'NO REFUNDS. THE CLERK IS WATCHING YOU ANYWAY.');
+    return m;
   }
 
-  /* ---------- overlay controls ---------- */
-  .pad {
-    position: absolute;
-    inset: 0;
-    display: none;
-    pointer-events: none;
-    z-index: 12;
-  }
-  body.has-touch[data-mode="play"] .pad { display: block; }
-
-  .cluster {
-    position: absolute;
-    bottom: var(--edge);
-    display: grid;
-    gap: var(--gap);
-    pointer-events: none;
-  }
-  .cluster.left {
-    left: var(--side);
-    grid-auto-flow: column;
-  }
-  .cluster.right {
-    right: max(14px, env(safe-area-inset-right));
-    grid-template-columns: repeat(3, var(--btn));
-    row-gap: calc(var(--gap) * 1.25);
+  // ------------------------------------------------------------ research lab
+  // Machines on the back wall, crystals in the corners, and a professor who
+  // talks about evolution before he talks about anything else.
+  function lab(h) {
+    const m = room(h, 16, 9, 'ALDER RESEARCH LAB', 'lab', 'TEACHES EVOLUTION AND HABITATS', '=');
+    h.fill(m, 2, 2, 3, 1, 'B');
+    h.fill(m, 11, 2, 3, 1, 'B');
+    h.put(m, 2, 5, 'R');
+    h.put(m, 3, 5, 'R');
+    h.put(m, 12, 5, 'R');
+    h.put(m, 13, 5, 'R');
+    h.put(m, 1, 6, '.');
+    h.put(m, 14, 6, '.');
+    person(m, 'prof', 'PROFESSOR ALDER', 8, 3, 'down');
+    sign(m, 6, 5, 'EVOLUTION: MOST CREATURES CHANGE FORM AS THEY GROW. SOME NEED A STONE.');
+    sign(m, 12, 7, 'HABITATS: FOREST, CAVE, MOUNTAIN, WATER, RUINS. EACH HOLDS ITS OWN.');
+    return m;
   }
 
-  /* portrait: the game band is short, so keep the pad in proportion */
-  @media (orientation: portrait) {
-    :root {
-      --btn: clamp(44px, 11.5vw, 58px);
-      --gap: clamp(12px, 3.2vw, 18px);
-    }
+  // ------------------------------------------------------------ a home
+  function house(h) {
+    const m = room(h, 13, 9, 'A WARM HOUSE', 'house', 'TALK, A CLUE, A SMALL GIFT', '.');
+    h.fill(m, 4, 4, 5, 2, '=');
+    h.fill(m, 6, 1, 1, 2, 'B');
+    h.fill(m, 10, 2, 2, 1, 'B');
+    h.put(m, 2, 2, '.');
+    h.put(m, 11, 5, '.');
+    person(m, 'keeper', 'WREN THE KEEPER', 3, 3, 'right');
+    person(m, 'kid', 'TAMSIN', 8, 6, 'up');
+    sign(m, 10, 6, 'A NOTE: THE GRUNT FEARS ANYTHING THAT SPARKS. CARRY ONE.');
+    return m;
   }
 
-  .pad button, .hud-btn {
-    appearance: none;
-    -webkit-appearance: none;
-    margin: 0;
-    padding: 0;
-    border: 1px solid rgba(200, 215, 240, 0.22);
-    background: rgba(9, 12, 19, 0.55);
-    color: #dfe6f5;
-    font-family: inherit;
-    font-weight: bold;
-    border-radius: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
-    pointer-events: auto;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
+  // ------------------------------------------------------------ a second home
+  function house2(h) {
+    const m = room(h, 13, 8, 'THE ELDER COTTAGE', 'house2', 'AN OLD STORY ABOUT THE MOUNTAIN', '.');
+    h.fill(m, 4, 3, 4, 2, '=');
+    h.put(m, 2, 4, 'B');
+    h.put(m, 10, 4, 'B');
+    h.put(m, 2, 2, '.');
+    h.put(m, 9, 2, '.');
+    person(m, 'npc', 'OLD MERROW', 7, 3, 'down');
+    sign(m, 9, 6, 'CHALK ON THE WALL: THE MOUNTAIN KEEPS THE RARE ONES. GO UP, NOT DOWN.');
+    return m;
   }
 
-  .pad button {
-    width: var(--btn);
-    height: var(--btn);
-    font-size: calc(var(--btn) * 0.21);
-    letter-spacing: 0.5px;
-    line-height: 1;
-  }
-  .pad button.arrow { font-size: calc(var(--btn) * 0.4); }
-  .pad button.primary {
-    border-color: rgba(232, 189, 99, 0.45);
-    background: rgba(60, 44, 20, 0.55);
-    color: #ffe6b0;
-  }
-  .pad button.pressed,
-  .hud-btn.pressed {
-    background: rgba(232, 189, 99, 0.3);
-    border-color: rgba(232, 189, 99, 0.8);
-    transform: scale(0.94);
+  // ------------------------------------------------------------ training dojo
+  // A mat, two dummies, and a trainer who will fight all day for free.
+  function dojo(h) {
+    const m = room(h, 15, 10, 'THE MAT DOJO', 'dojo', 'FREE CREATURE TRAINING', '=');
+    h.fill(m, 2, 3, 11, 5, 'c');
+    h.put(m, 3, 2, 'B');
+    h.put(m, 11, 2, 'B');
+    h.put(m, 1, 1, 'R');
+    h.put(m, 13, 1, 'R');
+    h.put(m, 1, 8, 'R');
+    h.put(m, 13, 8, 'R');
+    person(m, 'trainer', 'DOJO MASTER IRI', 7, 2, 'down');
+    sign(m, 2, 8, 'TRAINING IS FREE. NO GOLD. NO RECORDS. ONLY SWEAT.');
+    sign(m, 12, 8, 'THE DUMMIES DO NOT HIT BACK. YOU WILL.');
+    return m;
   }
 
-  .hud-btn {
-    position: absolute;
-    top: var(--top);
-    height: 38px;
-    padding: 0 13px;
-    font-size: 11px;
-    display: none;
-    z-index: 14;
-    border-radius: 10px;
-  }
-  .hud-btn.pause { right: max(10px, env(safe-area-inset-right)); }
-  .hud-btn.menu { right: calc(max(10px, env(safe-area-inset-right)) + 62px); }
-  .hud-btn.spell { right: calc(max(10px, env(safe-area-inset-right)) + 142px); }
-
-  body.has-touch[data-mode="play"] .hud-btn.spell,
-  body.has-touch[data-mode="play"] .hud-btn.menu,
-  body.has-touch[data-mode="play"] .hud-btn.pause { display: flex; }
-  body.has-touch[data-mode="build"] .hud-btn.menu { display: flex; }
-  body.has-touch[data-mode="paused"] .hud-btn.pause { display: flex; }
-
-  /* sits in the empty band around the game, so it never covers a control */
-  #rotate {
-    position: fixed;
-    top: calc(env(safe-area-inset-top) + 10px);
-    left: 50%;
-    transform: translateX(-50%);
-    display: none;
-    padding: 6px 12px;
-    font-size: 11px;
-    letter-spacing: 1px;
-    color: #8b93a6;
-    background: rgba(8, 10, 16, 0.75);
-    border: 1px solid #232838;
-    border-radius: 999px;
-    z-index: 16;
-    pointer-events: none;
-  }
-  body.has-touch[data-mode="play"] #rotate { display: block; }
-  @media (orientation: landscape) {
-    #rotate { display: none !important; }
+  // ------------------------------------------------------------ link station
+  // The little room that explains the door between the two worlds. The keeper
+  // mends a team and points a keeper back to the pause screen.
+  function link(h) {
+    const m = room(h, 15, 9, 'THE LINK STATION', 'link', 'TRAVEL BETWEEN THE WORLDS', '=');
+    h.fill(m, 2, 2, 3, 1, 'B');
+    h.fill(m, 10, 2, 3, 1, 'B');
+    h.put(m, 2, 2, 'R');
+    h.put(m, 12, 2, 'R');
+    h.put(m, 4, 5, '.');
+    h.put(m, 10, 5, '.');
+    h.fill(m, 6, 5, 3, 1, 'c');
+    person(m, 'nurse', 'KEEPER VALE', 7, 3, 'down');
+    sign(m, 3, 6, 'THE LINK STATION. THE GAME BOY ANSWERS TO THE PAUSE SCREEN ONCE THE CINDER GRUNT FALLS.');
+    sign(m, 11, 6, 'EVERY CREATURE IS KEPT HERE. ITS LEVEL AND ITS EXPERIENCE STAY WITH IT.');
+    return m;
   }
 
-  /* ---------- home screen app ---------- */
-  #install {
-    position: absolute;
-    top: var(--top);
-    left: var(--side);
-    z-index: 15;
-    height: 34px;
-    padding: 0 13px;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    font-family: inherit;
-    font-size: 11px;
-    font-weight: bold;
-    letter-spacing: 1px;
-    color: #ffe6b0;
-    background: rgba(60, 44, 20, 0.62);
-    border: 1px solid rgba(232, 189, 99, 0.55);
-    border-radius: 10px;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
-    touch-action: manipulation;
-  }
-  #install.show { display: flex; }
-  #install:active { transform: scale(0.95); }
-  /* never sit on top of the health bar while playing */
-  body[data-mode="play"] #install { display: none !important; }
-
-  #hint {
-    position: absolute;
-    left: 50%;
-    bottom: calc(var(--edge) + 4px);
-    transform: translateX(-50%);
-    max-width: 88%;
-    padding: 7px 12px;
-    font-size: 11px;
-    line-height: 1.4;
-    letter-spacing: 0.5px;
-    text-align: center;
-    color: #cfd6e6;
-    background: rgba(8, 10, 16, 0.88);
-    border: 1px solid #232838;
-    border-radius: 10px;
-    z-index: 17;
-    display: none;
-  }
-  #hint.show { display: block; }
-
-</style>
-</head>
-<body>
-  <div id="frame">
-    <canvas id="game" width="640" height="360" tabindex="0"></canvas>
-
-    <button class="hud-btn spell" id="btn-spell" aria-label="Cycle spell">SPELL</button>
-    <button class="hud-btn menu" id="btn-menu" aria-label="Armaments">MENU</button>
-    <button class="hud-btn pause" id="btn-pause" aria-label="Pause">II</button>
-
-    <div class="pad" aria-hidden="true">
-      <div class="cluster left">
-        <button class="arrow" id="btn-left" aria-label="Move left">&#9664;</button>
-        <button class="arrow" id="btn-right" aria-label="Move right">&#9654;</button>
-      </div>
-      <div class="cluster right">
-        <button id="btn-roll" aria-label="Dodge roll">ROLL</button>
-        <button id="btn-cast" aria-label="Cast spell or shoot">CAST</button>
-        <button id="btn-flask" aria-label="Drink flask">FLASK</button>
-        <button id="btn-jump" aria-label="Jump">JUMP</button>
-        <button class="primary" id="btn-attack" aria-label="Attack">ATTACK</button>
-        <button id="btn-use" aria-label="Interact">USE</button>
-      </div>
-    </div>
-
-    <button id="install" type="button" aria-label="Install Hollow Vigil">&#8681; INSTALL</button>
-    <div id="hint" role="button" tabindex="0">Install: tap Share, then &#8220;Add to Home Screen&#8221;</div>
-  </div>
-
-  <div id="rotate">&#8635; rotate to landscape</div>
-
-  <script src="js/core.js"></script>
-  <script src="js/items.js"></script>
-  <script src="js/world.js"></script>
-  <script src="js/entities.js"></script>
-  <script src="js/pit.js"></script>
-  <script src="js/main.js"></script>
-  <script src="js/terrain.js"></script>
-  <script src="js/art.js"></script>
-  <script src="js/art2.js"></script>
-  <script src="js/weaponskin.js"></script>
-  <script src="js/art3.js"></script>
-  <script src="js/itemart.js"></script>
-  <script src="js/packs.js"></script>
-  <script src="js/shop.js"></script>
-  <script src="js/bosshud.js"></script>
-  <script src="js/touch.js"></script>
-  <script src="js/keymap.js"></script>
-  <script src="js/menu.js"></script>
-  <script src="js/runs.js"></script>
-  <script src="js/theme.js"></script>
-  <script src="js/pc.js"></script>
-  <script src="js/gamepad.js"></script>
-  <script src="js/rift.js"></script>
-  <script src="js/past.js"></script>
-  <script src="js/firearms.js"></script>
-  <script src="js/terminator.js"></script>
-  <script src="js/backdrops.js"></script>
-  <script src="js/spells.js"></script>
-  <script src="js/heaven.js"></script>
-  <script src="js/valhalla.js"></script>
-  <script src="js/quips.js"></script>
-  <script src="js/helmets.js"></script>
-  <script src="js/name.js"></script>
-  <script src="js/save.js"></script>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="js/coop.js"></script>
-  <script src="js/party4.js"></script>
-  <script src="js/hazards.js"></script>
-  <script src="js/summon.js"></script>
-  <script src="js/companionhp.js"></script>
-  <script src="js/devmenu.js"></script>
-  <script src="js/eventtest.js"></script>
-  <script src="js/padtype.js"></script>
-  <script>
-    // The event diagnostic must wrap every event module, and those modules are
-    // added after the page is parsed: it loads last, when the page is ready.
-    (function () {
-      function add() {
-        try {
-          if (document.querySelector('script[src="js/eventdiag.js"]')) return;
-          var s = document.createElement('script');
-          s.src = 'js/eventdiag.js';
-          document.body.appendChild(s);
-        } catch (e) { /* no page */ }
-      }
-      if (document.readyState === 'complete') add();
-      else window.addEventListener('load', add);
-    })();
-  </script>
-
-  <script>
-    // Home screen app: install button, iPhone hint, offline cache.
-    (function () {
-      var installBtn = document.getElementById('install');
-      var hint = document.getElementById('hint');
-      var installPrompt = null;
-
-      window.addEventListener('beforeinstallprompt', function (e) {
-        e.preventDefault();
-        installPrompt = e;
-        if (installBtn) installBtn.classList.add('show');
-      });
-
-      window.addEventListener('appinstalled', function () {
-        installPrompt = null;
-        if (installBtn) installBtn.classList.remove('show');
-        if (hint) hint.classList.remove('show');
-      });
-
-      if (installBtn) {
-        installBtn.addEventListener('click', function () {
-          if (!installPrompt) return;
-          installPrompt.prompt();
-          installPrompt.userChoice.then(function () {
-            installPrompt = null;
-            installBtn.classList.remove('show');
-          }).catch(function () {});
-        });
-      }
-
-      function installed() {
-        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
-          || window.navigator.standalone === true;
-      }
-
-      // iPhone and iPad have no install prompt: point at the Share sheet, once.
-      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
-      if (hint && ios && !installed()) {
-        var seen = true;
-        try { seen = localStorage.getItem('hv-install-hint') === '1'; } catch (err) {}
-        if (!seen) {
-          setTimeout(function () { hint.classList.add('show'); }, 2500);
-          setTimeout(function () { hint.classList.remove('show'); }, 16000);
-          hint.addEventListener('click', function () {
-            hint.classList.remove('show');
-            try { localStorage.setItem('hv-install-hint', '1'); } catch (err) {}
-          });
-        }
-      }
-
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', function () {
-          navigator.serviceWorker.register('sw.js').catch(function () {});
-        });
-      }
-    })();
-  </script>
-</body>
-</html>
+  window.__GBMAPS = {
+    center: center,
+    shop: shop,
+    lab: lab,
+    house: house,
+    house2: house2,
+    dojo: dojo,
+    link: link,
+    ids: ['center', 'shop', 'lab', 'house', 'house2', 'dojo', 'link']
+  };
+})();

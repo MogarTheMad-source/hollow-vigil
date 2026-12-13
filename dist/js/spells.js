@@ -1,390 +1,160 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-<meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-title" content="Hollow Vigil" />
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta name="theme-color" content="#07080c" />
-<meta name="description" content="Hollow Vigil - a hard souls-like side-scroller. 13 levels, a boss at the end of each. Your gear is never lost." />
-<link rel="manifest" href="manifest.webmanifest" />
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-<link rel="apple-touch-icon" href="icons/icon-192.png" />
-<title>Hollow Vigil</title>
-<style>
-  :root {
-    color-scheme: dark;
-    --btn: clamp(58px, 15vmin, 76px);
-    --gap: clamp(18px, 4.2vmin, 26px);
-    --edge: max(14px, env(safe-area-inset-bottom));
-    --side: max(14px, env(safe-area-inset-left));
-    --top: max(8px, env(safe-area-inset-top));
+/* Hollow Vigil: the spell book.
+   Adds more spells, a quick way to pick one, and the gun chip in the HUD.
+   All of it sits on top of the base game, so no large file had to change. */
+(function () {
+  'use strict';
+  if (typeof SPELLS === 'undefined' || typeof castEffect !== 'function') return;
+
+  // ---- 1. more spells
+  if (!SPELLS.some(s => s.id === 'frost')) {
+    SPELLS.push(
+      { id: 'frost', name: 'Frost Lance', cost: 20, dmg: 12, color: '#9fe8ff' },
+      { id: 'chain', name: 'Storm Chain', cost: 34, dmg: 26, color: '#c9a6ff' },
+      { id: 'siphon', name: 'Blood Siphon', cost: 28, dmg: 10, color: '#ff6b8a' }
+    );
   }
 
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-
-  html, body {
-    margin: 0;
-    padding: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    position: fixed;
-    inset: 0;
-    overscroll-behavior: none;
-    touch-action: none;
-    -webkit-user-select: none;
-    user-select: none;
-    -webkit-touch-callout: none;
-    background: #05060a;
-    color: #c3cad8;
-    font-family: "Courier New", monospace;
-  }
-
-  body {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: radial-gradient(circle at 50% 18%, #191a24 0%, #05060a 66%);
-  }
-
-  #frame {
-    position: relative;
-    width: min(100vw, calc(100dvh * 16 / 9));
-    aspect-ratio: 16 / 9;
-    max-height: 100dvh;
-    box-shadow: 0 0 0 1px #0b0d13, 0 20px 60px rgba(0, 0, 0, 0.8);
-    overflow: hidden;
-  }
-
-  #game {
-    display: block;
-    width: 100%;
-    height: 100%;
-    image-rendering: pixelated;
-    image-rendering: crisp-edges;
-    background: #0a0b10;
-    touch-action: none;
-    cursor: crosshair;
-  }
-
-  /* ---------- overlay controls ---------- */
-  .pad {
-    position: absolute;
-    inset: 0;
-    display: none;
-    pointer-events: none;
-    z-index: 12;
-  }
-  body.has-touch[data-mode="play"] .pad { display: block; }
-
-  .cluster {
-    position: absolute;
-    bottom: var(--edge);
-    display: grid;
-    gap: var(--gap);
-    pointer-events: none;
-  }
-  .cluster.left {
-    left: var(--side);
-    grid-auto-flow: column;
-  }
-  .cluster.right {
-    right: max(14px, env(safe-area-inset-right));
-    grid-template-columns: repeat(3, var(--btn));
-    row-gap: calc(var(--gap) * 1.25);
-  }
-
-  /* portrait: the game band is short, so keep the pad in proportion */
-  @media (orientation: portrait) {
-    :root {
-      --btn: clamp(44px, 11.5vw, 58px);
-      --gap: clamp(12px, 3.2vw, 18px);
+  // ---- 2. what the new spells do
+  const baseCastEffect = castEffect;
+  castEffect = function (g, p) {
+    const sp = SPELLS[p.spell];
+    if (!sp || (sp.id !== 'frost' && sp.id !== 'chain' && sp.id !== 'siphon')) {
+      baseCastEffect(g, p);
+      return;
     }
-  }
+    const st = g.stats;
 
-  .pad button, .hud-btn {
-    appearance: none;
-    -webkit-appearance: none;
-    margin: 0;
-    padding: 0;
-    border: 1px solid rgba(200, 215, 240, 0.22);
-    background: rgba(9, 12, 19, 0.55);
-    color: #dfe6f5;
-    font-family: inherit;
-    font-weight: bold;
-    border-radius: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
-    pointer-events: auto;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
-  }
-
-  .pad button {
-    width: var(--btn);
-    height: var(--btn);
-    font-size: calc(var(--btn) * 0.21);
-    letter-spacing: 0.5px;
-    line-height: 1;
-  }
-  .pad button.arrow { font-size: calc(var(--btn) * 0.4); }
-  .pad button.primary {
-    border-color: rgba(232, 189, 99, 0.45);
-    background: rgba(60, 44, 20, 0.55);
-    color: #ffe6b0;
-  }
-  .pad button.pressed,
-  .hud-btn.pressed {
-    background: rgba(232, 189, 99, 0.3);
-    border-color: rgba(232, 189, 99, 0.8);
-    transform: scale(0.94);
-  }
-
-  .hud-btn {
-    position: absolute;
-    top: var(--top);
-    height: 38px;
-    padding: 0 13px;
-    font-size: 11px;
-    display: none;
-    z-index: 14;
-    border-radius: 10px;
-  }
-  .hud-btn.pause { right: max(10px, env(safe-area-inset-right)); }
-  .hud-btn.menu { right: calc(max(10px, env(safe-area-inset-right)) + 62px); }
-  .hud-btn.spell { right: calc(max(10px, env(safe-area-inset-right)) + 142px); }
-
-  body.has-touch[data-mode="play"] .hud-btn.spell,
-  body.has-touch[data-mode="play"] .hud-btn.menu,
-  body.has-touch[data-mode="play"] .hud-btn.pause { display: flex; }
-  body.has-touch[data-mode="build"] .hud-btn.menu { display: flex; }
-  body.has-touch[data-mode="paused"] .hud-btn.pause { display: flex; }
-
-  /* sits in the empty band around the game, so it never covers a control */
-  #rotate {
-    position: fixed;
-    top: calc(env(safe-area-inset-top) + 10px);
-    left: 50%;
-    transform: translateX(-50%);
-    display: none;
-    padding: 6px 12px;
-    font-size: 11px;
-    letter-spacing: 1px;
-    color: #8b93a6;
-    background: rgba(8, 10, 16, 0.75);
-    border: 1px solid #232838;
-    border-radius: 999px;
-    z-index: 16;
-    pointer-events: none;
-  }
-  body.has-touch[data-mode="play"] #rotate { display: block; }
-  @media (orientation: landscape) {
-    #rotate { display: none !important; }
-  }
-
-  /* ---------- home screen app ---------- */
-  #install {
-    position: absolute;
-    top: var(--top);
-    left: var(--side);
-    z-index: 15;
-    height: 34px;
-    padding: 0 13px;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    font-family: inherit;
-    font-size: 11px;
-    font-weight: bold;
-    letter-spacing: 1px;
-    color: #ffe6b0;
-    background: rgba(60, 44, 20, 0.62);
-    border: 1px solid rgba(232, 189, 99, 0.55);
-    border-radius: 10px;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
-    touch-action: manipulation;
-  }
-  #install.show { display: flex; }
-  #install:active { transform: scale(0.95); }
-  /* never sit on top of the health bar while playing */
-  body[data-mode="play"] #install { display: none !important; }
-
-  #hint {
-    position: absolute;
-    left: 50%;
-    bottom: calc(var(--edge) + 4px);
-    transform: translateX(-50%);
-    max-width: 88%;
-    padding: 7px 12px;
-    font-size: 11px;
-    line-height: 1.4;
-    letter-spacing: 0.5px;
-    text-align: center;
-    color: #cfd6e6;
-    background: rgba(8, 10, 16, 0.88);
-    border: 1px solid #232838;
-    border-radius: 10px;
-    z-index: 17;
-    display: none;
-  }
-  #hint.show { display: block; }
-
-</style>
-</head>
-<body>
-  <div id="frame">
-    <canvas id="game" width="640" height="360" tabindex="0"></canvas>
-
-    <button class="hud-btn spell" id="btn-spell" aria-label="Cycle spell">SPELL</button>
-    <button class="hud-btn menu" id="btn-menu" aria-label="Armaments">MENU</button>
-    <button class="hud-btn pause" id="btn-pause" aria-label="Pause">II</button>
-
-    <div class="pad" aria-hidden="true">
-      <div class="cluster left">
-        <button class="arrow" id="btn-left" aria-label="Move left">&#9664;</button>
-        <button class="arrow" id="btn-right" aria-label="Move right">&#9654;</button>
-      </div>
-      <div class="cluster right">
-        <button id="btn-roll" aria-label="Dodge roll">ROLL</button>
-        <button id="btn-cast" aria-label="Cast spell or shoot">CAST</button>
-        <button id="btn-flask" aria-label="Drink flask">FLASK</button>
-        <button id="btn-jump" aria-label="Jump">JUMP</button>
-        <button class="primary" id="btn-attack" aria-label="Attack">ATTACK</button>
-        <button id="btn-use" aria-label="Interact">USE</button>
-      </div>
-    </div>
-
-    <button id="install" type="button" aria-label="Install Hollow Vigil">&#8681; INSTALL</button>
-    <div id="hint" role="button" tabindex="0">Install: tap Share, then &#8220;Add to Home Screen&#8221;</div>
-  </div>
-
-  <div id="rotate">&#8635; rotate to landscape</div>
-
-  <script src="js/core.js"></script>
-  <script src="js/items.js"></script>
-  <script src="js/world.js"></script>
-  <script src="js/entities.js"></script>
-  <script src="js/pit.js"></script>
-  <script src="js/main.js"></script>
-  <script src="js/terrain.js"></script>
-  <script src="js/art.js"></script>
-  <script src="js/art2.js"></script>
-  <script src="js/weaponskin.js"></script>
-  <script src="js/art3.js"></script>
-  <script src="js/itemart.js"></script>
-  <script src="js/packs.js"></script>
-  <script src="js/shop.js"></script>
-  <script src="js/bosshud.js"></script>
-  <script src="js/touch.js"></script>
-  <script src="js/keymap.js"></script>
-  <script src="js/menu.js"></script>
-  <script src="js/runs.js"></script>
-  <script src="js/theme.js"></script>
-  <script src="js/pc.js"></script>
-  <script src="js/gamepad.js"></script>
-  <script src="js/rift.js"></script>
-  <script src="js/past.js"></script>
-  <script src="js/firearms.js"></script>
-  <script src="js/terminator.js"></script>
-  <script src="js/backdrops.js"></script>
-  <script src="js/spells.js"></script>
-  <script src="js/heaven.js"></script>
-  <script src="js/valhalla.js"></script>
-  <script src="js/quips.js"></script>
-  <script src="js/helmets.js"></script>
-  <script src="js/name.js"></script>
-  <script src="js/save.js"></script>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="js/coop.js"></script>
-  <script src="js/party4.js"></script>
-  <script src="js/hazards.js"></script>
-  <script src="js/summon.js"></script>
-  <script src="js/companionhp.js"></script>
-  <script src="js/devmenu.js"></script>
-  <script src="js/eventtest.js"></script>
-  <script src="js/padtype.js"></script>
-  <script>
-    // The event diagnostic must wrap every event module, and those modules are
-    // added after the page is parsed: it loads last, when the page is ready.
-    (function () {
-      function add() {
-        try {
-          if (document.querySelector('script[src="js/eventdiag.js"]')) return;
-          var s = document.createElement('script');
-          s.src = 'js/eventdiag.js';
-          document.body.appendChild(s);
-        } catch (e) { /* no page */ }
-      }
-      if (document.readyState === 'complete') add();
-      else window.addEventListener('load', add);
-    })();
-  </script>
-
-  <script>
-    // Home screen app: install button, iPhone hint, offline cache.
-    (function () {
-      var installBtn = document.getElementById('install');
-      var hint = document.getElementById('hint');
-      var installPrompt = null;
-
-      window.addEventListener('beforeinstallprompt', function (e) {
-        e.preventDefault();
-        installPrompt = e;
-        if (installBtn) installBtn.classList.add('show');
-      });
-
-      window.addEventListener('appinstalled', function () {
-        installPrompt = null;
-        if (installBtn) installBtn.classList.remove('show');
-        if (hint) hint.classList.remove('show');
-      });
-
-      if (installBtn) {
-        installBtn.addEventListener('click', function () {
-          if (!installPrompt) return;
-          installPrompt.prompt();
-          installPrompt.userChoice.then(function () {
-            installPrompt = null;
-            installBtn.classList.remove('show');
-          }).catch(function () {});
+    if (sp.id === 'frost') {
+      // three fast shards in a tight fan
+      const dmg = Math.round(sp.dmg + st.dmg * 0.6);
+      for (let k = -1; k <= 1; k++) {
+        proj(g, {
+          x: p.x + p.w / 2 + p.face * 10, y: p.y + p.h / 2 - 2 + k * 4,
+          vx: p.face * 440, vy: k * 46, r: 3,
+          dmg: dmg, color: sp.color, team: 'player', life: 1.1, solid: true, src: p
         });
       }
-
-      function installed() {
-        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
-          || window.navigator.standalone === true;
+      spark(g, p.x + p.w / 2 + p.face * 10, p.y + p.h / 2, 8, sp.color, 90, 0.3);
+    } else if (sp.id === 'chain') {
+      // lightning leaps to the nearest foes
+      const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+      const range = 200;
+      const targets = g.enemies
+        .filter(e => !e.dead && Math.abs((e.x + e.w / 2) - cx) < range)
+        .sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))
+        .slice(0, 3);
+      if (g.boss && !g.boss.dead && Math.abs((g.boss.x + g.boss.w / 2) - cx) < range) targets.push(g.boss);
+      if (!targets.length) floatText(g, cx, p.y - 10, 'NO TARGET', sp.color, 7);
+      const dmg = Math.round(sp.dmg + st.dmg * 0.7);
+      let fx = cx, fy = cy;
+      for (const t of targets) {
+        const tx = t.x + t.w / 2, ty = t.y + t.h / 2;
+        for (let k = 0; k < 7; k++) {
+          const u = k / 7;
+          g.particles.push({
+            x: lerp(fx, tx, u), y: lerp(fy, ty, u),
+            vx: rand(-20, 20), vy: rand(-40, 0),
+            life: 0.3, max: 0.3, color: sp.color, size: 2, grav: 0
+          });
+        }
+        if (t === g.boss) damageBoss(g, t, dmg, cx, false, p);
+        else damageEnemy(g, t, dmg, cx, false, p);
+        fx = tx; fy = ty;
       }
-
-      // iPhone and iPad have no install prompt: point at the Share sheet, once.
-      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
-      if (hint && ios && !installed()) {
-        var seen = true;
-        try { seen = localStorage.getItem('hv-install-hint') === '1'; } catch (err) {}
-        if (!seen) {
-          setTimeout(function () { hint.classList.add('show'); }, 2500);
-          setTimeout(function () { hint.classList.remove('show'); }, 16000);
-          hint.addEventListener('click', function () {
-            hint.classList.remove('show');
-            try { localStorage.setItem('hv-install-hint', '1'); } catch (err) {}
+      g.shake = Math.max(g.shake, 4);
+    } else {
+      // siphon: drain all that is close, and drink it
+      const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+      const box = { x: cx - 124, y: cy - 84, w: 248, h: 168 };
+      const dmg = Math.round(sp.dmg + st.dmg * 0.5);
+      let hits = 0;
+      for (const e of g.enemies) {
+        if (!e.dead && overlap(box, e)) { damageEnemy(g, e, dmg, cx, false, p); hits++; }
+      }
+      if (g.boss && !g.boss.dead && overlap(box, g.boss)) { damageBoss(g, g.boss, dmg, cx, false, p); hits++; }
+      if (!hits) {
+        floatText(g, cx, p.y - 10, 'NO TARGET', sp.color, 7);
+      } else {
+        const heal = Math.min(40, hits * 12);
+        p.hp = Math.min(p.maxHp, p.hp + heal);
+        floatText(g, cx, p.y - 10, '+' + heal, sp.color, 8);
+        for (let k = 0; k < 16; k++) {
+          const a = (k / 16) * Math.PI * 2;
+          g.particles.push({
+            x: cx, y: cy, vx: Math.cos(a) * 150, vy: Math.sin(a) * 150,
+            life: 0.4, max: 0.4, color: sp.color, size: 2, grav: 0
           });
         }
       }
+    }
+  };
 
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', function () {
-          navigator.serviceWorker.register('sw.js').catch(function () {});
-        });
+  // ---- 3. pick a spell on the fly: keys 1-6 or the mouse wheel
+  const baseUpdatePlayer = updatePlayer;
+  updatePlayer = function (g, dt, who) {
+    const p = who || g.player, run = g.run;
+    // the spell wheel belongs to Player 1's keys and wheel only
+    if (p && run && !p.dead && (!who || who === g.player)) {
+      // the whole book is open from the first level
+      if (run.spells < SPELLS.length) run.spells = SPELLS.length;
+      const n = Math.max(1, run.spells);
+      let changed = false;
+      for (let i = 0; i < n && i < 9; i++) {
+        if (just['Digit' + (i + 1)]) { p.spell = i; changed = true; }
       }
-    })();
-  </script>
-</body>
-</html>
+      if (mouse.wheel) {
+        p.spell = (p.spell + (mouse.wheel > 0 ? 1 : -1) + n) % n;
+        changed = true;
+      }
+      if (p.spell >= n) p.spell = n - 1;
+      if (p.spell < 0) p.spell = 0;
+      if (changed) {
+        const now = SPELLS[p.spell];
+        if (now) floatText(g, p.x + p.w / 2, p.y - 14, now.name.toUpperCase(), now.color, 7);
+      }
+    }
+    baseUpdatePlayer(g, dt, who);
+  };
+
+  // ---- 4. the chip in the HUD: a spell, or the gun in the weapon slot
+  const baseDrawHUD = drawHUD;
+  drawHUD = function (g) {
+    baseDrawHUD(g);
+    const p = g.player, run = g.run;
+    if (!p || !run) return;
+    const hudY = TOUCH_UI ? 34 : 0;
+    // wide enough to cover the base chip's long spell names
+    const bx = 252, by = 10 + hudY, bw = 212, bh = 26;
+    const gun = (typeof window.firearmEquipped === 'function') ? window.firearmEquipped(g) : null;
+    const sp = SPELLS[p.spell];
+    if (!gun && !sp) return;
+    const col = gun ? '#e8bd63' : sp.color;
+
+    // cover the base chip, then draw the same chip with the live action
+    rect(bx, by, bw, bh, '#080b11');
+    rect(bx, by, bw, 1, hvRgba(col, 0.65));
+    rect(bx, by + bh - 1, bw, 1, 'rgba(0,0,0,0.7)');
+    const cx = bx + 15, cy = by + 13;
+    for (let r = 0; r < 7; r++) {
+      const w2 = r < 4 ? 1 + r : 7 - r;
+      rect(cx - w2 / 2, cy - 4 + r, w2, 1, col);
+    }
+    hvGlow(cx, cy, 16, col, 0.16);
+
+    if (gun) {
+      text(gun.name.toUpperCase(), bx + 28, by + 3, 11, col);
+      const shot = gun.base === 'ma5' ? '32 ROUNDS · AUTO RELOAD' :
+        (gun.base === 'uzi' ? 'RAPID FIRE' : (gun.base === 'sawedoff' ? '10' : '6') + ' PELLETS');
+      text((TOUCH_UI ? 'TAP ATTACK TO SHOOT' : 'J / CLICK TO SHOOT') + ' · ' + shot, bx + 28, by + 18, 7, '#8c929e');
+    } else {
+      text(sp.name.toUpperCase(), bx + 28, by + 3, 12, col);
+      text(sp.cost + ' MP · ' + (TOUCH_UI ? 'SWAP SPELL' : '1-' + Math.min(9, Math.max(1, run.spells || 1)) + ' / D↓ SWAP · F CAST'), bx + 28, by + 18, 7, '#7b8497');
+    }
+  };
+
+  window.__spells = {
+    list: () => SPELLS.map(s => s.id),
+    pick: i => { if (GAME.player) GAME.player.spell = i; },
+    gun: () => (typeof window.firearmEquipped === 'function' ? window.firearmEquipped(GAME) : null)
+  };
+})();

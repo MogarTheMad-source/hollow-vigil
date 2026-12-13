@@ -1,390 +1,420 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-<meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-title" content="Hollow Vigil" />
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta name="theme-color" content="#07080c" />
-<meta name="description" content="Hollow Vigil - a hard souls-like side-scroller. 13 levels, a boss at the end of each. Your gear is never lost." />
-<link rel="manifest" href="manifest.webmanifest" />
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-<link rel="apple-touch-icon" href="icons/icon-192.png" />
-<title>Hollow Vigil</title>
-<style>
-  :root {
-    color-scheme: dark;
-    --btn: clamp(58px, 15vmin, 76px);
-    --gap: clamp(18px, 4.2vmin, 26px);
-    --edge: max(14px, env(safe-area-inset-bottom));
-    --side: max(14px, env(safe-area-inset-left));
-    --top: max(8px, env(safe-area-inset-top));
+/* Hollow Vigil: KIDNAPPINGS.
+
+   The alien beam, the pirate ambush and the car that throws the knight into the
+   Cretaceous already existed, but each one fired the moment a level loaded. This
+   file makes them interrupt an ordinary walk instead: the same single roll, the
+   same odds, the same one-per-run plan, but the abduction waits for open ground
+   and then plays its own entrance in the world the knight was already in.
+
+   It is only a scheduler and a set of entrance effects. Each event still owns
+   its world, its boss, its reward and its way home.
+
+   Rules kept here:
+     - one pending kidnapping at a time, and none while any other event is open
+     - no abduction in menus, boss intros, boss fights, death, co-op or rooms
+     - the plan's single roll is never rerolled; a cancelled attempt is offered
+       again on a later level instead of being lost
+     - the exact level object, position, camera, enemies, boss, chests and
+       corpses are what the event returns to (the events snapshot them)
+     - every step is written to the developer log (window.__evd) */
+(function () {
+  'use strict';
+  if (typeof GAME === 'undefined' || typeof update !== 'function') return;
+  if (typeof rect !== 'function' || typeof ctx === 'undefined') return;
+
+  const NAMES = { ufo: 'UFO ABDUCTION', pirates: 'PIRATE KIDNAPPING', past: 'TIME TRAVEL' };
+  const WARN = { ufo: 1.8, pirates: 1.4, past: 1.8 };
+  const WAIT_MIN = 3.0;          // never on the loading banner
+  const WAIT_MAX = 7.5;
+
+  let pending = null;            // { id, t, delay, warnT, phase }
+  let activeRun = null;          // { id, level, x, y, cam, at }
+  let lastLevel = null;
+
+  function R() { try { return Math.random(); } catch (e) { return 0.5; } }
+  function say(s) { try { sfx(s); } catch (e) { /* no audio */ } }
+
+  function note(s) {
+    try { if (window.__evd && window.__evd.note) window.__evd.note('KIDNAP ' + s); } catch (e) { /* private */ }
   }
 
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-
-  html, body {
-    margin: 0;
-    padding: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    position: fixed;
-    inset: 0;
-    overscroll-behavior: none;
-    touch-action: none;
-    -webkit-user-select: none;
-    user-select: none;
-    -webkit-touch-callout: none;
-    background: #05060a;
-    color: #c3cad8;
-    font-family: "Courier New", monospace;
+  function apiOf(id) {
+    const name = { ufo: '__ufo', pirates: '__pirates', past: '__past' }[id];
+    return name ? window[name] : null;
   }
 
-  body {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: radial-gradient(circle at 50% 18%, #191a24 0%, #05060a 66%);
+  function planOf(id) {
+    const a = apiOf(id);
+    return a && a.plan ? a.plan : null;
   }
 
-  #frame {
-    position: relative;
-    width: min(100vw, calc(100dvh * 16 / 9));
-    aspect-ratio: 16 / 9;
-    max-height: 100dvh;
-    box-shadow: 0 0 0 1px #0b0d13, 0 20px 60px rgba(0, 0, 0, 0.8);
-    overflow: hidden;
+  function isActive(id) {
+    const a = apiOf(id);
+    if (!a) return false;
+    try {
+      if (id === 'ufo') return !!a.active;
+      if (id === 'pirates') return !!a.active;
+      if (id === 'past') return !!a.active;
+    } catch (e) { /* no api */ }
+    return false;
   }
 
-  #game {
-    display: block;
-    width: 100%;
-    height: 100%;
-    image-rendering: pixelated;
-    image-rendering: crisp-edges;
-    background: #0a0b10;
-    touch-action: none;
-    cursor: crosshair;
-  }
+  // every other world, room and cutscene that must not be interrupted
+  const BUSY = [
+    ['__ufo', 'active'], ['__pirates', 'active'], ['__past', 'active'],
+    ['__rift', 'active'], ['__hunter', 'active'], ['__hell', 'active'],
+    ['__dragon', 'active'], ['__valhalla', 'stage'], ['__secret', 'active'],
+    ['__gb', 'active'], ['__bride', 'active'], ['__kraken', 'stage'],
+    ['__pelican', 'stage'], ['__mimic', 'active'], ['__giant', 'stage'],
+    ['__leprechaun', 'active'], ['__godzilla', 'active'], ['__wasteland', 'active'],
+    ['__sea', 'active'], ['__west', 'active'], ['__heaven', 'active'],
+    ['__poker', 'active'], ['__ghost', 'active'], ['__mirror', 'active'],
+    ['__concert', 'active'], ['__fortune', 'active'], ['__disco', 'active'],
+    ['__aquarium', 'active'], ['__devroom', 'active'], ['__fish', 'active']
+  ];
 
-  /* ---------- overlay controls ---------- */
-  .pad {
-    position: absolute;
-    inset: 0;
-    display: none;
-    pointer-events: none;
-    z-index: 12;
-  }
-  body.has-touch[data-mode="play"] .pad { display: block; }
-
-  .cluster {
-    position: absolute;
-    bottom: var(--edge);
-    display: grid;
-    gap: var(--gap);
-    pointer-events: none;
-  }
-  .cluster.left {
-    left: var(--side);
-    grid-auto-flow: column;
-  }
-  .cluster.right {
-    right: max(14px, env(safe-area-inset-right));
-    grid-template-columns: repeat(3, var(--btn));
-    row-gap: calc(var(--gap) * 1.25);
-  }
-
-  /* portrait: the game band is short, so keep the pad in proportion */
-  @media (orientation: portrait) {
-    :root {
-      --btn: clamp(44px, 11.5vw, 58px);
-      --gap: clamp(12px, 3.2vw, 18px);
+  function busy() {
+    for (const [name, key] of BUSY) {
+      const v = window[name];
+      if (!v) continue;
+      try {
+        const val = v[key];
+        // several worlds report stage 'none' or 'idle' while they are closed
+        if (typeof val === 'string') { if (val && val !== 'none' && val !== 'idle') return name; }
+        else if (val) return name;
+      } catch (e) { /* read only */ }
     }
+    return null;
   }
 
-  .pad button, .hud-btn {
-    appearance: none;
-    -webkit-appearance: none;
-    margin: 0;
-    padding: 0;
-    border: 1px solid rgba(200, 215, 240, 0.22);
-    background: rgba(9, 12, 19, 0.55);
-    color: #dfe6f5;
-    font-family: inherit;
-    font-weight: bold;
-    border-radius: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
-    pointer-events: auto;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
+  function partySize(g) {
+    try { if (window.__party && __party.count) return __party.count(g); } catch (e) { /* no party */ }
+    let n = 1;
+    if (g.p2) n++;
+    return n;
   }
 
-  .pad button {
-    width: var(--btn);
-    height: var(--btn);
-    font-size: calc(var(--btn) * 0.21);
-    letter-spacing: 0.5px;
-    line-height: 1;
-  }
-  .pad button.arrow { font-size: calc(var(--btn) * 0.4); }
-  .pad button.primary {
-    border-color: rgba(232, 189, 99, 0.45);
-    background: rgba(60, 44, 20, 0.55);
-    color: #ffe6b0;
-  }
-  .pad button.pressed,
-  .hud-btn.pressed {
-    background: rgba(232, 189, 99, 0.3);
-    border-color: rgba(232, 189, 99, 0.8);
-    transform: scale(0.94);
+  function why(g) {
+    if (!g || !g.level || !g.player) return 'no level';
+    if (g.mode !== 'play') return 'not in play';
+    if (g.player.dead) return 'knight down';
+    if (g.player.onGround === false) return 'in the air';
+    if (g.bossIntro > 0) return 'boss entrance';
+    if (g.fogActive) return 'boss arena sealed';
+    if (g.boss && !g.boss.dead) return 'boss fight';
+    if (g.level.gateOpen) return 'level already won';
+    if (partySize(g) > 1) return 'co-op';
+    const b = busy();
+    if (b) return b + ' is open';
+    return '';
   }
 
-  .hud-btn {
-    position: absolute;
-    top: var(--top);
-    height: 38px;
-    padding: 0 13px;
-    font-size: 11px;
-    display: none;
-    z-index: 14;
-    border-radius: 10px;
-  }
-  .hud-btn.pause { right: max(10px, env(safe-area-inset-right)); }
-  .hud-btn.menu { right: calc(max(10px, env(safe-area-inset-right)) + 62px); }
-  .hud-btn.spell { right: calc(max(10px, env(safe-area-inset-right)) + 142px); }
+  function safe(g) { return why(g) === ''; }
 
-  body.has-touch[data-mode="play"] .hud-btn.spell,
-  body.has-touch[data-mode="play"] .hud-btn.menu,
-  body.has-touch[data-mode="play"] .hud-btn.pause { display: flex; }
-  body.has-touch[data-mode="build"] .hud-btn.menu { display: flex; }
-  body.has-touch[data-mode="paused"] .hud-btn.pause { display: flex; }
-
-  /* sits in the empty band around the game, so it never covers a control */
-  #rotate {
-    position: fixed;
-    top: calc(env(safe-area-inset-top) + 10px);
-    left: 50%;
-    transform: translateX(-50%);
-    display: none;
-    padding: 6px 12px;
-    font-size: 11px;
-    letter-spacing: 1px;
-    color: #8b93a6;
-    background: rgba(8, 10, 16, 0.75);
-    border: 1px solid #232838;
-    border-radius: 999px;
-    z-index: 16;
-    pointer-events: none;
-  }
-  body.has-touch[data-mode="play"] #rotate { display: block; }
-  @media (orientation: landscape) {
-    #rotate { display: none !important; }
+  function release(g) {
+    if (!pending) return;
+    const plan = planOf(pending.id);
+    if (plan) {
+      plan.armed = false;
+      plan.fired = false;
+      plan.at = g && typeof g.levelIndex === 'number' ? g.levelIndex : plan.at;
+    }
+    note(pending.id.toUpperCase() + ' — moment lost, will try another level');
+    pending = null;
   }
 
-  /* ---------- home screen app ---------- */
-  #install {
-    position: absolute;
-    top: var(--top);
-    left: var(--side);
-    z-index: 15;
-    height: 34px;
-    padding: 0 13px;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    font-family: inherit;
-    font-size: 11px;
-    font-weight: bold;
-    letter-spacing: 1px;
-    color: #ffe6b0;
-    background: rgba(60, 44, 20, 0.62);
-    border: 1px solid rgba(232, 189, 99, 0.55);
-    border-radius: 10px;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
-    touch-action: manipulation;
+  // Called by the three event files at the moment their plan says "this level".
+  // Returns true when the kidnapping is queued; false means the caller should
+  // fire immediately (module missing, developer test, or unplayable moment).
+  function arm(id, g) {
+    const game = g || GAME;
+    if (!NAMES[id] || !game || !game.level || !game.run) return false;
+    if (pending) { note(NAMES[id] + ' — refused, ' + NAMES[pending.id] + ' is already queued'); return false; }
+    if (activeRun) { note(NAMES[id] + ' — refused, ' + NAMES[activeRun.id] + ' is playing'); return false; }
+    if (isActive(id)) { note(NAMES[id] + ' — refused, already in its world'); return false; }
+    if (busy()) {
+      const plan = planOf(id);
+      if (plan) { plan.at = game.levelIndex + 1; plan.armed = false; }
+      note(NAMES[id] + ' — deferred, ' + busy() + ' is open');
+      return true;
+    }
+    if (partySize(game) > 1) {
+      const plan = planOf(id);
+      if (plan) { plan.at = game.levelIndex + 1; plan.armed = false; }
+      note(NAMES[id] + ' — skipped for co-op, offered on a later level');
+      return true;
+    }
+    pending = {
+      id, phase: 'wait', t: 0, delay: WAIT_MIN + R() * (WAIT_MAX - WAIT_MIN),
+      warnT: WARN[id], levelIndex: game.levelIndex
+    };
+    const plan = planOf(id);
+    if (plan) plan.armed = true;
+    note(NAMES[id] + ' — roll hit · queued on level ' + (game.levelIndex + 1) + ' · waiting for open ground');
+    return true;
   }
-  #install.show { display: flex; }
-  #install:active { transform: scale(0.95); }
-  /* never sit on top of the health bar while playing */
-  body[data-mode="play"] #install { display: none !important; }
 
-  #hint {
-    position: absolute;
-    left: 50%;
-    bottom: calc(var(--edge) + 4px);
-    transform: translateX(-50%);
-    max-width: 88%;
-    padding: 7px 12px;
-    font-size: 11px;
-    line-height: 1.4;
-    letter-spacing: 0.5px;
-    text-align: center;
-    color: #cfd6e6;
-    background: rgba(8, 10, 16, 0.88);
-    border: 1px solid #232838;
-    border-radius: 10px;
-    z-index: 17;
-    display: none;
+  function beginWarn(g) {
+    const p = g.player;
+    pending.phase = 'warn';
+    pending.warnT = WARN[pending.id];
+    pending.x = p.x + p.w / 2;
+    pending.y = p.y + p.h;
+    g.shake = Math.max(g.shake, 5);
+    const b = {
+      ufo: ['A LIGHT TAKES YOU', 'SOMETHING IS ABOVE THE TREES', '#9fe8c8'],
+      pirates: ['TAKEN BY PIRATES', 'THEY CAME OUT OF NOWHERE', '#ffd06a'],
+      past: ['THE AIR TURNS COLD', 'SOMETHING IS COMING', '#a8ecff']
+    }[pending.id];
+    // a small line over the knight: the full banner would hide the ship itself
+    try { floatText(g, p.x + p.w / 2, p.y - 34, b[0], b[2], 8); } catch (e) { /* optional */ }
+    if (g.banner && g.banner.t < 1) g.banner = null;
+    if (pending.id === 'ufo') { say('boss'); say('cast'); }
+    else if (pending.id === 'pirates') { say('swing'); say('hit'); }
+    else { say('cast'); say('hit'); }
+    note(NAMES[pending.id] + ' — entrance sequence playing');
   }
-  #hint.show { display: block; }
 
-</style>
-</head>
-<body>
-  <div id="frame">
-    <canvas id="game" width="640" height="360" tabindex="0"></canvas>
+  function fire(g) {
+    const id = pending.id;
+    const p = g.player;
+    const at = {
+      id, level: g.levelIndex, levelRef: g.level,
+      x: p.x, y: p.y, cam: g.cam.x,
+      enemies: g.enemies.length, chests: (g.level.chests || []).map(c => !!c.opened)
+    };
+    const a = apiOf(id);
+    let ok = false;
+    try {
+      if (id === 'ufo') ok = a.enter();
+      else if (id === 'pirates') ok = a.start();
+      else if (id === 'past') ok = a.start();
+    } catch (e) { ok = false; }
+    const plan = planOf(id);
+    if (!ok) {
+      if (plan) { plan.armed = false; plan.fired = false; }
+      note(NAMES[id] + ' — world failed to open, knight stays put');
+      g.banner = { text: 'THE MOMENT PASSES', sub: 'THE WORLD THINKS BETTER OF IT', t: 2.4, color: '#8b93a6' };
+      pending = null;
+      return false;
+    }
+    if (plan) { plan.fired = true; plan.armed = false; }
+    pending = null;
+    activeRun = at;
+    note(NAMES[id] + ' — world loaded · knight taken from level ' + (at.level + 1) +
+      ' at ' + Math.round(at.x) + ',' + Math.round(at.y));
+    return true;
+  }
 
-    <button class="hud-btn spell" id="btn-spell" aria-label="Cycle spell">SPELL</button>
-    <button class="hud-btn menu" id="btn-menu" aria-label="Armaments">MENU</button>
-    <button class="hud-btn pause" id="btn-pause" aria-label="Pause">II</button>
+  function finishRun(g) {
+    if (!activeRun) return;
+    const at = activeRun;
+    activeRun = null;
+    const sameLevel = g && g.levelIndex === at.level;
+    const dx = g && g.player ? Math.abs(g.player.x - at.x) : 999;
+    const dy = g && g.player ? Math.abs(g.player.y - at.y) : 999;
+    const backOk = sameLevel && dx < 2 && dy < 2;
+    note(NAMES[at.id] + ' — completed · ' + (backOk
+      ? 'returned to level ' + (at.level + 1) + ' at ' + Math.round(at.x) + ',' + Math.round(at.y)
+      : 'RETURN MISMATCH (level ' + ((g && g.levelIndex) + 1) + ', ' + Math.round(dx) + ',' + Math.round(dy) + ')'));
+  }
 
-    <div class="pad" aria-hidden="true">
-      <div class="cluster left">
-        <button class="arrow" id="btn-left" aria-label="Move left">&#9664;</button>
-        <button class="arrow" id="btn-right" aria-label="Move right">&#9654;</button>
-      </div>
-      <div class="cluster right">
-        <button id="btn-roll" aria-label="Dodge roll">ROLL</button>
-        <button id="btn-cast" aria-label="Cast spell or shoot">CAST</button>
-        <button id="btn-flask" aria-label="Drink flask">FLASK</button>
-        <button id="btn-jump" aria-label="Jump">JUMP</button>
-        <button class="primary" id="btn-attack" aria-label="Attack">ATTACK</button>
-        <button id="btn-use" aria-label="Interact">USE</button>
-      </div>
-    </div>
-
-    <button id="install" type="button" aria-label="Install Hollow Vigil">&#8681; INSTALL</button>
-    <div id="hint" role="button" tabindex="0">Install: tap Share, then &#8220;Add to Home Screen&#8221;</div>
-  </div>
-
-  <div id="rotate">&#8635; rotate to landscape</div>
-
-  <script src="js/core.js"></script>
-  <script src="js/items.js"></script>
-  <script src="js/world.js"></script>
-  <script src="js/entities.js"></script>
-  <script src="js/pit.js"></script>
-  <script src="js/main.js"></script>
-  <script src="js/terrain.js"></script>
-  <script src="js/art.js"></script>
-  <script src="js/art2.js"></script>
-  <script src="js/weaponskin.js"></script>
-  <script src="js/art3.js"></script>
-  <script src="js/itemart.js"></script>
-  <script src="js/packs.js"></script>
-  <script src="js/shop.js"></script>
-  <script src="js/bosshud.js"></script>
-  <script src="js/touch.js"></script>
-  <script src="js/keymap.js"></script>
-  <script src="js/menu.js"></script>
-  <script src="js/runs.js"></script>
-  <script src="js/theme.js"></script>
-  <script src="js/pc.js"></script>
-  <script src="js/gamepad.js"></script>
-  <script src="js/rift.js"></script>
-  <script src="js/past.js"></script>
-  <script src="js/firearms.js"></script>
-  <script src="js/terminator.js"></script>
-  <script src="js/backdrops.js"></script>
-  <script src="js/spells.js"></script>
-  <script src="js/heaven.js"></script>
-  <script src="js/valhalla.js"></script>
-  <script src="js/quips.js"></script>
-  <script src="js/helmets.js"></script>
-  <script src="js/name.js"></script>
-  <script src="js/save.js"></script>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="js/coop.js"></script>
-  <script src="js/party4.js"></script>
-  <script src="js/hazards.js"></script>
-  <script src="js/summon.js"></script>
-  <script src="js/companionhp.js"></script>
-  <script src="js/devmenu.js"></script>
-  <script src="js/eventtest.js"></script>
-  <script src="js/padtype.js"></script>
-  <script>
-    // The event diagnostic must wrap every event module, and those modules are
-    // added after the page is parsed: it loads last, when the page is ready.
-    (function () {
-      function add() {
-        try {
-          if (document.querySelector('script[src="js/eventdiag.js"]')) return;
-          var s = document.createElement('script');
-          s.src = 'js/eventdiag.js';
-          document.body.appendChild(s);
-        } catch (e) { /* no page */ }
+  // ---------------------------------------------------------------- the frame
+  function tick(dt) {
+    const g = GAME;
+    if (!g || !g.level) {
+      if (pending) { pending = null; }
+      return;
+    }
+    if (g.level !== lastLevel) {
+      lastLevel = g.level;
+      if (pending && pending.phase === 'warn') {
+        pending.phase = 'wait';
+        pending.t = 1;
+        pending.warnT = WARN[pending.id];
+        note(NAMES[pending.id] + ' — level changed mid-entrance, entrance held');
       }
-      if (document.readyState === 'complete') add();
-      else window.addEventListener('load', add);
-    })();
-  </script>
+    }
 
-  <script>
-    // Home screen app: install button, iPhone hint, offline cache.
-    (function () {
-      var installBtn = document.getElementById('install');
-      var hint = document.getElementById('hint');
-      var installPrompt = null;
+    if (activeRun) {
+      if (!isActive(activeRun.id)) finishRun(g);
+      else return;                       // no second kidnapping during a world
+    }
 
-      window.addEventListener('beforeinstallprompt', function (e) {
-        e.preventDefault();
-        installPrompt = e;
-        if (installBtn) installBtn.classList.add('show');
-      });
+    if (!pending) return;
+    if (g.mode === 'dead') { release(g); return; }
+    if (g.mode !== 'play') return;       // menus, pause, death, rooms: wait
 
-      window.addEventListener('appinstalled', function () {
-        installPrompt = null;
-        if (installBtn) installBtn.classList.remove('show');
-        if (hint) hint.classList.remove('show');
-      });
-
-      if (installBtn) {
-        installBtn.addEventListener('click', function () {
-          if (!installPrompt) return;
-          installPrompt.prompt();
-          installPrompt.userChoice.then(function () {
-            installPrompt = null;
-            installBtn.classList.remove('show');
-          }).catch(function () {});
-        });
+    if (pending.phase === 'wait') {
+      pending.t += dt;
+      if (pending.t < pending.delay) return;
+      const no = why(g);
+      if (no) {
+        if (pending.why !== no) { pending.why = no; note(NAMES[pending.id] + ' — waiting: ' + no); }
+        return;
       }
+      pending.why = '';
+      beginWarn(g);
+      return;
+    }
 
-      function installed() {
-        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
-          || window.navigator.standalone === true;
-      }
+    // the entrance
+    pending.warnT -= dt;
+    if (g.player) {
+      // the knight slows as the light or the net closes in
+      g.player.vx *= 0.86;
+      if (pending.id === 'ufo') g.player.vy *= 0.9;
+    }
+    if (pending.warnT <= 0) fire(g);
+  }
 
-      // iPhone and iPad have no install prompt: point at the Share sheet, once.
-      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
-      if (hint && ios && !installed()) {
-        var seen = true;
-        try { seen = localStorage.getItem('hv-install-hint') === '1'; } catch (err) {}
-        if (!seen) {
-          setTimeout(function () { hint.classList.add('show'); }, 2500);
-          setTimeout(function () { hint.classList.remove('show'); }, 16000);
-          hint.addEventListener('click', function () {
-            hint.classList.remove('show');
-            try { localStorage.setItem('hv-install-hint', '1'); } catch (err) {}
-          });
-        }
-      }
+  // ---------------------------------------------------------------- art
+  function silhouette(px, gy, pr, side) {
+    const x = Math.round(px + side * (54 - 34 * pr));
+    const y = Math.round(gy - 26);
+    rect(x - 3, y, 6, 8, '#120e16');            // head
+    rect(x - 2, y + 2, 1, 1, '#ffd06a');        // eye
+    rect(x - 4, y + 8, 8, 12, '#1c1520');       // coat
+    rect(x - 4, y + 20, 3, 7, '#120e16');
+    rect(x + 1, y + 20, 3, 7, '#120e16');
+    rect(x - 5, y + 6, 10, 2, '#4a1f2a');       // bandana
+    rect(x - 6, y + 11, 2, 1, '#e8bd63');       // cutlass
+    rect(x - 7, y + 12, 1, 6, '#e8d8b0');
+  }
 
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', function () {
-          navigator.serviceWorker.register('sw.js').catch(function () {});
-        });
+  function drawWarn(g) {
+    if (!pending || pending.phase !== 'warn' || !g.player) return;
+    const p = g.player;
+    const px = p.x + p.w / 2 - g.cam.x;
+    const gy = p.y + p.h;
+    const k = clamp(1 - pending.warnT / WARN[pending.id], 0, 1);
+    ctx.save();
+
+    if (pending.id === 'ufo') {
+      // the beam: slices wider at the top, and a saucer coming down
+      const topY = gy - 200 + 60 * k;
+      for (let i = 0; i < 10; i++) {
+        const t = i / 10;
+        const w = 8 + t * 62;
+        ctx.globalAlpha = 0.18 + 0.24 * (1 - t);
+        rect(px - w / 2, topY + i * 13, w, 13, '#bffff0');
       }
-    })();
-  </script>
-</body>
-</html>
+      // bright edges and a core, so the beam reads against any background
+      ctx.globalAlpha = 0.55;
+      rect(px - 3, topY, 6, gy - topY, '#e8fff8');
+      rect(px - 34, topY + 60, 2, gy - topY - 60, '#9fe8c8');
+      rect(px + 32, topY + 60, 2, gy - topY - 60, '#9fe8c8');
+      ctx.globalAlpha = 0.95;
+      const sy = topY - 12;
+      rect(px - 34, sy + 6, 68, 3, '#6f8a78');
+      rect(px - 30, sy + 3, 60, 5, '#4f6659');
+      rect(px - 20, sy, 40, 5, '#8aa898');
+      rect(px - 8, sy - 4, 16, 5, '#b0c8b8');
+      for (let i = -3; i <= 3; i++) {
+        ctx.globalAlpha = 0.55 + 0.4 * Math.sin(g.time * 10 + i);
+        rect(px + i * 10 - 1, sy + 12, 2, 2, '#c8fff0');
+      }
+      // the knight's outline rising in the beam
+      ctx.globalAlpha = 0.55;
+      rect(px - 4, gy - 22 - 46 * k, 8, 14, '#dff4ff');
+      rect(px - 3, gy - 26 - 46 * k, 6, 5, '#dff4ff');
+    } else if (pending.id === 'pirates') {
+      // torchlight first, so the raiders read against the dark bricks
+      for (const side of [-1, 1]) {
+        const tx = px + side * 66;
+        ctx.globalAlpha = 0.10 + 0.05 * Math.sin(g.time * 14 + side);
+        rect(tx - 18, gy - 66, 36, 54, '#ffb347');
+        ctx.globalAlpha = 0.16;
+        rect(tx - 9, gy - 58, 18, 42, '#ffd06a');
+        ctx.globalAlpha = 0.95;
+        rect(tx - 1, gy - 44, 2, 14, '#6b4a2a');
+        rect(tx - 2, gy - 50, 4, 6, '#ffb347');
+        rect(tx - 1, gy - 53, 2, 4, '#fff0c0');
+      }
+      ctx.globalAlpha = 1;
+      silhouette(px, gy, k, -1);
+      silhouette(px, gy, k, 1);
+      // the net drops over the knight, bright enough to see
+      ctx.globalAlpha = 0.95;
+      for (let i = 0; i < 7; i++) rect(px - 34 + i * 10, gy - 34 + i, 1, 34 - i, '#f0d090');
+      for (let i = 0; i < 4; i++) rect(px - 35, gy - 32 + i * 9, 70, 1, '#f0d090');
+      ctx.globalAlpha = 1;
+      rect(px - 36, gy - 36, 72, 2, '#c8a060');
+      rect(px - 4, gy - 42, 8, 6, '#ffd06a');   // the weight that pins it
+      rect(px - 2, gy - 47, 4, 5, '#e8b060');
+    } else {
+      // time: rings, a cold flicker, and headlights sweeping in
+      ctx.globalAlpha = 0.10 + 0.10 * k;
+      rect(0, 0, W, H, '#a8ecff');
+      for (let i = 0; i < 4; i++) {
+        const r = 10 + i * 16 + k * 26;
+        ctx.globalAlpha = 0.7 - i * 0.13;
+        ctx.strokeStyle = '#a8ecff';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(px, gy - 14, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 0.8;
+      const hx = -40 + (px + 40) * k;
+      rect(hx, gy - 22, 26, 3, '#ffd76a');
+      rect(hx - 10, gy - 20, 12, 2, '#fff2c8');
+      // lightning
+      if (Math.floor(g.time * 12) % 3 === 0) {
+        ctx.globalAlpha = 0.35;
+        rect(0, 0, W, H, '#dff4ff');
+      }
+    }
+    ctx.restore();
+  }
+
+  // ---------------------------------------------------------------- hooks
+  const baseUpdate = update;
+  update = function (dt) {
+    baseUpdate(dt);
+    try { tick(dt); } catch (e) { /* never stop the game */ }
+  };
+
+  const baseDrawWorld = drawWorld;
+  drawWorld = function (g) {
+    baseDrawWorld(g);
+    if (!g || g.mode !== 'play') return;
+    ctx.save();
+    ctx.translate(Math.round(-g.cam.x), 0);
+    try { drawWarn(g); } catch (e) { /* art optional */ }
+    ctx.restore();
+  };
+
+  const baseLoadLevel = loadLevel;
+  loadLevel = function () {
+    lastLevel = null;
+    if (pending) {
+      pending.phase = 'wait';
+      pending.t = 0;
+      pending.warnT = WARN[pending.id];
+      pending.levelIndex = GAME.levelIndex;
+    }
+    return baseLoadLevel.apply(this, arguments);
+  };
+
+  const basePlayerDie = playerDie;
+  playerDie = function (g) {
+    if (pending) release(g);
+    return basePlayerDie.apply(this, arguments);
+  };
+
+  window.__kidnap = {
+    get pending() { return pending ? { id: pending.id, phase: pending.phase, t: pending.t, delay: pending.delay } : null; },
+    get active() { return activeRun ? activeRun.id : null; },
+    get last() { return activeRun ? { level: activeRun.level, x: activeRun.x, y: activeRun.y, cam: activeRun.cam } : null; },
+    note,
+    isBusy: () => busy(),
+    safe: () => safe(GAME),
+    arm: (id) => arm(id, GAME),
+    // developer/testing helper: skip the walk-up delay, keep every safeguard
+    hurry: () => { if (pending && pending.phase === 'wait') { pending.t = pending.delay; return true; } return false; },
+    cancel: () => { if (pending) release(GAME); return !pending; },
+    clear: () => { pending = null; activeRun = null; },
+    odds: { ufo: 0.01, pirates: 0.10, past: 0.10 }
+  };
+})();

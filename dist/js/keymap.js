@@ -1,390 +1,354 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-<meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-title" content="Hollow Vigil" />
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta name="theme-color" content="#07080c" />
-<meta name="description" content="Hollow Vigil - a hard souls-like side-scroller. 13 levels, a boss at the end of each. Your gear is never lost." />
-<link rel="manifest" href="manifest.webmanifest" />
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-<link rel="apple-touch-icon" href="icons/icon-192.png" />
-<title>Hollow Vigil</title>
-<style>
-  :root {
-    color-scheme: dark;
-    --btn: clamp(58px, 15vmin, 76px);
-    --gap: clamp(18px, 4.2vmin, 26px);
-    --edge: max(14px, env(safe-area-inset-bottom));
-    --side: max(14px, env(safe-area-inset-left));
-    --top: max(8px, env(safe-area-inset-top));
+/* Hollow Vigil: computer controls.
+   Players can map their own keys from the pause screen.
+   Bindings are saved in this browser. */
+(function () {
+  const STORE = 'hv-keys-v1';
+  const STORE2 = 'hv-keys-p2-v1';
+
+  // Q opens the summon panel and R calls it, so casting and the flask moved
+  // to the two free keys beside them.
+  const DEFAULTS = {
+    left: 'KeyA', right: 'KeyD', jump: 'Space', light: 'KeyJ', heavy: 'KeyK',
+    roll: 'ShiftLeft', cast: 'KeyC', flask: 'KeyX', interact: 'KeyE',
+    ability: 'KeyB', build: 'Tab', pause: 'Escape'
+  };
+
+  // Player 2's own keys. The arrows are free for Player 2 during local co-op,
+  // and the punctuation row sits next to them.
+  const DEFAULTS2 = {
+    left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', light: 'Period',
+    heavy: 'Slash', roll: 'Comma', cast: 'Semicolon', flask: 'Quote',
+    interact: 'Backslash', ability: 'NumpadDecimal', build: 'Numpad0', pause: 'NumpadEnter'
+  };
+
+  const ACTIONS = [
+    { id: 'left', label: 'MOVE LEFT' },
+    { id: 'right', label: 'MOVE RIGHT' },
+    { id: 'jump', label: 'JUMP' },
+    { id: 'light', label: 'LIGHT ATTACK' },
+    { id: 'heavy', label: 'HEAVY ATTACK' },
+    { id: 'roll', label: 'DODGE ROLL' },
+    { id: 'cast', label: 'CAST SPELL' },
+    { id: 'flask', label: 'DRINK FLASK' },
+    { id: 'interact', label: 'INTERACT' },
+    { id: 'ability', label: 'WEAPON ABILITY' },
+    { id: 'build', label: 'ARMAMENTS' },
+    { id: 'pause', label: 'PAUSE' }
+  ];
+
+  const LABELS = {};
+  for (const a of ACTIONS) LABELS[a.id] = a.label;
+
+  const NAMES = {
+    Space: 'SPACE', Escape: 'ESC', Enter: 'ENTER', Tab: 'TAB', Backspace: 'BKSP',
+    ShiftLeft: 'SHIFT', ShiftRight: 'RSHIFT', ControlLeft: 'CTRL', ControlRight: 'RCTRL',
+    AltLeft: 'ALT', AltRight: 'RALT', CapsLock: 'CAPS',
+    ArrowUp: 'UP', ArrowDown: 'DOWN', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT',
+    Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
+    Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/'
+  };
+
+  // keys the browser or Windows keeps for itself
+  const BLOCKED = ['F1', 'F3', 'F5', 'F11', 'F12', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight', 'ContextMenu'];
+
+  function keyName(code) {
+    if (!code) return '—';
+    if (NAMES[code]) return NAMES[code];
+    if (code.indexOf('Key') === 0) return code.slice(3);
+    if (code.indexOf('Digit') === 0) return code.slice(5);
+    if (code.indexOf('Numpad') === 0) return 'NUM ' + code.slice(6);
+    return code.toUpperCase();
   }
 
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-
-  html, body {
-    margin: 0;
-    padding: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    position: fixed;
-    inset: 0;
-    overscroll-behavior: none;
-    touch-action: none;
-    -webkit-user-select: none;
-    user-select: none;
-    -webkit-touch-callout: none;
-    background: #05060a;
-    color: #c3cad8;
-    font-family: "Courier New", monospace;
+  function store() {
+    try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; }
   }
 
-  body {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: radial-gradient(circle at 50% 18%, #191a24 0%, #05060a 66%);
+  const BINDS = Object.assign({}, DEFAULTS);
+  const BINDS2 = Object.assign({}, DEFAULTS2);
+  function loadMap(table, defaults, key) {
+    const s = store();
+    if (!s) return;
+    try {
+      const raw = s.getItem(key);
+      if (!raw) return;
+      const o = JSON.parse(raw);
+      for (const k in defaults) if (typeof o[k] === 'string' && o[k]) table[k] = o[k];
+    } catch (e) { /* bad save: keep defaults */ }
+  }
+  loadMap(BINDS, DEFAULTS, STORE);
+  loadMap(BINDS2, DEFAULTS2, STORE2);
+
+  // A save that still holds the old default keys moves them once. A key the
+  // player chose for himself is left where he put it.
+  (function migrate() {
+    let moved = false;
+    if (BINDS.flask === 'KeyQ') { BINDS.flask = 'KeyX'; moved = true; }
+    if (BINDS.cast === 'KeyF') { BINDS.cast = 'KeyC'; moved = true; }
+    if (moved) save(BINDS, STORE);
+  })();
+
+  function save(map, key) {
+    const s = store();
+    if (!s) return;
+    try { s.setItem(key || STORE, JSON.stringify(map || BINDS)); } catch (e) { /* private mode */ }
   }
 
-  #frame {
-    position: relative;
-    width: min(100vw, calc(100dvh * 16 / 9));
-    aspect-ratio: 16 / 9;
-    max-height: 100dvh;
-    box-shadow: 0 0 0 1px #0b0d13, 0 20px 60px rgba(0, 0, 0, 0.8);
-    overflow: hidden;
+  // ---- bind the game's input helpers to the saved keys
+  const pressed = code => !!code && !!just[code];
+  const held = code => !!code && !!keys[code];
+
+  // In local co-op the arrows belong to Player 2, so Player 1 must not read
+  // them. Outside co-op they keep working for the single knight.
+  function twoKnights() {
+    const c = window.__coop;
+    return !!(c && (c.local || c.p2));
   }
 
-  #game {
-    display: block;
-    width: 100%;
-    height: 100%;
-    image-rendering: pixelated;
-    image-rendering: crisp-edges;
-    background: #0a0b10;
-    touch-action: none;
-    cursor: crosshair;
-  }
+  K.left = () => held(BINDS.left) || (!twoKnights() && held('ArrowLeft'));
+  K.right = () => held(BINDS.right) || (!twoKnights() && held('ArrowRight'));
+  K.jumpHeld = () => held(BINDS.jump);
+  K.jump = () => pressed(BINDS.jump);
+  K.light = () => pressed(BINDS.light) || !!just.MouseLeft;
+  K.heavy = () => pressed(BINDS.heavy);
+  K.roll = () => pressed(BINDS.roll);
+  K.cast = () => pressed(BINDS.cast);
+  K.ability = () => pressed(BINDS.ability);
+  K.flask = () => pressed(BINDS.flask);
+  K.interact = () => pressed(BINDS.interact);
+  K.build = () => pressed(BINDS.build);
+  K.pause = () => pressed(BINDS.pause);
 
-  /* ---------- overlay controls ---------- */
-  .pad {
-    position: absolute;
-    inset: 0;
-    display: none;
-    pointer-events: none;
-    z-index: 12;
-  }
-  body.has-touch[data-mode="play"] .pad { display: block; }
-
-  .cluster {
-    position: absolute;
-    bottom: var(--edge);
-    display: grid;
-    gap: var(--gap);
-    pointer-events: none;
-  }
-  .cluster.left {
-    left: var(--side);
-    grid-auto-flow: column;
-  }
-  .cluster.right {
-    right: max(14px, env(safe-area-inset-right));
-    grid-template-columns: repeat(3, var(--btn));
-    row-gap: calc(var(--gap) * 1.25);
-  }
-
-  /* portrait: the game band is short, so keep the pad in proportion */
-  @media (orientation: portrait) {
-    :root {
-      --btn: clamp(44px, 11.5vw, 58px);
-      --gap: clamp(12px, 3.2vw, 18px);
+  // ---- pause screen: live key list and hints
+  function drawPauseKeys(g) {
+    rect(74, 94, 492, 74, 'rgba(9,11,17,1)');
+    const order = ['left', 'right', 'jump', 'light', 'heavy', 'roll', 'cast', 'flask', 'interact', 'build'];
+    for (let i = 0; i < 5; i++) {
+      const ry = 100 + i * 15;
+      const a = order[i * 2], b = order[i * 2 + 1];
+      text(keyName(BINDS[a]), 86, ry, 7, '#e8bd63');
+      text(LABELS[a], 140, ry, 7, '#98a2b8');
+      text(keyName(BINDS[b]), 284, ry, 7, '#e8bd63');
+      text(LABELS[b], 338, ry, 7, '#98a2b8');
+    }
+    text('PRESS C FOR CONTROLS', W / 2, 276, 8, '#8b93a6', 'center');
+    rect(W / 2 - 110, 286, 220, 18, 'rgba(9,11,17,1)');
+    if (Math.floor(g.time * 2) % 2 === 0) {
+      text('PRESS ' + keyName(BINDS.pause) + ' TO RESUME', W / 2, 293, 7, '#e8bd63', 'center');
     }
   }
 
-  .pad button, .hud-btn {
-    appearance: none;
-    -webkit-appearance: none;
-    margin: 0;
-    padding: 0;
-    border: 1px solid rgba(200, 215, 240, 0.22);
-    background: rgba(9, 12, 19, 0.55);
-    color: #dfe6f5;
-    font-family: inherit;
-    font-weight: bold;
-    border-radius: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
-    pointer-events: auto;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
+  // ---- title screen: live keys on the controls tablet
+  function drawTitleKeys() {
+    const px = 54, py = 170, rowH = 20, pw = 286;
+    rect(50, 160, 140, 146, 'rgba(5,7,12,1)');
+    const keys = [
+      keyName(BINDS.left) + ' / ' + keyName(BINDS.right),
+      keyName(BINDS.jump),
+      keyName(BINDS.roll),
+      keyName(BINDS.light) + ' / ' + keyName(BINDS.heavy),
+      keyName(BINDS.cast),
+      keyName(BINDS.flask) + ' / ' + keyName(BINDS.interact),
+      keyName(BINDS.build) + ' / ' + keyName(BINDS.pause)
+    ];
+    for (let i = 0; i < 7; i++) {
+      const ry = py + i * rowH;
+      text(keys[i], px + 2, ry, 14, '#e8bd63');
+      if (i < 6) rect(px + 2, ry + 17, pw - 4, 1, 'rgba(255,255,255,0.05)');
+    }
   }
 
-  .pad button {
-    width: var(--btn);
-    height: var(--btn);
-    font-size: calc(var(--btn) * 0.21);
-    letter-spacing: 0.5px;
-    line-height: 1;
-  }
-  .pad button.arrow { font-size: calc(var(--btn) * 0.4); }
-  .pad button.primary {
-    border-color: rgba(232, 189, 99, 0.45);
-    background: rgba(60, 44, 20, 0.55);
-    color: #ffe6b0;
-  }
-  .pad button.pressed,
-  .hud-btn.pressed {
-    background: rgba(232, 189, 99, 0.3);
-    border-color: rgba(232, 189, 99, 0.8);
-    transform: scale(0.94);
-  }
+  // ---- controls screen
+  let sel = 0, waiting = false, deny = 0;
+  let who = 0;                  // 0 = Player 1, 1 = Player 2
+  const PX = 52, PY = 34, PW = 536, PH = 268, TOP = PY + 72, ROWH = 24;
 
-  .hud-btn {
-    position: absolute;
-    top: var(--top);
-    height: 38px;
-    padding: 0 13px;
-    font-size: 11px;
-    display: none;
-    z-index: 14;
-    border-radius: 10px;
-  }
-  .hud-btn.pause { right: max(10px, env(safe-area-inset-right)); }
-  .hud-btn.menu { right: calc(max(10px, env(safe-area-inset-right)) + 62px); }
-  .hud-btn.spell { right: calc(max(10px, env(safe-area-inset-right)) + 142px); }
+  function mapFor(w) { return w ? BINDS2 : BINDS; }
+  function storeFor(w) { return w ? STORE2 : STORE; }
+  function defaultsFor(w) { return w ? DEFAULTS2 : DEFAULTS; }
 
-  body.has-touch[data-mode="play"] .hud-btn.spell,
-  body.has-touch[data-mode="play"] .hud-btn.menu,
-  body.has-touch[data-mode="play"] .hud-btn.pause { display: flex; }
-  body.has-touch[data-mode="build"] .hud-btn.menu { display: flex; }
-  body.has-touch[data-mode="paused"] .hud-btn.pause { display: flex; }
-
-  /* sits in the empty band around the game, so it never covers a control */
-  #rotate {
-    position: fixed;
-    top: calc(env(safe-area-inset-top) + 10px);
-    left: 50%;
-    transform: translateX(-50%);
-    display: none;
-    padding: 6px 12px;
-    font-size: 11px;
-    letter-spacing: 1px;
-    color: #8b93a6;
-    background: rgba(8, 10, 16, 0.75);
-    border: 1px solid #232838;
-    border-radius: 999px;
-    z-index: 16;
-    pointer-events: none;
-  }
-  body.has-touch[data-mode="play"] #rotate { display: block; }
-  @media (orientation: landscape) {
-    #rotate { display: none !important; }
+  function rowAt(x, y) {
+    for (let i = 0; i < ACTIONS.length; i++) {
+      const col = i < 6 ? 0 : 1;
+      const r = i < 6 ? i : i - 6;
+      const lx = col ? PX + 284 : PX + 24;
+      const ry = TOP + r * ROWH;
+      if (x >= lx - 10 && x <= lx + 220 && y >= ry - 4 && y <= ry + 16) return i;
+    }
+    return -1;
   }
 
-  /* ---------- home screen app ---------- */
-  #install {
-    position: absolute;
-    top: var(--top);
-    left: var(--side);
-    z-index: 15;
-    height: 34px;
-    padding: 0 13px;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    font-family: inherit;
-    font-size: 11px;
-    font-weight: bold;
-    letter-spacing: 1px;
-    color: #ffe6b0;
-    background: rgba(60, 44, 20, 0.62);
-    border: 1px solid rgba(232, 189, 99, 0.55);
-    border-radius: 10px;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
-    touch-action: manipulation;
+  function bind(id, code) {
+    const map = mapFor(who);
+    const old = map[id] || null;
+    for (const k in map) {
+      if (k !== id && map[k] === code) map[k] = old;
+    }
+    map[id] = code;
+    save(map, storeFor(who));
   }
-  #install.show { display: flex; }
-  #install:active { transform: scale(0.95); }
-  /* never sit on top of the health bar while playing */
-  body[data-mode="play"] #install { display: none !important; }
 
-  #hint {
-    position: absolute;
-    left: 50%;
-    bottom: calc(var(--edge) + 4px);
-    transform: translateX(-50%);
-    max-width: 88%;
-    padding: 7px 12px;
-    font-size: 11px;
-    line-height: 1.4;
-    letter-spacing: 0.5px;
-    text-align: center;
-    color: #cfd6e6;
-    background: rgba(8, 10, 16, 0.88);
-    border: 1px solid #232838;
-    border-radius: 10px;
-    z-index: 17;
-    display: none;
-  }
-  #hint.show { display: block; }
+  function drawKeys(g) {
+    rect(0, 0, W, H, 'rgba(4,5,9,0.86)');
+    panel(PX, PY, PW, PH);
+    rect(PX, PY, PW, 1, 'rgba(232,189,99,0.55)');
+    rect(PX, PY, 1, PH, 'rgba(232,189,99,0.2)');
+    rect(PX + PW - 1, PY, 1, PH, 'rgba(232,189,99,0.2)');
+    for (const [cx, cy] of [[PX, PY], [PX + PW - 3, PY], [PX, PY + PH - 3], [PX + PW - 3, PY + PH - 3]]) {
+      rect(cx, cy, 3, 3, 'rgba(232,189,99,0.6)');
+    }
 
-</style>
-</head>
-<body>
-  <div id="frame">
-    <canvas id="game" width="640" height="360" tabindex="0"></canvas>
+    text('CONTROLS', W / 2, PY + 10, 22, '#f0cd7c', 'center');
+    rect(PX + 20, PY + 40, PW - 40, 1, 'rgba(232,189,99,0.3)');
+    text('CLICK A CONTROL, THEN PRESS A KEY', W / 2, PY + 46, 7, '#8b93a6', 'center');
+    text(who ? 'PLAYER 2 KEYS' : 'PLAYER 1 KEYS', PX + 24, PY + 30, 8, who ? '#a8ecff' : '#e8bd63');
+    text('[1] PLAYER 1   [2] PLAYER 2', PX + PW - 24, PY + 30, 7, '#8b93a6', 'right');
 
-    <button class="hud-btn spell" id="btn-spell" aria-label="Cycle spell">SPELL</button>
-    <button class="hud-btn menu" id="btn-menu" aria-label="Armaments">MENU</button>
-    <button class="hud-btn pause" id="btn-pause" aria-label="Pause">II</button>
-
-    <div class="pad" aria-hidden="true">
-      <div class="cluster left">
-        <button class="arrow" id="btn-left" aria-label="Move left">&#9664;</button>
-        <button class="arrow" id="btn-right" aria-label="Move right">&#9654;</button>
-      </div>
-      <div class="cluster right">
-        <button id="btn-roll" aria-label="Dodge roll">ROLL</button>
-        <button id="btn-cast" aria-label="Cast spell or shoot">CAST</button>
-        <button id="btn-flask" aria-label="Drink flask">FLASK</button>
-        <button id="btn-jump" aria-label="Jump">JUMP</button>
-        <button class="primary" id="btn-attack" aria-label="Attack">ATTACK</button>
-        <button id="btn-use" aria-label="Interact">USE</button>
-      </div>
-    </div>
-
-    <button id="install" type="button" aria-label="Install Hollow Vigil">&#8681; INSTALL</button>
-    <div id="hint" role="button" tabindex="0">Install: tap Share, then &#8220;Add to Home Screen&#8221;</div>
-  </div>
-
-  <div id="rotate">&#8635; rotate to landscape</div>
-
-  <script src="js/core.js"></script>
-  <script src="js/items.js"></script>
-  <script src="js/world.js"></script>
-  <script src="js/entities.js"></script>
-  <script src="js/pit.js"></script>
-  <script src="js/main.js"></script>
-  <script src="js/terrain.js"></script>
-  <script src="js/art.js"></script>
-  <script src="js/art2.js"></script>
-  <script src="js/weaponskin.js"></script>
-  <script src="js/art3.js"></script>
-  <script src="js/itemart.js"></script>
-  <script src="js/packs.js"></script>
-  <script src="js/shop.js"></script>
-  <script src="js/bosshud.js"></script>
-  <script src="js/touch.js"></script>
-  <script src="js/keymap.js"></script>
-  <script src="js/menu.js"></script>
-  <script src="js/runs.js"></script>
-  <script src="js/theme.js"></script>
-  <script src="js/pc.js"></script>
-  <script src="js/gamepad.js"></script>
-  <script src="js/rift.js"></script>
-  <script src="js/past.js"></script>
-  <script src="js/firearms.js"></script>
-  <script src="js/terminator.js"></script>
-  <script src="js/backdrops.js"></script>
-  <script src="js/spells.js"></script>
-  <script src="js/heaven.js"></script>
-  <script src="js/valhalla.js"></script>
-  <script src="js/quips.js"></script>
-  <script src="js/helmets.js"></script>
-  <script src="js/name.js"></script>
-  <script src="js/save.js"></script>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="js/coop.js"></script>
-  <script src="js/party4.js"></script>
-  <script src="js/hazards.js"></script>
-  <script src="js/summon.js"></script>
-  <script src="js/companionhp.js"></script>
-  <script src="js/devmenu.js"></script>
-  <script src="js/eventtest.js"></script>
-  <script src="js/padtype.js"></script>
-  <script>
-    // The event diagnostic must wrap every event module, and those modules are
-    // added after the page is parsed: it loads last, when the page is ready.
-    (function () {
-      function add() {
-        try {
-          if (document.querySelector('script[src="js/eventdiag.js"]')) return;
-          var s = document.createElement('script');
-          s.src = 'js/eventdiag.js';
-          document.body.appendChild(s);
-        } catch (e) { /* no page */ }
+    for (let i = 0; i < ACTIONS.length; i++) {
+      const col = i < 6 ? 0 : 1;
+      const r = i < 6 ? i : i - 6;
+      const lx = col ? PX + 284 : PX + 24;
+      const kx = col ? PX + 512 : PX + 252;
+      const ry = TOP + r * ROWH;
+      const on = i === sel;
+      if (on) {
+        rect(lx - 8, ry - 3, kx - lx + 16, 18, 'rgba(232,189,99,0.10)');
+        rect(lx - 8, ry - 3, 2, 18, '#e8bd63');
       }
-      if (document.readyState === 'complete') add();
-      else window.addEventListener('load', add);
-    })();
-  </script>
+      text(ACTIONS[i].label, lx, ry + 1, 8, on ? '#ffe6a8' : '#9aa3b2');
+      const live = on && waiting;
+      const txt = live ? (deny > 0 ? 'NOT ALLOWED' : 'PRESS A KEY') : keyName(mapFor(who)[ACTIONS[i].id]);
+      const cw = live ? 98 : 66;
+      rect(kx - cw, ry - 3, cw, 16, live ? 'rgba(232,189,99,0.22)' : 'rgba(255,255,255,0.05)');
+      rect(kx - cw, ry - 3, cw, 1, live ? '#e8bd63' : 'rgba(255,255,255,0.10)');
+      text(txt, kx - 5, ry + 1, live ? 7 : 8, live ? '#ffe6a8' : '#e8edf7', 'right');
+    }
 
-  <script>
-    // Home screen app: install button, iPhone hint, offline cache.
-    (function () {
-      var installBtn = document.getElementById('install');
-      var hint = document.getElementById('hint');
-      var installPrompt = null;
+    const fy = PY + PH - 44;
+    rect(PX + 20, fy - 12, PW - 40, 1, 'rgba(120,132,156,0.2)');
+    text('R', PX + 24, fy, 8, '#e8bd63');
+    text('RESET TO DEFAULT', PX + 42, fy + 1, 7, '#98a2b8');
+    text('ESC', PX + 186, fy, 8, '#e8bd63');
+    text('BACK', PX + 214, fy + 1, 7, '#98a2b8');
+    text('ARROW KEYS ALSO MOVE', PX + PW - 24, fy + 1, 7, '#6f7a90', 'right');
+    text('YOUR KEYS ARE SAVED ON THIS COMPUTER', W / 2, PY + PH - 26, 7, '#5f6879', 'center');
+  }
 
-      window.addEventListener('beforeinstallprompt', function (e) {
-        e.preventDefault();
-        installPrompt = e;
-        if (installBtn) installBtn.classList.add('show');
-      });
-
-      window.addEventListener('appinstalled', function () {
-        installPrompt = null;
-        if (installBtn) installBtn.classList.remove('show');
-        if (hint) hint.classList.remove('show');
-      });
-
-      if (installBtn) {
-        installBtn.addEventListener('click', function () {
-          if (!installPrompt) return;
-          installPrompt.prompt();
-          installPrompt.userChoice.then(function () {
-            installPrompt = null;
-            installBtn.classList.remove('show');
-          }).catch(function () {});
-        });
+  function updateKeys(g) {
+    const n = ACTIONS.length;
+    if (deny > 0) deny = Math.max(0, deny - 1 / 60);
+    if (!waiting && just.Digit1) { who = 0; sel = 0; sfx('swing'); return; }
+    if (!waiting && just.Digit2) { who = 1; sel = 0; sfx('swing'); return; }
+    if (waiting) {
+      if (just.Escape) { waiting = false; sfx('miss'); return; }
+      const code = Object.keys(just).filter(c => c !== 'MouseLeft')[0];
+      if (code) {
+        if (BLOCKED.indexOf(code) >= 0) { deny = 1.4; sfx('miss'); return; }
+        bind(ACTIONS[sel].id, code);
+        waiting = false;
+        sfx('pickup');
       }
-
-      function installed() {
-        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
-          || window.navigator.standalone === true;
+      return;
+    }
+    if (just.ArrowUp) sel = (sel + n - 1) % n;
+    if (just.ArrowDown) sel = (sel + 1) % n;
+    if (just.ArrowLeft) sel = Math.max(0, sel - 6);
+    if (just.ArrowRight) sel = Math.min(n - 1, sel + 6);
+    if (mouse.justDown) {
+      const i = rowAt(mouse.x, mouse.y);
+      if (i >= 0) {
+        if (i === sel) { waiting = true; sfx('cast'); }
+        else { sel = i; sfx('swing'); }
+        return;
       }
+    }
+    if (just.Enter || just.Space) { waiting = true; sfx('cast'); return; }
+    if (just.KeyR) {
+      Object.assign(mapFor(who), defaultsFor(who));
+      save(mapFor(who), storeFor(who));
+      sfx('flask');
+      return;
+    }
+    if (just.Escape || just.Backspace) {
+      g.mode = 'paused';
+      sfx('miss');
+    }
+  }
 
-      // iPhone and iPad have no install prompt: point at the Share sheet, once.
-      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
-      if (hint && ios && !installed()) {
-        var seen = true;
-        try { seen = localStorage.getItem('hv-install-hint') === '1'; } catch (err) {}
-        if (!seen) {
-          setTimeout(function () { hint.classList.add('show'); }, 2500);
-          setTimeout(function () { hint.classList.remove('show'); }, 16000);
-          hint.addEventListener('click', function () {
-            hint.classList.remove('show');
-            try { localStorage.setItem('hv-install-hint', '1'); } catch (err) {}
-          });
-        }
-      }
+  // ---- hook the game loop
+  const baseUpdate = update;
+  const baseRender = render;
 
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', function () {
-          navigator.serviceWorker.register('sw.js').catch(function () {});
-        });
+  // the game loop only syncs the page mode while it updates, so do it here too
+  function syncMode(g) {
+    try {
+      if (typeof document !== 'undefined' && document.body && document.body.dataset) {
+        document.body.dataset.mode = g.mode;
       }
-    })();
-  </script>
-</body>
-</html>
+    } catch (e) { /* ignore */ }
+  }
+
+  update = function (dt) {
+    const g = GAME;
+    if (g.mode === 'keys') {
+      syncMode(g);
+      if (!TOUCH_UI) updateKeys(g);
+      endFrameInput();
+      return;
+    }
+    if (g.mode === 'paused' && !TOUCH_UI && just.KeyC) {
+      g.mode = 'keys';
+      sel = 0;
+      waiting = false;
+      syncMode(g);
+      endFrameInput();
+      return;
+    }
+    baseUpdate(dt);
+  };
+
+  render = function () {
+    baseRender();
+    const g = GAME;
+    if (!TOUCH_UI && g.mode === 'title') drawTitleKeys();
+    if (!TOUCH_UI && g.mode === 'paused' && g.level) drawPauseKeys(g);
+    if (g.mode === 'keys' && g.level) drawKeys(g);
+    // bottom hint: show the keys the player picked, not the old defaults
+    if (!TOUCH_UI && g.mode === 'play' && g.level && !(g.boss && !g.boss.dead)) {
+      const s = '[' + keyName(BINDS.build) + '] ARMAMENTS   [' + keyName(BINDS.pause) + '] PAUSE';
+      const tw = textWidth(s, 7);
+      rect(W - 19 - tw, H - 15, tw + 9, 14, 'rgba(7,9,14,0.9)');
+      text(s, W - 14, H - 12, 7, 'rgba(190,202,224,0.7)', 'right');
+    }
+  };
+
+  // ---- Player 2's key set, read only by Player 2's input object
+  function p2held(id) { return held(BINDS2[id]); }
+  function p2pressed(id) { return pressed(BINDS2[id]); }
+
+  // let the test harness reach the bindings
+  window.__keys = {
+    binds: BINDS,
+    binds2: BINDS2,
+    defaults: DEFAULTS,
+    defaults2: DEFAULTS2,
+    name: keyName,
+    p2: {
+      left: () => p2held('left'),
+      right: () => p2held('right'),
+      jumpHeld: () => p2held('jump'),
+      jump: () => p2pressed('jump'),
+      light: () => p2pressed('light'),
+      lightHeld: () => p2held('light'),
+      castHeld: () => p2held('cast'),
+      heavy: () => p2pressed('heavy'),
+      roll: () => p2pressed('roll'),
+      cast: () => p2pressed('cast'),
+      ability: () => p2pressed('ability'),
+      flask: () => p2pressed('flask'),
+      interact: () => p2pressed('interact'),
+      build: () => p2pressed('build'),
+      pause: () => p2pressed('pause')
+    }
+  };
+})();

@@ -1,390 +1,254 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-<meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-title" content="Hollow Vigil" />
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta name="theme-color" content="#07080c" />
-<meta name="description" content="Hollow Vigil - a hard souls-like side-scroller. 13 levels, a boss at the end of each. Your gear is never lost." />
-<link rel="manifest" href="manifest.webmanifest" />
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-<link rel="apple-touch-icon" href="icons/icon-192.png" />
-<title>Hollow Vigil</title>
-<style>
-  :root {
-    color-scheme: dark;
-    --btn: clamp(58px, 15vmin, 76px);
-    --gap: clamp(18px, 4.2vmin, 26px);
-    --edge: max(14px, env(safe-area-inset-bottom));
-    --side: max(14px, env(safe-area-inset-left));
-    --top: max(8px, env(safe-area-inset-top));
+/* Hollow Vigil: the knight talks.
+   Every so often the knight says something sarcastic about what is going on.
+   The line shows in a small speech bubble over his head for three or four
+   seconds, long enough to read, then it goes away. */
+(function () {
+  'use strict';
+  if (typeof GAME === 'undefined' || typeof render !== 'function') return;
+
+  const HOLD = 3.6;          // seconds on screen
+  const GAP = 5;             // no new line for this long after one
+  const IDLE_MIN = 18;       // idle chatter every 18-30 seconds
+  const IDLE_MAX = 30;
+
+  const LINES = {
+    level: [
+      'Another hall. Another thing that wants me dead.',
+      'This place has a smell. I have decided not to name it.',
+      'Thirteen levels. Sure. I have all night.',
+      'The floor is wet. I am not asking.',
+      'Someone built this. On purpose.'
+    ],
+    boss: [
+      'Oh good. It is big.',
+      'It has a name. That is never a good sign.',
+      'We are doing this now? Fine. Fine.',
+      'Big armour. Small brain. I hope.'
+    ],
+    win: [
+      'That is one. Twelve to go.',
+      'It fell over. I am as surprised as you are.',
+      'I would like a chair now.',
+      'Do not get up. Please do not get up.'
+    ],
+    hurt: [
+      'I am fine. This is fine.',
+      'That was my favourite rib.',
+      'Note to self: do not stand there.',
+      'Bleeding is just armour for the inside.'
+    ],
+    chest: [
+      'Someone left their junk here. Mine now.',
+      'A chest. In a death castle. Nothing suspicious.',
+      'Ooh. Rust. My favourite.'
+    ],
+    ember: [
+      'A fire. I will pretend it is a bed.',
+      'Warm. Do not get used to it.',
+      'Five minutes. That is all I ask.'
+    ],
+    idle: [
+      'I could just leave. ...No.',
+      'The helmet stays on. It is that kind of day.',
+      'I have died before. It is mostly boring.',
+      'Whoever built this never carried anything heavy.',
+      'If I keep walking, eventually something happens.',
+      'My sword is chipped. So am I.',
+      'I miss the sun. And food. Mostly food.',
+      'Every door here leads to a worse room.',
+      'I should have stayed dead. Cheaper.'
+    ],
+    valhalla: [
+      'Valhalla. Of course. Why not.',
+      'I die and get a hall full of cousins. Great.',
+      'So this is the afterlife. It has better lighting.'
+    ],
+    god: [
+      'A god. Sure. I have had a long day.',
+      'He is glowing. That is cheating.',
+      'I am going to hit a god with a hammer. Normal Tuesday.'
+    ],
+    fish: [
+      'I have a fish now.',
+      'This is becoming a recurring problem.',
+      'I hope you know how to fight.',
+      'You better not be another bloody diplomat.'
+    ]
+  };
+
+  let bubble = null;      // { lines, t, dur }
+  let lastSaid = -99;
+  let idleAt = 0;
+  let lastLine = '';
+  let lowHpSaid = false;
+
+  function now() {
+    return GAME && GAME.time ? GAME.time : 0;
   }
 
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-
-  html, body {
-    margin: 0;
-    padding: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    position: fixed;
-    inset: 0;
-    overscroll-behavior: none;
-    touch-action: none;
-    -webkit-user-select: none;
-    user-select: none;
-    -webkit-touch-callout: none;
-    background: #05060a;
-    color: #c3cad8;
-    font-family: "Courier New", monospace;
-  }
-
-  body {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: radial-gradient(circle at 50% 18%, #191a24 0%, #05060a 66%);
-  }
-
-  #frame {
-    position: relative;
-    width: min(100vw, calc(100dvh * 16 / 9));
-    aspect-ratio: 16 / 9;
-    max-height: 100dvh;
-    box-shadow: 0 0 0 1px #0b0d13, 0 20px 60px rgba(0, 0, 0, 0.8);
-    overflow: hidden;
-  }
-
-  #game {
-    display: block;
-    width: 100%;
-    height: 100%;
-    image-rendering: pixelated;
-    image-rendering: crisp-edges;
-    background: #0a0b10;
-    touch-action: none;
-    cursor: crosshair;
-  }
-
-  /* ---------- overlay controls ---------- */
-  .pad {
-    position: absolute;
-    inset: 0;
-    display: none;
-    pointer-events: none;
-    z-index: 12;
-  }
-  body.has-touch[data-mode="play"] .pad { display: block; }
-
-  .cluster {
-    position: absolute;
-    bottom: var(--edge);
-    display: grid;
-    gap: var(--gap);
-    pointer-events: none;
-  }
-  .cluster.left {
-    left: var(--side);
-    grid-auto-flow: column;
-  }
-  .cluster.right {
-    right: max(14px, env(safe-area-inset-right));
-    grid-template-columns: repeat(3, var(--btn));
-    row-gap: calc(var(--gap) * 1.25);
-  }
-
-  /* portrait: the game band is short, so keep the pad in proportion */
-  @media (orientation: portrait) {
-    :root {
-      --btn: clamp(44px, 11.5vw, 58px);
-      --gap: clamp(12px, 3.2vw, 18px);
+  function wrap(s, max) {
+    const words = String(s).split(' ');
+    const lines = [];
+    let cur = '';
+    for (const w of words) {
+      const test = cur ? cur + ' ' + w : w;
+      const width = typeof textWidth === 'function' ? textWidth(test, 7) : test.length * 4;
+      if (width > max && cur) { lines.push(cur); cur = w; }
+      else cur = test;
     }
+    if (cur) lines.push(cur);
+    return lines;
   }
 
-  .pad button, .hud-btn {
-    appearance: none;
-    -webkit-appearance: none;
-    margin: 0;
-    padding: 0;
-    border: 1px solid rgba(200, 215, 240, 0.22);
-    background: rgba(9, 12, 19, 0.55);
-    color: #dfe6f5;
-    font-family: inherit;
-    font-weight: bold;
-    border-radius: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
-    pointer-events: auto;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
+  function say(text, force) {
+    if (!text) return false;
+    const g = GAME;
+    if (!g || !g.player) return false;
+    if (!force && now() - lastSaid < GAP) return false;
+    if (text === lastLine && !force) return false;
+    const lines = wrap(text, 168);
+    bubble = { lines, t: 0, dur: Math.min(4.4, HOLD + (lines.length - 1) * 0.4) };
+    lastSaid = now();
+    lastLine = text;
+    return true;
   }
 
-  .pad button {
-    width: var(--btn);
-    height: var(--btn);
-    font-size: calc(var(--btn) * 0.21);
-    letter-spacing: 0.5px;
-    line-height: 1;
-  }
-  .pad button.arrow { font-size: calc(var(--btn) * 0.4); }
-  .pad button.primary {
-    border-color: rgba(232, 189, 99, 0.45);
-    background: rgba(60, 44, 20, 0.55);
-    color: #ffe6b0;
-  }
-  .pad button.pressed,
-  .hud-btn.pressed {
-    background: rgba(232, 189, 99, 0.3);
-    border-color: rgba(232, 189, 99, 0.8);
-    transform: scale(0.94);
+  function pickFrom(pool, force) {
+    const list = LINES[pool];
+    if (!list || !list.length) return false;
+    for (let k = 0; k < 4; k++) {
+      const line = list[Math.floor(Math.random() * list.length)];
+      if (line !== lastLine) return say(line, force);
+    }
+    return say(list[0], force);
   }
 
-  .hud-btn {
-    position: absolute;
-    top: var(--top);
-    height: 38px;
-    padding: 0 13px;
-    font-size: 11px;
-    display: none;
-    z-index: 14;
-    border-radius: 10px;
-  }
-  .hud-btn.pause { right: max(10px, env(safe-area-inset-right)); }
-  .hud-btn.menu { right: calc(max(10px, env(safe-area-inset-right)) + 62px); }
-  .hud-btn.spell { right: calc(max(10px, env(safe-area-inset-right)) + 142px); }
+  function drawBubble(g) {
+    if (!bubble || !g.player || g.player.dead) return;
+    const p = g.player;
+    const size = 7, lh = 10, pad = 6;
+    let wmax = 0;
+    for (const l of bubble.lines) {
+      wmax = Math.max(wmax, typeof textWidth === 'function' ? textWidth(l, size) : l.length * 4);
+    }
+    const bw = Math.min(210, wmax + pad * 2);
+    const bh = bubble.lines.length * lh + pad * 2 - 2;
+    const bx = clamp(Math.round(p.x + p.w / 2 - bw / 2), 6, W - bw - 6);
+    const by = Math.max(6, Math.round(p.y - bh - 16));
 
-  body.has-touch[data-mode="play"] .hud-btn.spell,
-  body.has-touch[data-mode="play"] .hud-btn.menu,
-  body.has-touch[data-mode="play"] .hud-btn.pause { display: flex; }
-  body.has-touch[data-mode="build"] .hud-btn.menu { display: flex; }
-  body.has-touch[data-mode="paused"] .hud-btn.pause { display: flex; }
+    const fadeIn = Math.min(1, bubble.t / 0.18);
+    const fadeOut = Math.min(1, (bubble.dur - bubble.t) / 0.3);
+    ctx.globalAlpha = clamp(Math.min(fadeIn, fadeOut), 0, 1);
 
-  /* sits in the empty band around the game, so it never covers a control */
-  #rotate {
-    position: fixed;
-    top: calc(env(safe-area-inset-top) + 10px);
-    left: 50%;
-    transform: translateX(-50%);
-    display: none;
-    padding: 6px 12px;
-    font-size: 11px;
-    letter-spacing: 1px;
-    color: #8b93a6;
-    background: rgba(8, 10, 16, 0.75);
-    border: 1px solid #232838;
-    border-radius: 999px;
-    z-index: 16;
-    pointer-events: none;
-  }
-  body.has-touch[data-mode="play"] #rotate { display: block; }
-  @media (orientation: landscape) {
-    #rotate { display: none !important; }
+    rect(bx, by, bw, bh, 'rgba(8,10,16,0.93)');
+    rect(bx, by, bw, 1, 'rgba(232,189,99,0.6)');
+    rect(bx, by + bh - 1, bw, 1, 'rgba(0,0,0,0.7)');
+    rect(bx, by, 1, bh, 'rgba(232,189,99,0.25)');
+    rect(bx + bw - 1, by, 1, bh, 'rgba(232,189,99,0.25)');
+
+    // tail down to the helmet
+    const tx = clamp(Math.round(p.x + p.w / 2), bx + 10, bx + bw - 10);
+    rect(tx - 3, by + bh, 6, 2, 'rgba(8,10,16,0.93)');
+    rect(tx - 2, by + bh + 2, 4, 2, 'rgba(8,10,16,0.93)');
+    rect(tx - 1, by + bh + 4, 2, 2, 'rgba(8,10,16,0.93)');
+
+    for (let i = 0; i < bubble.lines.length; i++) {
+      text(bubble.lines[i], bx + bw / 2, by + pad + i * lh, 7, '#e8e0d0', 'center');
+    }
+    ctx.globalAlpha = 1;
   }
 
-  /* ---------- home screen app ---------- */
-  #install {
-    position: absolute;
-    top: var(--top);
-    left: var(--side);
-    z-index: 15;
-    height: 34px;
-    padding: 0 13px;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    font-family: inherit;
-    font-size: 11px;
-    font-weight: bold;
-    letter-spacing: 1px;
-    color: #ffe6b0;
-    background: rgba(60, 44, 20, 0.62);
-    border: 1px solid rgba(232, 189, 99, 0.55);
-    border-radius: 10px;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
-    touch-action: manipulation;
-  }
-  #install.show { display: flex; }
-  #install:active { transform: scale(0.95); }
-  /* never sit on top of the health bar while playing */
-  body[data-mode="play"] #install { display: none !important; }
+  // ---------------------------------------------------------------- hooks
+  const baseUpdate = update;
+  update = function (dt) {
+    baseUpdate(dt);
+    const g = GAME;
+    if (bubble) {
+      bubble.t += dt;
+      if (bubble.t >= bubble.dur) bubble = null;
+    }
+    if (!g || g.mode !== 'play') return;
+    // a hidden room has its own voice: no idle line on top of its speakers
+    if (window.__secret && window.__secret.active) { idleAt = 0; return; }
+    if (!idleAt) idleAt = now() + IDLE_MIN + Math.random() * (IDLE_MAX - IDLE_MIN);
+    if (now() >= idleAt) {
+      idleAt = now() + IDLE_MIN + Math.random() * (IDLE_MAX - IDLE_MIN);
+      const inHall = !!(window.__valhalla && window.__valhalla.stage);
+      // the fish has opinions, so the knight has a few about the fish
+      const withFish = !!(window.__aquarium && window.__aquarium.present) && Math.random() < 0.35;
+      pickFrom(inHall ? 'valhalla' : (withFish ? 'fish' : 'idle'));
+    }
+  };
 
-  #hint {
-    position: absolute;
-    left: 50%;
-    bottom: calc(var(--edge) + 4px);
-    transform: translateX(-50%);
-    max-width: 88%;
-    padding: 7px 12px;
-    font-size: 11px;
-    line-height: 1.4;
-    letter-spacing: 0.5px;
-    text-align: center;
-    color: #cfd6e6;
-    background: rgba(8, 10, 16, 0.88);
-    border: 1px solid #232838;
-    border-radius: 10px;
-    z-index: 17;
-    display: none;
-  }
-  #hint.show { display: block; }
+  const baseRender = render;
+  render = function () {
+    baseRender();
+    const g = GAME;
+    if (!g || !g.level || !g.player) return;
+    if (g.mode !== 'play' && g.mode !== 'paused') return;
+    if (window.__secret && window.__secret.active) return;
+    if (!bubble) return;
+    ctx.save();
+    ctx.translate(-Math.round(g.cam.x), 0);
+    drawBubble(g);
+    ctx.restore();
+  };
 
-</style>
-</head>
-<body>
-  <div id="frame">
-    <canvas id="game" width="640" height="360" tabindex="0"></canvas>
+  const baseLoadLevel = loadLevel;
+  loadLevel = function (i, fresh) {
+    lowHpSaid = false;
+    idleAt = 0;
+    const out = baseLoadLevel(i, fresh);
+    pickFrom('level', true);
+    return out;
+  };
 
-    <button class="hud-btn spell" id="btn-spell" aria-label="Cycle spell">SPELL</button>
-    <button class="hud-btn menu" id="btn-menu" aria-label="Armaments">MENU</button>
-    <button class="hud-btn pause" id="btn-pause" aria-label="Pause">II</button>
+  const baseBossDie = bossDie;
+  bossDie = function (g, b) {
+    baseBossDie(g, b);
+    if (b && b.dead) pickFrom('win', true);
+  };
 
-    <div class="pad" aria-hidden="true">
-      <div class="cluster left">
-        <button class="arrow" id="btn-left" aria-label="Move left">&#9664;</button>
-        <button class="arrow" id="btn-right" aria-label="Move right">&#9654;</button>
-      </div>
-      <div class="cluster right">
-        <button id="btn-roll" aria-label="Dodge roll">ROLL</button>
-        <button id="btn-cast" aria-label="Cast spell or shoot">CAST</button>
-        <button id="btn-flask" aria-label="Drink flask">FLASK</button>
-        <button id="btn-jump" aria-label="Jump">JUMP</button>
-        <button class="primary" id="btn-attack" aria-label="Attack">ATTACK</button>
-        <button id="btn-use" aria-label="Interact">USE</button>
-      </div>
-    </div>
+  const baseChest = openChest;
+  openChest = function (g, c) {
+    const out = baseChest(g, c);
+    pickFrom('chest', true);
+    return out;
+  };
 
-    <button id="install" type="button" aria-label="Install Hollow Vigil">&#8681; INSTALL</button>
-    <div id="hint" role="button" tabindex="0">Install: tap Share, then &#8220;Add to Home Screen&#8221;</div>
-  </div>
+  const baseEmber = restAtEmber;
+  restAtEmber = function (g) {
+    const out = baseEmber(g);
+    pickFrom('ember', true);
+    return out;
+  };
 
-  <div id="rotate">&#8635; rotate to landscape</div>
+  const baseDamagePlayer = damagePlayer;
+  damagePlayer = function (g, dmg, srcX, target) {
+    const p = target || (g && g.player);
+    const out = baseDamagePlayer(g, dmg, srcX, target);
+    if (out && p && !p.dead && p.hp > 0 && p.hp <= p.maxHp * 0.3 && !lowHpSaid) {
+      lowHpSaid = true;
+      pickFrom('hurt', true);
+    }
+    if (out && p && p.hp > p.maxHp * 0.45) lowHpSaid = false;
+    return out;
+  };
 
-  <script src="js/core.js"></script>
-  <script src="js/items.js"></script>
-  <script src="js/world.js"></script>
-  <script src="js/entities.js"></script>
-  <script src="js/pit.js"></script>
-  <script src="js/main.js"></script>
-  <script src="js/terrain.js"></script>
-  <script src="js/art.js"></script>
-  <script src="js/art2.js"></script>
-  <script src="js/weaponskin.js"></script>
-  <script src="js/art3.js"></script>
-  <script src="js/itemart.js"></script>
-  <script src="js/packs.js"></script>
-  <script src="js/shop.js"></script>
-  <script src="js/bosshud.js"></script>
-  <script src="js/touch.js"></script>
-  <script src="js/keymap.js"></script>
-  <script src="js/menu.js"></script>
-  <script src="js/runs.js"></script>
-  <script src="js/theme.js"></script>
-  <script src="js/pc.js"></script>
-  <script src="js/gamepad.js"></script>
-  <script src="js/rift.js"></script>
-  <script src="js/past.js"></script>
-  <script src="js/firearms.js"></script>
-  <script src="js/terminator.js"></script>
-  <script src="js/backdrops.js"></script>
-  <script src="js/spells.js"></script>
-  <script src="js/heaven.js"></script>
-  <script src="js/valhalla.js"></script>
-  <script src="js/quips.js"></script>
-  <script src="js/helmets.js"></script>
-  <script src="js/name.js"></script>
-  <script src="js/save.js"></script>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="js/coop.js"></script>
-  <script src="js/party4.js"></script>
-  <script src="js/hazards.js"></script>
-  <script src="js/summon.js"></script>
-  <script src="js/companionhp.js"></script>
-  <script src="js/devmenu.js"></script>
-  <script src="js/eventtest.js"></script>
-  <script src="js/padtype.js"></script>
-  <script>
-    // The event diagnostic must wrap every event module, and those modules are
-    // added after the page is parsed: it loads last, when the page is ready.
-    (function () {
-      function add() {
-        try {
-          if (document.querySelector('script[src="js/eventdiag.js"]')) return;
-          var s = document.createElement('script');
-          s.src = 'js/eventdiag.js';
-          document.body.appendChild(s);
-        } catch (e) { /* no page */ }
-      }
-      if (document.readyState === 'complete') add();
-      else window.addEventListener('load', add);
-    })();
-  </script>
+  // a boss walking in is worth a word
+  const baseBossTrigger = checkBossTrigger;
+  checkBossTrigger = function (g) {
+    const had = g.boss;
+    baseBossTrigger(g);
+    if (!had && g.boss) pickFrom(window.__valhalla && window.__valhalla.stage ? 'god' : 'boss', true);
+  };
 
-  <script>
-    // Home screen app: install button, iPhone hint, offline cache.
-    (function () {
-      var installBtn = document.getElementById('install');
-      var hint = document.getElementById('hint');
-      var installPrompt = null;
-
-      window.addEventListener('beforeinstallprompt', function (e) {
-        e.preventDefault();
-        installPrompt = e;
-        if (installBtn) installBtn.classList.add('show');
-      });
-
-      window.addEventListener('appinstalled', function () {
-        installPrompt = null;
-        if (installBtn) installBtn.classList.remove('show');
-        if (hint) hint.classList.remove('show');
-      });
-
-      if (installBtn) {
-        installBtn.addEventListener('click', function () {
-          if (!installPrompt) return;
-          installPrompt.prompt();
-          installPrompt.userChoice.then(function () {
-            installPrompt = null;
-            installBtn.classList.remove('show');
-          }).catch(function () {});
-        });
-      }
-
-      function installed() {
-        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
-          || window.navigator.standalone === true;
-      }
-
-      // iPhone and iPad have no install prompt: point at the Share sheet, once.
-      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
-      if (hint && ios && !installed()) {
-        var seen = true;
-        try { seen = localStorage.getItem('hv-install-hint') === '1'; } catch (err) {}
-        if (!seen) {
-          setTimeout(function () { hint.classList.add('show'); }, 2500);
-          setTimeout(function () { hint.classList.remove('show'); }, 16000);
-          hint.addEventListener('click', function () {
-            hint.classList.remove('show');
-            try { localStorage.setItem('hv-install-hint', '1'); } catch (err) {}
-          });
-        }
-      }
-
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', function () {
-          navigator.serviceWorker.register('sw.js').catch(function () {});
-        });
-      }
-    })();
-  </script>
-</body>
-</html>
+  window.__quips = {
+    say: (s) => say(s, true),
+    pick: (pool) => pickFrom(pool, true),
+    get text() { return bubble ? bubble.lines.join(' ') : ''; },
+    get active() { return !!bubble; },
+    get left() { return bubble ? Math.max(0, bubble.dur - bubble.t) : 0; },
+    lines: LINES
+  };
+})();
