@@ -45,7 +45,7 @@ sandbox.localStorage = {
 };
 vm.createContext(sandbox);
 
-const files = ['core.js', 'items.js', 'world.js', 'entities.js', 'pit.js', 'main.js', 'art.js', 'art2.js', 'art3.js', 'itemart.js', 'terrain.js', 'packs.js', 'shop.js', 'weaponskin.js', 'runs.js', 'menu.js', 'theme.js', 'valhalla.js', 'quips.js', 'helmets.js', 'save.js', 'pirates.js', 'hell.js', 'chest.js', 'hazards.js', 'summon.js'];
+const files = ['core.js', 'items.js', 'world.js', 'entities.js', 'pit.js', 'main.js', 'art.js', 'art2.js', 'art3.js', 'itemart.js', 'terrain.js', 'packs.js', 'shop.js', 'weaponskin.js', 'runs.js', 'menu.js', 'theme.js', 'valhalla.js', 'quips.js', 'helmets.js', 'save.js', 'pirates.js', 'hell.js', 'chest.js', 'hazards.js', 'level1.js', 'summon.js'];
 for (const f of files) {
   const p = path.join(__dirname, '..', 'js', f);
   vm.runInContext(fs.readFileSync(p, 'utf8'), sandbox, { filename: f });
@@ -94,6 +94,8 @@ scenario('movement + jumping', () => {
   const startX = game().player.x;
   run('keys.KeyD = true; for (let i = 0; i < 90; i++) __tick(1/60); keys.KeyD = false;');
   check('player ran right', game().player.x > startX + 80, [startX, game().player.x]);
+  // level 1 now has ledges over the courtyard: jump from a clear patch of floor
+  run('__game.player.x = 60; __game.player.y = __game.level.groundY - __game.player.h; __game.player.vx = 0; __game.player.vy = 0;');
   run('keys.Space = true; just.Space = true; for (let i = 0; i < 12; i++) __tick(1/60); keys.Space = false;');
   check('player left the ground', game().player.y < game().level.groundY - 60, game().player.y);
   run('for (let i = 0; i < 90; i++) __tick(1/60);');
@@ -354,17 +356,22 @@ scenario('mobile: touch boot + control wiring', () => {
 scenario('extra terrain, split pack and the shop', () => {
   run('loadLevel(0, true); __game.mode = "play";');
   const g = game();
+  // level 1 is the hand-made fortress now, so it gets no random bricks
   const extra = run('__terrain.count(0)');
-  const allOneway = run('__terrain.plats(0).every(p => p.oneway === true)');
-  const inArena = run('__terrain.plats(0).some(p => p.x > __game.level.arenaStart - 70)');
-  check('extra platforms built', extra >= 12, extra);
+  check('level 1 uses the hand-made layout, not random extras', extra === 0, extra);
+  run('loadLevel(1, true); __game.mode = "play";');
+  const extra2 = run('__terrain.count(1)');
+  const allOneway = run('__terrain.plats(1).every(p => p.oneway === true)');
+  const inArena = run('__terrain.plats(1).some(p => p.x > __game.level.arenaStart - 70)');
+  check('other levels still get random extra platforms', extra2 >= 12, extra2);
   check('extra platforms are one-way', allOneway === true, allOneway);
   check('no extra platform in the boss arena', inArena === false, inArena);
-  check('platforms are in the level collision list', g.level.plats.length >= extra + 6, [g.level.plats.length, extra]);
+  run('loadLevel(0, true); __game.mode = "play";');
+  check('platforms are in the level collision list', game().level.plats.length > 20, game().level.plats.length);
 
   run('just.Tab = true; __tick(1/60);');
   check('armaments open', g.mode === 'build', g.mode);
-  check('three pack tabs', JSON.stringify(run('__packs.tabs')) === JSON.stringify(['weapon', 'armor', 'relic']), run('__packs.tabs'));
+  check('four pack tabs', JSON.stringify(run('__packs.tabs')) === JSON.stringify(['weapon', 'armor', 'relic', 'key']), run('__packs.tabs'));
   run('(() => { const it = makeItem("armor", 4, 0); __game.run.inventory.push(it); window.__testArmor = it; })()');
   run('__packs.setTab("armor"); __tick(1/60);');
   const armorList = run('hvBuildList(__game).map(i => i.kind)');

@@ -61,7 +61,8 @@ const files = [
   'core.js', 'items.js', 'world.js', 'entities.js', 'pit.js', 'main.js',
   'art.js', 'art2.js', 'weaponskin.js', 'art3.js', 'itemart.js', 'packs.js', 'shop.js',
   'keymap.js', 'menu.js', 'runs.js', 'gamepad.js', 'save.js', 'journal.js', 'spells.js',
-  'pausemenu.js', 'tuning.js', 'chest.js', 'hazards.js', 'bride.js', 'summon.js'
+  'pausemenu.js', 'tuning.js', 'chest.js', 'hazards.js', 'level1.js', 'bride.js', 'summon.js',
+  'name.js', 'padmap.js', 'padtype.js'
 ];
 for (const f of files) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), sandbox, { filename: f });
@@ -349,6 +350,89 @@ scenario('D-pad swaps the spell and the summon, Y+X calls it', () => {
   run('__game.player.mp = 60; __game.player.state = "idle"; __game.player.t = 0; __game.player.spell = 0; __game.projectiles.length = 0;');
   tapButton(3, 30);
   check('Y alone still casts', player().mp < 60, { mp: player().mp, proj: game().projectiles.length });
+});
+
+scenario('the save slot list takes X, Y, A and B', () => {
+  run('__save.create(1); GAME.mode = "play"; loadLevel(0, true); GAME.mode = "play"; __save.save(); __save.openSlots();');
+  check('the slot list opens', game().mode === 'slots', game().mode);
+  tapButton(2);                                  // X: new run in the slot
+  check('X asks for a new run', run('__save.confirm') === 'new:1', run('__save.confirm'));
+  tapButton(1);                                  // B: no
+  check('B backs out of the question', run('__save.confirm') === null, run('__save.confirm'));
+  tapButton(3);                                  // Y: delete
+  check('Y asks to delete the slot', run('__save.confirm') === 'delete:1', run('__save.confirm'));
+  tapButton(1);
+  check('B keeps the slot', run('__save.confirm') === null && run('__save.slot(1).empty') === false);
+  run('__save.closeSlots();');
+  tick(1);
+  check('the list closes', game().mode !== 'slots', game().mode);
+});
+
+scenario('the controller map opens from the pause screen', () => {
+  run('GAME.mode = "paused";');
+  tapButton(8);                                  // VIEW
+  check('VIEW opens the controller map', game().mode === 'padmap', game().mode);
+  tapButton(0);                                  // A picks the jump row
+  check('A starts a binding', run('__padmap.waiting') === true);
+  tapButton(1);                                  // B cancels it
+  check('B cancels the binding', run('__padmap.waiting') === false);
+  tapButton(0);
+  tapButton(4);                                  // LB becomes the new jump
+  check('the next button is bound', run('__padmap.map.jump') === 4, run('__padmap.map.jump'));
+  run('__padmap.bind("jump", 0);');              // put the default back
+  check('the default is restored', run('__padmap.map.jump') === 0);
+  tapButton(1);                                  // B leaves the map screen
+  check('B leaves the controller map', game().mode === 'paused', game().mode);
+  run('GAME.mode = "play";');
+});
+
+scenario('the name screen is fully playable with a pad', () => {
+  run('__dragon.disabled = true; GAME.mode = "play"; loadLevel(0, true); GAME.mode = "play"; __name.from("play", { fresh: true });');
+  check('the name screen opens', game().mode === 'name' && run('__name.editing') === true, game().mode);
+  tapButton(0);                                  // A opens the letter grid
+  check('A opens the letter grid', run('__padtype.open') === true);
+  check('the grid starts on the first letter', run('__padtype.cursor.row') === 0 && run('__padtype.cursor.col') === 0);
+  tapButton(0);                                  // type A
+  press(15); tick(1); release(15); tick(4);       // D-pad right
+  tapButton(0);                                  // type B
+  check('the pad types letters', run('__padtype.value') === 'AB', run('__padtype.value'));
+  tapButton(2);                                  // X deletes the last letter
+  check('X deletes a letter', run('__padtype.value') === 'A', run('__padtype.value'));
+  tapButton(3);                                  // Y accepts
+  check('Y accepts the name', run('__padtype.open') === false && run('__name.editing') === false);
+  check('the new name is written', run('GAME.run.name') === 'A', run('GAME.run.name'));
+  check('the game is back in play', game().mode === 'play', game().mode);
+});
+
+scenario('LB buys a flask at a burnt ember', () => {
+  const g = game();
+  g.mode = 'play';
+  g.run.gold = 100;
+  g.run.maxFlasks = 3;
+  g.run.flasks = 3;
+  g.level.ember.used = true;
+  const p = player();
+  p.x = g.level.ember.x - 6;
+  p.y = g.level.groundY - p.h;
+  p.state = 'idle';
+  tick(2);
+  tapButton(4);                                  // LB
+  check('the flask is bought', g.run.maxFlasks === 4 && g.run.gold === 75, [g.run.maxFlasks, g.run.gold]);
+});
+
+scenario('a key item is used with A on the pad', () => {
+  const g = game();
+  run('GAME.mode = "play"; loadLevel(0, true); GAME.mode = "play";');
+  run('const k = makeItem("key", 0, 0.5); if (k) { k.kind = "key"; k.name = "TEST KEY"; k.shortName = "TEST KEY"; k.effect = "ironskin"; GAME.run.inventory.push(k); }');
+  run('window.__usedKey = false; __packs._realUse = __packs.useKey; __packs.useKey = () => { window.__usedKey = true; return true; };');
+  tapButton(8);                                   // VIEW opens armaments
+  check('armaments open', game().mode === 'build', game().mode);
+  run('GAME.buildTab = "key";');
+  press(13); tick(1); release(13); tick(4);        // D-pad down picks row 0
+  tapButton(0);                                   // first A selects
+  tapButton(0);                                   // second A uses
+  check('the key item is used with A', run('window.__usedKey') === true, run('__pad.buildSel'));
+  run('__packs.useKey = __packs._realUse; GAME.mode = "play";');
 });
 
 scenario('disconnect and reconnect', () => {
