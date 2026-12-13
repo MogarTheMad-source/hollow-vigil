@@ -2210,7 +2210,7 @@
           const worn = h && h.equipped === hid;
           const touch = (typeof TOUCH_UI !== 'undefined' && TOUCH_UI);
           if (!worn) {
-            text(touch ? 'TAP THE PAGE TO WEAR IT' : 'ENTER OR E TO WEAR IT',
+            text(touch ? 'TAP THE PAGE TO WEAR IT' : hvKey('enter') + ' TO WEAR IT',
               DX, lineY + 28, 6, '#ffe6a8');
           }
         }
@@ -2229,11 +2229,11 @@
 
     // footer
     rect(PX + 18, PY + PH - 40, PW - 36, 1, 'rgba(120,132,156,0.2)');
-    text((typeof TOUCH_UI !== 'undefined' && TOUCH_UI) ? 'TAP A SECTION OR A PAGE' : 'ARROWS  MOVE     ESC  CLOSE', PX + 18, PY + PH - 32, 6, '#6f7a90');
+    text((typeof TOUCH_UI !== 'undefined' && TOUCH_UI) ? 'TAP A SECTION OR A PAGE' : hvKey('updown') + ' MOVE     ' + hvKey('back') + ' CLOSE', PX + 18, PY + PH - 32, 6, '#6f7a90');
     text(got + (got === 1 ? ' ENTRY' : ' ENTRIES') + '  ·  KEPT IN THIS BROWSER', PX + PW - 100, PY + PH - 32, 6, '#6f7a90', 'right');
     rect(PX + PW - 92, PY + PH - 28, 76, 20, 'rgba(232,189,99,0.12)');
     rect(PX + PW - 92, PY + PH - 28, 76, 1, 'rgba(232,189,99,0.5)');
-    text('CLOSE  ESC', PX + PW - 54, PY + PH - 22, 7, '#e8bd63', 'center');
+    text('CLOSE  ' + hvKey('back'), PX + PW - 54, PY + PH - 22, 7, '#e8bd63', 'center');
   }
 
   // ---------------------------------------------------------------- hooks

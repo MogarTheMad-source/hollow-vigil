@@ -932,7 +932,7 @@
 
       if (info.empty) {
         text('EMPTY', b.x + b.w - 10, b.y + 7, 7, '#5f6879', 'right');
-        text('PRESS ENTER TO BEGIN A NEW GAME', b.x + 10, b.y + 22, 6, '#6f7a90');
+        text('PRESS ' + hvKey('enter') + ' TO BEGIN A NEW GAME', b.x + 10, b.y + 22, 6, '#6f7a90');
         continue;
       }
 
@@ -943,7 +943,7 @@
           (info.deaths ? '  ·  ' + info.deaths + ' DEATHS' : ''), b.x + 10, b.y + 32, 6, '#7b8497');
       } else {
         text(info.name + '  ·  NO RUN YET  ·  UNLOCKS KEPT', b.x + 10, b.y + 20, 7, '#e8edf7');
-        text('PRESS ENTER TO BEGIN A NEW RUN HERE', b.x + 10, b.y + 32, 6, '#7b8497');
+        text('PRESS ' + hvKey('enter') + ' TO BEGIN A NEW RUN HERE', b.x + 10, b.y + 32, 6, '#7b8497');
       }
       if (info.run) {
         rect(b.x + b.w - 164, b.y + 25, 72, 14, 'rgba(232,189,99,0.10)');
@@ -954,13 +954,15 @@
     }
 
     rect(SP.x + 18, SP.y + SP.h - 40, SP.w - 36, 1, 'rgba(120,132,156,0.2)');
+    const padOn = !!(window.__input && window.__input.pad && window.__input.pad());
     text((typeof TOUCH_UI !== 'undefined' && TOUCH_UI)
       ? 'TAP A SLOT TO LOAD IT  ·  TAP IT AGAIN TO PLAY'
-      : 'UP / DOWN PICK   ENTER LOAD   N NEW   D DELETE   ESC BACK',
+      : padOn ? 'D-PAD PICK  ·  A LOAD  ·  X NEW  ·  Y DELETE  ·  B BACK'
+        : 'UP / DOWN PICK   ENTER LOAD   N NEW   D DELETE   ESC BACK',
       SP.x + 18, SP.y + SP.h - 32, 6, '#6f7a90');
     rect(BACK.x, BACK.y, BACK.w, BACK.h, 'rgba(232,189,99,0.12)');
     rect(BACK.x, BACK.y, BACK.w, 1, 'rgba(232,189,99,0.5)');
-    text('BACK  ESC', BACK.x + BACK.w / 2, BACK.y + 6, 7, '#e8bd63', 'center');
+    text('BACK  ' + hvKey('back'), BACK.x + BACK.w / 2, BACK.y + 6, 7, '#e8bd63', 'center');
 
     if (screen.confirm) {
       const c = screen.confirm;
@@ -973,10 +975,10 @@
       const yb = yesBtn(), nb = noBtn();
       rect(yb.x, yb.y, yb.w, yb.h, 'rgba(232,189,99,0.16)');
       rect(yb.x, yb.y, yb.w, 1, '#e8bd63');
-      text('ENTER  YES', yb.x + yb.w / 2, yb.y + 5, 7, '#ffe6a8', 'center');
+      text(hvKey('enter') + '  YES', yb.x + yb.w / 2, yb.y + 5, 7, '#ffe6a8', 'center');
       rect(nb.x, nb.y, nb.w, nb.h, 'rgba(255,255,255,0.06)');
       rect(nb.x, nb.y, nb.w, 1, 'rgba(255,255,255,0.18)');
-      text('ESC  NO', nb.x + nb.w / 2, nb.y + 5, 7, '#c3cad8', 'center');
+      text(hvKey('back') + '  NO', nb.x + nb.w / 2, nb.y + 5, 7, '#c3cad8', 'center');
     }
   }
 
@@ -1139,7 +1141,7 @@
   // the events ship in their own files: load them here so the page stays as it is
   try {
     if (typeof document !== 'undefined' && document.body && document.body.appendChild) {
-      for (const src of ['js/pirates.js', 'js/hell.js', 'js/chest.js', 'js/west.js', 'js/ufo.js', 'js/sea.js', 'js/padmap.js', 'js/gbinput.js', 'js/gbdex.js', 'js/gbinteriors.js', 'js/gameboy.js', 'js/mimic.js', 'js/giant.js', 'js/kraken.js', 'js/pelican.js', 'js/concert.js', 'js/fnaf.js', 'js/lunar.js', 'js/secret.js', 'js/poker.js', 'js/devroom.js', 'js/aquarium.js', 'js/disco.js', 'js/fortune.js', 'js/mirror.js', 'js/ghost.js', 'js/dragonball.js', 'js/journal.js', 'js/bride.js', 'js/pausemenu.js', 'js/tuning.js', 'js/campaignboss.js', 'js/leprechaun.js', 'js/pizza.js', 'js/rancor.js', 'js/godzilla.js', 'js/temple.js', 'js/smithweapons.js', 'js/keep.js', 'js/fish.js', 'js/wasteland.js', 'js/bard.js', 'js/kidnap.js', 'js/ngplus.js', 'js/ngrewards.js', 'js/gatheringhall.js', 'js/hawaiian.js', 'js/bossevolution.js', 'js/bossscale.js', 'js/hitcontext.js']) {
+      for (const src of ['js/pirates.js', 'js/hell.js', 'js/chest.js', 'js/west.js', 'js/ufo.js', 'js/sea.js', 'js/padmap.js', 'js/padtype.js', 'js/gbinput.js', 'js/gbdex.js', 'js/gbinteriors.js', 'js/gameboy.js', 'js/mimic.js', 'js/giant.js', 'js/kraken.js', 'js/pelican.js', 'js/concert.js', 'js/fnaf.js', 'js/lunar.js', 'js/secret.js', 'js/poker.js', 'js/devroom.js', 'js/aquarium.js', 'js/disco.js', 'js/fortune.js', 'js/mirror.js', 'js/ghost.js', 'js/dragonball.js', 'js/journal.js', 'js/bride.js', 'js/pausemenu.js', 'js/tuning.js', 'js/campaignboss.js', 'js/leprechaun.js', 'js/pizza.js', 'js/rancor.js', 'js/godzilla.js', 'js/temple.js', 'js/smithweapons.js', 'js/keep.js', 'js/fish.js', 'js/wasteland.js', 'js/bard.js', 'js/kidnap.js', 'js/ngplus.js', 'js/ngrewards.js', 'js/gatheringhall.js', 'js/hawaiian.js', 'js/bossevolution.js', 'js/bossscale.js', 'js/hitcontext.js']) {
         if (document.querySelector && document.querySelector('script[src="' + src + '"]')) continue;
         const tag = document.createElement('script');
         // the order matters: the creature data must land before the handheld

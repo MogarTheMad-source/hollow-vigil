@@ -1,386 +1,390 @@
-/* Hollow Vigil: the knight's name.
-   The player types a name when a character is made, and can change it in the
-   Keep at any time. The name lives on the run (so it travels in the save) and
-   in the profile key hv-knight-name-v1 (so it comes back with its slot). An
-   old save without a name gets the default, The Tarnished, and keeps
-   everything else. Nothing here touches the level, the gear or the odds. */
-(function () {
-  'use strict';
-  if (typeof GAME === 'undefined' || typeof loadLevel !== 'function') return;
-  if (typeof rect !== 'function' || typeof text !== 'function') return;
-
-  const KEY = 'hv-knight-name-v1';
-  const DEFAULT = 'The Tarnished';
-  const MAX = 18;
-
-  let open = false;            // the naming screen is up
-  let fresh = false;           // a new character: Esc takes the default
-  let back = 'play';           // the mode to return to
-  let buf = '';                // what the player has typed
-  let input = undefined;       // the real field, for a phone keyboard
-  let told = false;
-
-  function say(s) {
-    try { sfx(s); } catch (e) { /* no audio */ }
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="Hollow Vigil" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="theme-color" content="#07080c" />
+<meta name="description" content="Hollow Vigil - a hard souls-like side-scroller. 13 levels, a boss at the end of each. Your gear is never lost." />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<title>Hollow Vigil</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --btn: clamp(58px, 15vmin, 76px);
+    --gap: clamp(18px, 4.2vmin, 26px);
+    --edge: max(14px, env(safe-area-inset-bottom));
+    --side: max(14px, env(safe-area-inset-left));
+    --top: max(8px, env(safe-area-inset-top));
   }
 
-  // ---------------------------------------------------------------- the name
-  function stored() {
-    try {
-      const v = localStorage.getItem(KEY);
-      return v === null ? '' : String(v);
-    } catch (e) { return ''; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    position: fixed;
+    inset: 0;
+    overscroll-behavior: none;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    background: #05060a;
+    color: #c3cad8;
+    font-family: "Courier New", monospace;
   }
 
-  // while typing: keep a space the player just pressed
-  function sanitize(raw) {
-    let s = String(raw == null ? '' : raw);
-    s = s.replace(/[\u0000-\u001f\u007f]/g, '');      // no control characters
-    s = s.replace(/[^\p{L}\p{N} '\u2019.\-]/gu, '');   // letters, numbers, spaces, a few marks
-    s = s.replace(/\s+/g, ' ');
-    if (s.length > MAX) s = s.slice(0, MAX);
-    return s;
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 18%, #191a24 0%, #05060a 66%);
   }
 
-  // when it is stored: no loose spaces on the ends
-  function clean(raw) {
-    return sanitize(raw).trim();
+  #frame {
+    position: relative;
+    width: min(100vw, calc(100dvh * 16 / 9));
+    aspect-ratio: 16 / 9;
+    max-height: 100dvh;
+    box-shadow: 0 0 0 1px #0b0d13, 0 20px 60px rgba(0, 0, 0, 0.8);
+    overflow: hidden;
   }
 
-  function current(g) {
-    const game = g || GAME;
-    if (game && game.run && game.run.name) return game.run.name;
-    return stored() || DEFAULT;
+  #game {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    background: #0a0b10;
+    touch-action: none;
+    cursor: crosshair;
   }
 
-  function saveName(g, v) {
-    const game = g || GAME;
-    if (game && game.run) game.run.name = v;
-    try { localStorage.setItem(KEY, v); } catch (e) { /* private mode */ }
-    const sv = window.__save;
-    if (sv && sv.setName) {
-      try { sv.setName(v); } catch (e) { /* the book is optional */ }
+  /* ---------- overlay controls ---------- */
+  .pad {
+    position: absolute;
+    inset: 0;
+    display: none;
+    pointer-events: none;
+    z-index: 12;
+  }
+  body.has-touch[data-mode="play"] .pad { display: block; }
+
+  .cluster {
+    position: absolute;
+    bottom: var(--edge);
+    display: grid;
+    gap: var(--gap);
+    pointer-events: none;
+  }
+  .cluster.left {
+    left: var(--side);
+    grid-auto-flow: column;
+  }
+  .cluster.right {
+    right: max(14px, env(safe-area-inset-right));
+    grid-template-columns: repeat(3, var(--btn));
+    row-gap: calc(var(--gap) * 1.25);
+  }
+
+  /* portrait: the game band is short, so keep the pad in proportion */
+  @media (orientation: portrait) {
+    :root {
+      --btn: clamp(44px, 11.5vw, 58px);
+      --gap: clamp(12px, 3.2vw, 18px);
     }
   }
 
-  // an old save, or a slot with no name yet, gets the default
-  function ensure(g) {
-    const game = g || GAME;
-    if (!game || !game.run) return;
-    if (game.run.name) {
-      if (stored() !== game.run.name) { try { localStorage.setItem(KEY, game.run.name); } catch (e) { /* ignore */ } }
-      return;
-    }
-    game.run.name = stored() || DEFAULT;
+  .pad button, .hud-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid rgba(200, 215, 240, 0.22);
+    background: rgba(9, 12, 19, 0.55);
+    color: #dfe6f5;
+    font-family: inherit;
+    font-weight: bold;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    pointer-events: auto;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
   }
 
-  function setName(g, raw, opts) {
-    const c = clean(raw);
-    const v = c || ((opts && opts.allowDefault === false) ? '' : DEFAULT);
-    if (!v) return '';
-    saveName(g || GAME, v);
-    return v;
+  .pad button {
+    width: var(--btn);
+    height: var(--btn);
+    font-size: calc(var(--btn) * 0.21);
+    letter-spacing: 0.5px;
+    line-height: 1;
+  }
+  .pad button.arrow { font-size: calc(var(--btn) * 0.4); }
+  .pad button.primary {
+    border-color: rgba(232, 189, 99, 0.45);
+    background: rgba(60, 44, 20, 0.55);
+    color: #ffe6b0;
+  }
+  .pad button.pressed,
+  .hud-btn.pressed {
+    background: rgba(232, 189, 99, 0.3);
+    border-color: rgba(232, 189, 99, 0.8);
+    transform: scale(0.94);
   }
 
-  // ---------------------------------------------------------------- the field
-  function ensureInput() {
-    if (input !== undefined) return input;
-    input = null;
-    try {
-      const d = typeof document !== 'undefined' ? document : null;
-      if (!d || !d.createElement || !d.body || !d.body.appendChild) return input;
-      const el = d.createElement('input');
-      el.type = 'text';
-      el.maxLength = MAX;
-      el.setAttribute('autocomplete', 'off');
-      el.setAttribute('autocorrect', 'off');
-      el.setAttribute('spellcheck', 'false');
-      el.setAttribute('aria-label', 'knight name');
-      el.style.position = 'fixed';
-      el.style.left = '50%';
-      el.style.top = '50%';
-      el.style.transform = 'translate(-50%, -50%)';
-      el.style.width = '230px';
-      el.style.height = '26px';
-      el.style.padding = '2px 8px';
-      el.style.zIndex = '9';
-      el.style.display = 'none';
-      el.style.background = 'rgba(8,10,15,0.96)';
-      el.style.color = '#ffe6a8';
-      el.style.border = '1px solid rgba(232,189,99,0.7)';
-      el.style.outline = 'none';
-      el.style.textAlign = 'center';
-      el.style.font = 'bold 17px "Courier New", monospace';
-      el.style.letterSpacing = '2px';
-      el.addEventListener('input', () => { buf = sanitize(el.value); if (el.value !== buf) el.value = buf; });
-      el.addEventListener('keydown', e => {
-        e.stopPropagation();
-        if (e.key === 'Enter') { e.preventDefault(); confirm(); }
-        else if (e.key === 'Escape') { e.preventDefault(); cancel(); }
-      });
-      d.body.appendChild(el);
-      input = el;
-    } catch (e) { input = null; }
-    return input;
+  .hud-btn {
+    position: absolute;
+    top: var(--top);
+    height: 38px;
+    padding: 0 13px;
+    font-size: 11px;
+    display: none;
+    z-index: 14;
+    border-radius: 10px;
+  }
+  .hud-btn.pause { right: max(10px, env(safe-area-inset-right)); }
+  .hud-btn.menu { right: calc(max(10px, env(safe-area-inset-right)) + 62px); }
+  .hud-btn.spell { right: calc(max(10px, env(safe-area-inset-right)) + 142px); }
+
+  body.has-touch[data-mode="play"] .hud-btn.spell,
+  body.has-touch[data-mode="play"] .hud-btn.menu,
+  body.has-touch[data-mode="play"] .hud-btn.pause { display: flex; }
+  body.has-touch[data-mode="build"] .hud-btn.menu { display: flex; }
+  body.has-touch[data-mode="paused"] .hud-btn.pause { display: flex; }
+
+  /* sits in the empty band around the game, so it never covers a control */
+  #rotate {
+    position: fixed;
+    top: calc(env(safe-area-inset-top) + 10px);
+    left: 50%;
+    transform: translateX(-50%);
+    display: none;
+    padding: 6px 12px;
+    font-size: 11px;
+    letter-spacing: 1px;
+    color: #8b93a6;
+    background: rgba(8, 10, 16, 0.75);
+    border: 1px solid #232838;
+    border-radius: 999px;
+    z-index: 16;
+    pointer-events: none;
+  }
+  body.has-touch[data-mode="play"] #rotate { display: block; }
+  @media (orientation: landscape) {
+    #rotate { display: none !important; }
   }
 
-  // the field sits on the panel, whatever the page scales the canvas to
-  function placeInput() {
-    const el = input;
-    if (!el) return;
-    try {
-      const d = typeof document !== 'undefined' ? document : null;
-      const c = (d && d.querySelector) ? d.querySelector('canvas') : null;
-      if (!c || !c.getBoundingClientRect) return;
-      const r = c.getBoundingClientRect();
-      if (!r.width || !r.height) return;
-      const k = r.height / 360;
-      el.style.left = Math.round(r.left + r.width / 2) + 'px';
-      el.style.top = Math.round(r.top + 165 * k) + 'px';
-      el.style.width = Math.round(Math.min(260, 240 * k)) + 'px';
-      el.style.height = Math.round(Math.max(20, 26 * k)) + 'px';
-      el.style.font = 'bold ' + Math.max(11, Math.round(17 * k)) + 'px "Courier New", monospace';
-    } catch (e) { /* the page is a plain canvas */ }
+  /* ---------- home screen app ---------- */
+  #install {
+    position: absolute;
+    top: var(--top);
+    left: var(--side);
+    z-index: 15;
+    height: 34px;
+    padding: 0 13px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    color: #ffe6b0;
+    background: rgba(60, 44, 20, 0.62);
+    border: 1px solid rgba(232, 189, 99, 0.55);
+    border-radius: 10px;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    touch-action: manipulation;
   }
+  #install.show { display: flex; }
+  #install:active { transform: scale(0.95); }
+  /* never sit on top of the health bar while playing */
+  body[data-mode="play"] #install { display: none !important; }
 
-  function showInput(on) {
-    const el = ensureInput();
-    if (!el) return;
-    try {
-      if (on) placeInput();
-      el.style.display = on ? 'block' : 'none';
-      if (on) { el.value = buf; el.focus(); }
-      else el.blur();
-    } catch (e) { /* ignore */ }
+  #hint {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--edge) + 4px);
+    transform: translateX(-50%);
+    max-width: 88%;
+    padding: 7px 12px;
+    font-size: 11px;
+    line-height: 1.4;
+    letter-spacing: 0.5px;
+    text-align: center;
+    color: #cfd6e6;
+    background: rgba(8, 10, 16, 0.88);
+    border: 1px solid #232838;
+    border-radius: 10px;
+    z-index: 17;
+    display: none;
   }
+  #hint.show { display: block; }
 
-  // ---------------------------------------------------------------- the screen
-  function openScreen(g, opts) {
-    if (open) return false;
-    const game = g || GAME;
-    if (!game || !game.run) return false;
-    bindRender();
-    open = true;
-    fresh = !!(opts && opts.fresh);
-    back = (opts && opts.from) || (game.mode === 'name' ? 'play' : game.mode) || 'play';
-    buf = fresh ? '' : current(game);
-    if (!fresh) buf = buf === DEFAULT ? '' : buf;
-    game.mode = 'name';
-    try { if (typeof document !== 'undefined' && document.body && document.body.dataset) document.body.dataset.mode = 'name'; } catch (e) { /* ignore */ }
-    showInput(true);
-    say('cast');
-    return true;
-  }
+</style>
+</head>
+<body>
+  <div id="frame">
+    <canvas id="game" width="640" height="360" tabindex="0"></canvas>
 
-  function closeScreen(keepIt) {
-    if (!open) return false;
-    const g = GAME;
-    open = false;
-    showInput(false);
-    if (g) {
-      g.mode = back || 'play';
-      try { if (typeof document !== 'undefined' && document.body && document.body.dataset) document.body.dataset.mode = g.mode; } catch (e) { /* ignore */ }
-      if (keepIt) {
-        const v = clean(buf);
-        const name = setName(g, v);
+    <button class="hud-btn spell" id="btn-spell" aria-label="Cycle spell">SPELL</button>
+    <button class="hud-btn menu" id="btn-menu" aria-label="Armaments">MENU</button>
+    <button class="hud-btn pause" id="btn-pause" aria-label="Pause">II</button>
+
+    <div class="pad" aria-hidden="true">
+      <div class="cluster left">
+        <button class="arrow" id="btn-left" aria-label="Move left">&#9664;</button>
+        <button class="arrow" id="btn-right" aria-label="Move right">&#9654;</button>
+      </div>
+      <div class="cluster right">
+        <button id="btn-roll" aria-label="Dodge roll">ROLL</button>
+        <button id="btn-cast" aria-label="Cast spell or shoot">CAST</button>
+        <button id="btn-flask" aria-label="Drink flask">FLASK</button>
+        <button id="btn-jump" aria-label="Jump">JUMP</button>
+        <button class="primary" id="btn-attack" aria-label="Attack">ATTACK</button>
+        <button id="btn-use" aria-label="Interact">USE</button>
+      </div>
+    </div>
+
+    <button id="install" type="button" aria-label="Install Hollow Vigil">&#8681; INSTALL</button>
+    <div id="hint" role="button" tabindex="0">Install: tap Share, then &#8220;Add to Home Screen&#8221;</div>
+  </div>
+
+  <div id="rotate">&#8635; rotate to landscape</div>
+
+  <script src="js/core.js"></script>
+  <script src="js/items.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/entities.js"></script>
+  <script src="js/pit.js"></script>
+  <script src="js/main.js"></script>
+  <script src="js/terrain.js"></script>
+  <script src="js/art.js"></script>
+  <script src="js/art2.js"></script>
+  <script src="js/weaponskin.js"></script>
+  <script src="js/art3.js"></script>
+  <script src="js/itemart.js"></script>
+  <script src="js/packs.js"></script>
+  <script src="js/shop.js"></script>
+  <script src="js/bosshud.js"></script>
+  <script src="js/touch.js"></script>
+  <script src="js/keymap.js"></script>
+  <script src="js/menu.js"></script>
+  <script src="js/runs.js"></script>
+  <script src="js/theme.js"></script>
+  <script src="js/pc.js"></script>
+  <script src="js/gamepad.js"></script>
+  <script src="js/rift.js"></script>
+  <script src="js/past.js"></script>
+  <script src="js/firearms.js"></script>
+  <script src="js/terminator.js"></script>
+  <script src="js/backdrops.js"></script>
+  <script src="js/spells.js"></script>
+  <script src="js/heaven.js"></script>
+  <script src="js/valhalla.js"></script>
+  <script src="js/quips.js"></script>
+  <script src="js/helmets.js"></script>
+  <script src="js/name.js"></script>
+  <script src="js/save.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="js/coop.js"></script>
+  <script src="js/party4.js"></script>
+  <script src="js/hazards.js"></script>
+  <script src="js/summon.js"></script>
+  <script src="js/companionhp.js"></script>
+  <script src="js/devmenu.js"></script>
+  <script src="js/eventtest.js"></script>
+  <script src="js/padtype.js"></script>
+  <script>
+    // The event diagnostic must wrap every event module, and those modules are
+    // added after the page is parsed: it loads last, when the page is ready.
+    (function () {
+      function add() {
         try {
-          if (typeof banner === 'function') {
-            banner(name.toUpperCase(), fresh ? 'THE VIGIL KNOWS YOU NOW' : 'THE NAME IS YOURS AGAIN', '#ffe6a8');
-          }
-        } catch (e) { /* the banner is a nicety */ }
-      } else if (fresh) {
-        // no name given: keep the default rather than an empty one
-        setName(g, '', {});
+          if (document.querySelector('script[src="js/eventdiag.js"]')) return;
+          var s = document.createElement('script');
+          s.src = 'js/eventdiag.js';
+          document.body.appendChild(s);
+        } catch (e) { /* no page */ }
       }
-    }
-    buf = '';
-    fresh = false;
-    say(keepIt ? 'pickup' : 'miss');
-    return true;
-  }
+      if (document.readyState === 'complete') add();
+      else window.addEventListener('load', add);
+    })();
+  </script>
 
-  function confirm() { return closeScreen(true); }
-  function cancel() { return closeScreen(false); }
+  <script>
+    // Home screen app: install button, iPhone hint, offline cache.
+    (function () {
+      var installBtn = document.getElementById('install');
+      var hint = document.getElementById('hint');
+      var installPrompt = null;
 
-  // ---------------------------------------------------------------- typing
-  function addChar(ch) {
-    if (!ch) return false;
-    const next = sanitize(buf + ch);
-    if (next === buf) return false;
-    buf = next;
-    say('swing');
-    return true;
-  }
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        installPrompt = e;
+        if (installBtn) installBtn.classList.add('show');
+      });
 
-  function type(str) {
-    let out = false;
-    for (const ch of String(str || '')) out = addChar(ch) || out;
-    return out;
-  }
+      window.addEventListener('appinstalled', function () {
+        installPrompt = null;
+        if (installBtn) installBtn.classList.remove('show');
+        if (hint) hint.classList.remove('show');
+      });
 
-  function key(k) {
-    if (!open) return false;
-    if (k === 'Enter') { confirm(); return true; }
-    if (k === 'Escape') { cancel(); return true; }
-    if (k === 'Backspace') {
-      if (!buf.length) return false;
-      buf = buf.slice(0, -1);
-      say('miss');
-      return true;
-    }
-    return false;
-  }
+      if (installBtn) {
+        installBtn.addEventListener('click', function () {
+          if (!installPrompt) return;
+          installPrompt.prompt();
+          installPrompt.userChoice.then(function () {
+            installPrompt = null;
+            installBtn.classList.remove('show');
+          }).catch(function () {});
+        });
+      }
 
-  // ---------------------------------------------------------------- input hook
-  if (typeof window !== 'undefined' && window.addEventListener) {
-    window.addEventListener('keydown', function (e) {
-      if (!open || !e) return;
-      const el = input;
-      if (el && (document.activeElement === el || e.target === el)) return;   // the field has it
-      const k = e.key;
-      if (k === 'Enter') { e.preventDefault(); confirm(); return; }
-      if (k === 'Escape') { e.preventDefault(); cancel(); return; }
-      if (k === 'Backspace') { e.preventDefault(); key('Backspace'); return; }
-      if (k === 'Tab') return;
-      if (!k || k.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (addChar(k)) e.preventDefault();
-    });
-  }
+      function installed() {
+        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+          || window.navigator.standalone === true;
+      }
 
-  // ---------------------------------------------------------------- drawing
-  function drawName() {
-    const g = GAME;
-    if (input && input.style && input.style.display !== 'none') placeInput();
-    const px = 90, py = 92, pw = W - 180, ph = 176;
-    rect(0, 0, W, H, 'rgba(3,4,7,0.86)');
-    rect(px, py, pw, ph, 'rgba(9,11,17,1)');
-    rect(px, py, pw, 1, 'rgba(232,189,99,0.6)');
-    rect(px, py + ph - 1, pw, 1, 'rgba(0,0,0,0.85)');
-    rect(px, py, 1, ph, 'rgba(232,189,99,0.22)');
-    rect(px + pw - 1, py, 1, ph, 'rgba(232,189,99,0.22)');
-    for (const [cx, cy] of [[px, py], [px + pw - 3, py], [px, py + ph - 3], [px + pw - 3, py + ph - 3]]) {
-      rect(cx, cy, 3, 3, 'rgba(232,189,99,0.6)');
-    }
-
-    text(fresh ? 'NAME YOUR KNIGHT' : 'CHANGE YOUR NAME', W / 2, py + 14, 14, '#f0cd7c', 'center');
-    text(fresh ? 'THE VIGIL HAS A PLACE FOR A NAME' : 'THE SAME KNIGHT. A NEW NAME.',
-      W / 2, py + 36, 6, '#8b93a6', 'center');
-
-    // the field
-    const fx = px + 40, fy = py + 56, fw = pw - 80, fh = 34;
-    rect(fx, fy, fw, fh, '#12151c');
-    rect(fx, fy, fw, 1, 'rgba(232,189,99,0.45)');
-    rect(fx, fy + fh - 1, fw, 1, 'rgba(0,0,0,0.7)');
-    const shown = buf;
-    const el = input;
-    const native = !!(el && el.style && el.style.display !== 'none');
-    if (!native) {
-      if (shown) {
-        text(shown.toUpperCase(), fx + fw / 2, fy + 9, 12, '#ffe6a8', 'center');
-        if (Math.floor((g.time || 0) * 2) % 2 === 0) {
-          const w = textWidth(shown.toUpperCase(), 12);
-          rect(fx + fw / 2 + w / 2 + 3, fy + 8, 2, 16, '#e8bd63');
+      // iPhone and iPad have no install prompt: point at the Share sheet, once.
+      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
+      if (hint && ios && !installed()) {
+        var seen = true;
+        try { seen = localStorage.getItem('hv-install-hint') === '1'; } catch (err) {}
+        if (!seen) {
+          setTimeout(function () { hint.classList.add('show'); }, 2500);
+          setTimeout(function () { hint.classList.remove('show'); }, 16000);
+          hint.addEventListener('click', function () {
+            hint.classList.remove('show');
+            try { localStorage.setItem('hv-install-hint', '1'); } catch (err) {}
+          });
         }
-      } else if (Math.floor((g.time || 0) * 2) % 2 === 0) {
-        rect(fx + fw / 2 - 1, fy + 8, 2, 16, '#e8bd63');
       }
-      if (!shown) text('TYPE A NAME', fx + 10, fy + 11, 7, '#4a5266');
-    }
 
-    // the preview
-    const use = clean(shown) || DEFAULT;
-    text('FROM NOW ON THE VIGIL CALLS YOU', W / 2, py + 100, 6, '#6f7a90', 'center');
-    text(use.toUpperCase(), W / 2, py + 110, 12, shown ? '#ffe6a8' : '#9aa3b2', 'center');
-    if (!shown) text('(NO NAME GIVEN · THE DEFAULT IS KEPT)', W / 2, py + 126, 6, '#5f6879', 'center');
-
-    const touch = (typeof TOUCH_UI !== 'undefined' && TOUCH_UI);
-    text(touch ? 'TYPE IN THE BOX  ·  USE ENTER TO ACCEPT'
-      : 'A TO Z, NUMBERS AND SPACES  ·  ' + MAX + ' LETTERS AT MOST',
-      W / 2, py + ph - 36, 6, '#5f6879', 'center');
-    text(fresh ? 'ENTER  ACCEPT   ·   ESC  TAKE THE DEFAULT'
-      : 'ENTER  ACCEPT   ·   ESC  KEEP THE OLD NAME',
-      W / 2, py + ph - 22, 7, '#9aa3b2', 'center');
-  }
-
-  // ---------------------------------------------------------------- hooks
-  const baseLoadLevel = loadLevel;
-  loadLevel = function (i, f) {
-    open = false;
-    showInput(false);
-    baseLoadLevel(i, f);
-    ensure(GAME);
-  };
-
-  // a real page can show a field and a phone keyboard; a bare test cannot
-  function canType() {
-    try {
-      return !!(typeof document !== 'undefined' && document.createElement &&
-        document.body && document.body.appendChild);
-    } catch (e) { return false; }
-  }
-
-  const baseStartNewGame = (typeof startNewGame === 'function') ? startNewGame : null;
-  if (baseStartNewGame) {
-    startNewGame = function () {
-      baseStartNewGame.apply(this, arguments);
-      const g = GAME;
-      if (!g || !g.run) return;
-      const had = stored();
-      ensure(g);
-      const ask = !(window.__name && window.__name.ask === false);
-      // a brand new character: ask for the name once
-      if (!had && !g.devTest && ask && canType()) openScreen(g, { fresh: true });
-    };
-  }
-
-  const baseUpdate = (typeof update === 'function') ? update : null;
-  if (baseUpdate) {
-    update = function (dt) {
-      if (open && GAME && GAME.mode !== 'name') { open = false; showInput(false); buf = ''; fresh = false; }
-      baseUpdate(dt);
-    };
-  }
-
-  // the panel must be the last thing drawn, whatever wrapped render before us
-  let token = 0;
-  function bindRender() {
-    const prev = render;
-    const mine = ++token;
-    render = function () {
-      prev();
-      if (open && GAME && mine === token) drawName();
-    };
-  }
-  bindRender();
-
-  // the dev menu can open the field from anywhere
-  window.__name = {
-    get text() { return current(GAME); },
-    get name() { return current(GAME); },
-    get draft() { return buf; },
-    get default() { return DEFAULT; },
-    get max() { return MAX; },
-    get editing() { return open; },
-    ask: true,
-    get back() { return back; },
-    clean: raw => clean(raw),
-    valid: raw => clean(raw).length > 0,
-    set: (raw, opts) => setName(GAME, raw, opts),
-    setFor: (g, raw) => setName(g, raw),
-    ensure: g => ensure(g || GAME),
-    stored: () => stored(),
-    open: (opts) => openScreen(GAME, opts),
-    from: (mode, opts) => openScreen(GAME, Object.assign({ from: mode }, opts || {})),
-    confirm: () => confirm(),
-    cancel: () => cancel(),
-    type: str => type(str),
-    key: k => key(k),
-    get slotName() {
-      const sv = window.__save;
-      if (!sv || !sv.active) return null;
-      const n = sv.active();
-      const slot = n && sv.slot ? sv.slot(n) : null;
-      return slot ? slot.name : null;
-    }
-  };
-})();
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('sw.js').catch(function () {});
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

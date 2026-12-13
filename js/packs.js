@@ -491,9 +491,10 @@
         for (let i = 0; i < outLines.length; i++) text(outLines[i], ix, 284 + i * 9, size, '#c9d2e4');
       }
     }
+    const padOn = !!(window.__input && window.__input.pad && window.__input.pad());
     const hint = kind === 'key'
-      ? (TOUCH_UI ? 'TAP A ROW TO SELECT  ·  TAP USE  ·  TAP < > FOR MORE' : 'LEFT / RIGHT TAB  ·  UP / DOWN SELECT  ·  U USE  ·  TAB / ESC CLOSE')
-      : (TOUCH_UI ? 'TAP < > FOR MORE  ·  TAP A ROW TO EQUIP' : 'LEFT / RIGHT TAB  ·  UP / DOWN OR WHEEL SCROLLS  ·  TAB / ESC CLOSE');
+      ? (TOUCH_UI ? 'TAP A ROW TO SELECT  ·  TAP USE  ·  TAP < > FOR MORE' : padOn ? 'LB / RB TAB  ·  D-PAD SELECT  ·  A USE  ·  VIEW / B CLOSE' : 'LEFT / RIGHT TAB  ·  UP / DOWN SELECT  ·  U USE  ·  TAB / ESC CLOSE')
+      : (TOUCH_UI ? 'TAP < > FOR MORE  ·  TAP A ROW TO EQUIP' : padOn ? 'LB / RB TAB  ·  D-PAD SELECT  ·  A EQUIP  ·  VIEW / B CLOSE' : 'LEFT / RIGHT TAB  ·  UP / DOWN OR WHEEL SCROLLS  ·  TAB / ESC CLOSE');
     text(hint, px + pw / 2, 322, 7, '#5f6879', 'center');
   };
 
@@ -502,6 +503,7 @@
     tab: () => activeTab(GAME),
     list: g => visible(g || GAME),
     keys: g => listFor(g || GAME, 'key'),
+    useKey: g => useSelectedKey(g || GAME),
     key: g => selectedKey(g || GAME),
     status: (g, it) => keyItemStatus(g || GAME, it || selectedKey(g || GAME), uiRun(g || GAME)),
     useKey: id => {

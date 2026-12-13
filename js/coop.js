@@ -194,7 +194,10 @@
       'letter-spacing:1px;line-height:1.35;color:#a8ecff;background:rgba(6,10,16,0.92);' +
       'border:1px solid rgba(168,236,255,0.45);border-radius:8px;pointer-events:none}' +
       '#coop-toast.show{display:block}' +
-      '#coop-toast.bad{color:#ff9a6a;border-color:rgba(255,154,106,0.55)}';
+      '#coop-toast.bad{color:#ff9a6a;border-color:rgba(255,154,106,0.55)}' +
+      '#coop-box button.focus{outline:2px solid #e8bd63;outline-offset:1px}' +
+      '#coop-box input:focus{outline:2px solid #a8ecff;outline-offset:1px}' +
+      '#coop-box button:focus{outline:2px solid #e8bd63;outline-offset:1px}';
     document.head.appendChild(style);
 
     const btn = document.createElement('button');
@@ -239,7 +242,11 @@
       nameEl.addEventListener('keydown', e => e.stopPropagation());
     }
 
-    btn.addEventListener('click', () => { panel.classList.add('show'); setStatus(''); passEl.focus(); });
+    btn.addEventListener('click', () => {
+      openPanel();
+      const padOn = !!(window.__input && window.__input.pad && window.__input.pad());
+      if (!padOn && passEl) passEl.focus();
+    });
     document.getElementById('coop-close').addEventListener('click', closePanel);
     document.getElementById('coop-local').addEventListener('click', startLocal);
     document.getElementById('coop-host').addEventListener('click', startHost);
@@ -255,6 +262,10 @@
       e.stopPropagation();
       if (e.key === 'Enter') startJoin();
     });
+
+    // the pad moves over these five buttons, in this order (ids, not nodes:
+    // other scripts may clone a button, so look it up when it is used)
+    padBtns = ['coop-local', 'coop-host', 'coop-join', 'coop-close', 'coop-swap'];
   }
 
   // An error must never be written into a box that is already hidden.
@@ -271,7 +282,101 @@
     }
     if (statusTxt && !sticky) statusHide = setTimeout(() => { toastEl.classList.remove('show'); }, bad ? 9000 : 4500);
   }
-  function closePanel() { if (panel) panel.classList.remove('show'); }
+  function closePanel() {
+    if (panel) panel.classList.remove('show');
+    focusIdx = 0;
+  }
+
+  // ---------------------------------------------------------------- pad menu
+  // The panel is a real page form. A pad moves a focus ring over its buttons,
+  // A presses one, B closes it. A password can be typed with the pad keyboard.
+  let focusIdx = 0;
+  let padBtns = [];
+  let openedAt = 0;
+  let painted = false;
+  let paintCount = 0;
+  let lastPaint = '';
+
+  function panelOpen() {
+    try { return !!(panel && panel.classList && panel.classList.contains('show')); }
+    catch (e) { return false; }
+  }
+
+  function openPanel() {
+    if (!panel) return false;
+    closePanel();
+    panel.classList.add('show');
+    setStatus('');
+    focusIdx = 0;
+    // the A that opened the panel must not also press its first button
+    openedAt = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    painted = false;
+    paintFocus();
+    say('cast');
+    return true;
+  }
+
+  function paintFocus() {
+    if (!padBtns.length) return;
+    for (let i = 0; i < padBtns.length; i++) {
+      const b = document.getElementById(padBtns[i]);
+      if (!b) continue;
+      const on = i === focusIdx;
+      try { if (b.classList) b.classList.toggle('focus', on); } catch (e) { /* ignore */ }
+      try {
+        b.style.outline = on ? '2px solid #e8bd63' : 'none';
+        b.style.outlineOffset = on ? '1px' : '0px';
+      } catch (e) { /* ignore */ }
+      if (on) { try { b.focus({ preventScroll: true }); } catch (e) { /* older page */ } }
+    }
+    paintCount++;
+    const lb = document.getElementById(padBtns[focusIdx]);
+    lastPaint = padBtns[focusIdx] + '|' + (lb ? lb.className : 'missing');
+  }
+
+  function padTypePass(btn) {
+    if (!window.__padtype || !passEl) { btn.click(); return false; }
+    return window.__padtype.start({
+      title: 'CO-OP PASSWORD', value: passEl.value, max: 16, allow: 'text',
+      done: (v) => { passEl.value = v; btn.click(); },
+      cancel: () => { /* back to the panel */ }
+    });
+  }
+
+  function padPanel() {
+    if (!panelOpen()) return;
+    if (!padBtns.length) return;
+    if (window.__padtype && window.__padtype.open) return;
+    const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    if (now - openedAt < 220) return;          // ignore the press that opened it
+    // the ring must be on screen from the first frame, before any movement
+    if (!painted) { paintFocus(); painted = true; }
+    const n = padBtns.length;
+    const nav = (window.__input && window.__input.nav) ? window.__input.nav()
+      : { up: false, down: false, left: false, right: false, a: false, b: false };
+    const up = nav.up || just.ArrowUp;
+    const down = nav.down || just.ArrowDown;
+    const left = nav.left || just.ArrowLeft;
+    const right = nav.right || just.ArrowRight;
+    const yes = nav.a || nav.start || just.Enter || just.Space;
+    const no = nav.b || just.Escape;
+    if (up || left) { focusIdx = (focusIdx + n - 1) % n; paintFocus(); say('swing'); }
+    else if (down || right) { focusIdx = (focusIdx + 1) % n; paintFocus(); say('swing'); }
+    else if (no) { closePanel(); say('miss'); }
+    else if (yes) {
+      const btn = document.getElementById(padBtns[focusIdx]);
+      if (btn) {
+        const id = btn.id || '';
+        const wantsPass = id === 'coop-host' || id === 'coop-join';
+        const padOn = !!(window.__input && window.__input.pad && window.__input.pad());
+        if (wantsPass && padOn && passEl && !String(passEl.value || '').trim()) padTypePass(btn);
+        else btn.click();
+      }
+    }
+    just.ArrowUp = just.ArrowDown = just.ArrowLeft = just.ArrowRight = false;
+    just.Enter = just.Escape = false;
+    mouse.justDown = false;
+  }
 
   // Player 2's own knight name. It sits above the second knight in the world
   // and in the co-op health plate.
@@ -1217,7 +1322,20 @@
 
   buildUI();
 
+  const baseUpdatePanel = update;
+  update = function (dt) {
+    padPanel();
+    baseUpdatePanel(dt);
+  };
+
   window.__coop = {
+    get panelOpen() { return panelOpen(); },
+    get padButtons() { return padBtns.length; },
+    get focusIndex() { return focusIdx; },
+    get paintCount() { return paintCount; },
+    get lastPaint() { return lastPaint; },
+    open: openPanel,
+    close: closePanel,
     get role() { return role; },
     get connected() { return !!(conn && conn.open); },
     get status() { return statusTxt; },

@@ -319,7 +319,9 @@
       // the knight in the fist is the one that was grabbed, not the nearest now
       const held = (b.grabbed && !b.grabbed.dead) ? b.grabbed : p;
       b.grab -= dt;
-      const escape = (typeof just !== 'undefined') && (just.KeyA || just.KeyD || just.Space || just.KeyJ || just.KeyW);
+      // the pad breaks a grab with its own buttons, not only the keys
+      const escape = (typeof just !== 'undefined') && (just.KeyA || just.KeyD || just.Space || just.KeyJ || just.KeyW ||
+        (typeof K !== 'undefined' && K.jump && (K.jump() || K.light())));
       if (escape || b.grab <= 0) {
         b.held = false;
         if (!escape) {

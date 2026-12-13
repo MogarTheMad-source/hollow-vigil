@@ -654,6 +654,14 @@
     return Number.isFinite(n) && n > 0 ? n : 0;
   }
 
+  // a pad cannot type digits: the D-pad sets the amount in steps, X takes the
+  // whole balance and Y swaps between deposit and withdraw
+  function vaultStep(n) {
+    const next = Math.max(0, Math.min(999999999, vaultNumber() + n));
+    vaultSetAmount(String(next));
+    say('swing');
+  }
+
   function vaultTransfer(kind, amount) {
     const run = vaultRun();
     if (!run) { vaultMsgShow('NO KNIGHT OWNS THIS VAULT'); return false; }
@@ -698,6 +706,28 @@
 
   function updateVault() {
     if (vaultMsgT > 0) vaultMsgT = Math.max(0, vaultMsgT - (1 / 60));
+
+    // the pad sets the amount without a number row
+    const ps = (window.__pad && window.__pad.state) ? window.__pad.state : null;
+    if (ps) {
+      if (ps.nextTab) { vaultStep(100); return; }
+      if (ps.prevTab) { vaultStep(-100); return; }
+      if (ps.light) {
+        const run = vaultRun();
+        if (run) { vaultSetAmount(String(vaultMode === 'withdraw' ? vaultOf(run) : walletOf(run))); say('swing'); }
+        return;
+      }
+      if (ps.cast) {
+        vaultMode = vaultMode === 'withdraw' ? 'deposit' : 'withdraw';
+        vaultSetAmount('');
+        say('swing');
+        return;
+      }
+    }
+    if (just.ArrowUp) { vaultStep(1); return; }
+    if (just.ArrowDown) { vaultStep(-1); return; }
+    if (just.ArrowLeft) { vaultStep(-10); return; }
+    if (just.ArrowRight) { vaultStep(10); return; }
 
     // mouse and touch: every control on the panel is a real target
     if (mouse.justDown) {
@@ -1525,15 +1555,19 @@
     try { hvGlow(x, y - 20, 46, back ? '#9fe86a' : '#ffd76a', 0.12); } catch (e) { /* ignore */ }
   }
 
+  function promptKey() {
+    return (window.__input && window.__input.pad && window.__input.pad()) ? 'LB' : 'E';
+  }
+
   function drawWorldPrompts() {
     const near = stationNear();
     if (near) {
       rect(folkX(near) - 12, FLOOR_Y - 82, 24, 10, 'rgba(6,8,12,0.75)');
-      text('E', folkX(near), FLOOR_Y - 81, 7, '#ffe6a8', 'center');
+      text(promptKey(), folkX(near), FLOOR_Y - 81, 7, '#ffe6a8', 'center');
     }
     if (atExit()) {
       rect(EXIT_X - 12, FLOOR_Y - 148, 24, 10, 'rgba(6,8,12,0.75)');
-      text('E', EXIT_X, FLOOR_Y - 147, 7, '#b6ff9a', 'center');
+      text(promptKey(), EXIT_X, FLOOR_Y - 147, 7, '#b6ff9a', 'center');
     }
   }
 
@@ -1541,10 +1575,10 @@
   function drawHallUI() {
     const g = GAME;
     const touch = (typeof TOUCH_UI !== 'undefined' && TOUCH_UI);
-    const use = touch ? 'USE' : 'E';
+    const use = touch ? 'USE' : promptKey();
     const near = stationNear();
     let prompt = '';
-    if (talk) prompt = (touch ? 'TAP USE' : 'ENTER') + '  ·  SAY MORE';
+    if (talk) prompt = (touch ? 'TAP USE' : hvKey('enter')) + '  ·  SAY MORE';
     else if (atExit()) prompt = use + '  ·  ' + (returnState ? 'RETURN TO THE GAME' : 'LEAVE THE KEEP');
     else if (near) prompt = use + '  ·  TALK TO ' + FOLK[near.id].name;
     if (prompt) {
@@ -1564,12 +1598,15 @@
     rect(18, H - 22, W - 36, 1, 'rgba(120,132,156,0.2)');
     const hint = returnState
       ? ('ESC RETURNS TO LEVEL ' + ((g.levelIndex | 0) + 1) + '  ·  THE DOOR OUT IS AT THE FAR END')
-      : (touch ? 'WALK WITH THE PADS  ·  TAP USE AT A KEEPER' : 'A / D WALK   E TALK   ESC LEAVE');
+      : (touch ? 'WALK WITH THE PADS  ·  TAP USE AT A KEEPER'
+        : (window.__input && window.__input.pad && window.__input.pad())
+          ? 'D-PAD WALK   LB TALK   Y RENAME   B LEAVE'
+          : 'A / D WALK   E TALK   ESC LEAVE');
     text(hint, 18, H - 15, 6, returnState ? '#ffd76a' : '#6f7a90');
 
     rect(NAME_BTN.x, NAME_BTN.y, NAME_BTN.w, NAME_BTN.h, 'rgba(143,216,255,0.10)');
     rect(NAME_BTN.x, NAME_BTN.y, NAME_BTN.w, 1, 'rgba(143,216,255,0.5)');
-    text('NAME  N', NAME_BTN.x + NAME_BTN.w / 2, NAME_BTN.y + 5, 6, '#8fd8ff', 'center');
+    text((window.__input && window.__input.pad && window.__input.pad()) ? 'NAME  Y' : 'NAME  N', NAME_BTN.x + NAME_BTN.w / 2, NAME_BTN.y + 5, 6, '#8fd8ff', 'center');
     if (returnState) {
       rect(RETURN_BTN.x, RETURN_BTN.y, RETURN_BTN.w, RETURN_BTN.h, 'rgba(159,232,106,0.16)');
       rect(RETURN_BTN.x, RETURN_BTN.y, RETURN_BTN.w, 1, 'rgba(159,232,106,0.75)');
@@ -1577,7 +1614,7 @@
     } else {
       rect(RETURN_BTN.x, RETURN_BTN.y, RETURN_BTN.w, RETURN_BTN.h, 'rgba(232,189,99,0.12)');
       rect(RETURN_BTN.x, RETURN_BTN.y, RETURN_BTN.w, 1, 'rgba(232,189,99,0.5)');
-      text('LEAVE THE KEEP  ESC', RETURN_BTN.x + RETURN_BTN.w / 2, RETURN_BTN.y + 5, 6, '#e8bd63', 'center');
+      text('LEAVE THE KEEP  ' + hvKey('back'), RETURN_BTN.x + RETURN_BTN.w / 2, RETURN_BTN.y + 5, 6, '#e8bd63', 'center');
     }
 
     if (noticeT > 0 && notice) {
@@ -2038,7 +2075,9 @@
 
     if (vaultMsgT > 0 && vaultMsg) text(vaultMsg, P.x + P.w / 2, P.y + 240, 7, '#ffd76a', 'center');
     else text('TYPE A NUMBER, THEN CONFIRM. NOTHING LEAVES WITHOUT YOUR WORD.', P.x + 18, P.y + 240, 6, '#5f6879');
-    text('ENTER  ·  CONFIRM     D / W  ·  MODE     [ ]  ·  KNIGHT', P.x + 18, P.y + 254, 6, '#8b93a6');
+    const padOn = !!(window.__input && window.__input.pad && window.__input.pad());
+    text(padOn ? 'A CONFIRM · Y MODE · X ALL · D-PAD AMOUNT · LB/RB 100'
+      : 'ENTER  ·  CONFIRM     D / W  ·  MODE     [ ]  ·  KNIGHT', P.x + 18, P.y + 254, 6, '#8b93a6');
     text('GOLD IN THE VAULT IS NEVER LOST TO DEATH OR NG+.', P.x + 18, P.y + 266, 6, '#7fd2a0');
   }
 

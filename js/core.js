@@ -125,6 +125,21 @@ function endFrameInput() {
   mouse.wheel = 0;
 }
 
+// The words on a button prompt. A pad in hand shows A, B, LB and so on; the
+// keyboard shows the keys the player bound. js/gamepad.js answers this.
+function hvKey(id) {
+  if (window.__input && typeof window.__input.key === 'function') return window.__input.key(id);
+  if (id === 'back' || id === 'cancel' || id === 'b') return 'ESC';
+  if (id === 'interact') return 'E';
+  if (id === 'build') return 'TAB';
+  if (id === 'pause') return 'ESC';
+  if (id === 'tabs' || id === 'leftright') return 'LEFT / RIGHT';
+  if (id === 'updown') return 'UP / DOWN';
+  if (id === 'view') return 'TAB';
+  if (id === 'start') return 'ESC';
+  return 'ENTER';
+}
+
 // ---------------- draw ----------------
 function rect(x, y, w, h, c) {
   ctx.fillStyle = c;

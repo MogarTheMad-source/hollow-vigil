@@ -12,6 +12,7 @@
     { id: 'play', label: 'PLAY' },
     { id: 'keep', label: 'THE KEEP' },
     { id: 'continue', label: 'CONTINUE' },
+    { id: 'coop', label: 'CO-OP' },
     { id: 'journal', label: 'JOURNAL' },
     { id: 'knight', label: 'KNIGHT' },
     { id: 'controls', label: 'CONTROLS' }
@@ -97,6 +98,14 @@
       }
       return;
     }
+    if (id === 'coop') {
+      page = null;
+      if (window.__coop && window.__coop.open) { window.__coop.open(); say('cast'); return; }
+      notice = 'CO-OP IS NOT READY';
+      noticeT = 2.6;
+      say('miss');
+      return;
+    }
     if (id === 'journal') {
       if (window.__journal) window.__journal.open();
       return;
@@ -130,6 +139,8 @@
   // ---------------------------------------------------------------- input
   function handleInput() {
     const g = GAME;
+    // the co-op panel has its own focus ring, pad or keys
+    if (window.__coop && window.__coop.panelOpen) return;
     if (page) {
       if (page === 'knight' && knightInput()) return;
       if (just.ArrowLeft) { nextPage(-1); return; }
@@ -185,12 +196,14 @@
       if (MENU[i].id === 'play') tag = 'START';
       else if (MENU[i].id === 'keep') { tag = 'HOME'; tagColor = '#e8bd63'; }
       else if (MENU[i].id === 'continue') { tag = hasSave ? 'LOAD' : 'NO SAVE'; tagColor = hasSave ? '#7fd2a0' : '#4a5266'; }
+      else if (MENU[i].id === 'coop') { tag = 'FRIEND'; tagColor = '#a8ecff'; }
       else if (MENU[i].id === 'journal') tag = 'BOOK';
       else if (MENU[i].id === 'knight') tag = 'CUSTOM';
       if (tag) text(tag, MX + MW - 18, ry + 1, 6, on && tagColor === '#4a5266' ? '#8b93a6' : tagColor, 'right');
     }
 
-    text(TOUCH ? 'TAP A ROW TO OPEN' : 'UP / DOWN PICK  ·  ENTER OPEN',
+    const padOn = !!(window.__input && window.__input.pad && window.__input.pad());
+    text(TOUCH ? 'TAP A ROW TO OPEN' : padOn ? 'D-PAD PICK  ·  A OPEN' : 'UP / DOWN PICK  ·  ENTER OPEN',
       MX + MW / 2, MY + MH - 20, 7, '#7b8497', 'center');
     if (noticeT > 0) text(notice, MX + MW / 2, MY + MH - 9, 6, '#ffd76a', 'center');
     else if (!TOUCH) text('W / S AND THE PAD WORK TOO', MX + MW / 2, MY + MH - 9, 7, '#4a5266', 'center');

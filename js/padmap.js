@@ -108,8 +108,10 @@
     const pad = (window.__pad && window.__pad.state) ? window.__pad.state : null;
 
     if (waiting) {
-      if (just.Escape) { waiting = false; waitingDenied(); return; }
+      // B always cancels the pick; the other buttons are the new binding
+      if (just.Escape || tapPad(1)) { waiting = false; waitingDenied(); prevBtn = now; return; }
       for (let i = 0; i <= MAX_BTN; i++) {
+        if (i === 1) continue;
         if (tapPad(i)) {
           setBind(ACTIONS[sel].id, i);
           waiting = false;
@@ -146,6 +148,13 @@
         return;
       }
     }
+    // a pad picks the row with A, then the next button becomes that action
+    if (tapPad(0)) {
+      waiting = true;
+      try { sfx('cast'); } catch (e) { /* no audio */ }
+      prevBtn = now;
+      return;
+    }
     if (just.Enter || just.Space) {
       waiting = true;
       try { sfx('cast'); } catch (e) { /* no audio */ }
@@ -181,7 +190,7 @@
     text('CONTROLLER', W / 2, PY + 10, 22, '#f0cd7c', 'center');
     rect(PX + 20, PY + 40, PW - 40, 1, 'rgba(232,189,99,0.3)');
     const live = !!(window.__pad && __pad.connected);
-    text(live ? 'CLICK A ROW, THEN PRESS A PAD BUTTON' : 'NO PAD FOUND  ·  PLUG IN AN XBOX CONTROLLER',
+    text(live ? 'D-PAD PICK A ROW  ·  A  ·  THEN THE BUTTON YOU WANT' : 'NO PAD FOUND  ·  PLUG IN AN XBOX CONTROLLER',
       W / 2, PY + 46, 7, live ? '#8b93a6' : '#d38b7c', 'center');
 
     for (let i = 0; i < ACTIONS.length; i++) {
@@ -212,7 +221,7 @@
     text('ONLY THE PAD, KEYS STAY AS THEY ARE', PX + 262, fy + 1, 7, '#98a2b8');
     text('ESC', PX + 24, fy + 18, 8, '#e8bd63');
     text('BACK', PX + 52, fy + 19, 7, '#98a2b8');
-    text('THE D-PAD ALWAYS MOVES', PX + PW - 24, fy + 19, 7, '#6f7a90', 'right');
+    text('D-PAD MOVES  ·  A PICKS  ·  B BACK', PX + PW - 24, fy + 19, 7, '#6f7a90', 'right');
     text('YOUR PAD BUTTONS ARE SAVED ON THIS COMPUTER', W / 2, PY + PH - 26, 7, '#5f6879', 'center');
   }
 
@@ -236,7 +245,8 @@
     const g = GAME;
     if (g.mode === 'padmap' && g.level) drawPad(g);
     if (!TOUCH_UI && g.mode === 'paused' && g.level) {
-      text('PRESS P FOR PAD BUTTONS', W / 2, 264, 7, '#8b93a6', 'center');
+      const on = !!(window.__input && window.__input.pad && window.__input.pad());
+      text(on ? 'VIEW  ·  PAD BUTTONS' : 'PRESS P FOR PAD BUTTONS', W / 2, 264, 7, '#8b93a6', 'center');
     }
   };
 

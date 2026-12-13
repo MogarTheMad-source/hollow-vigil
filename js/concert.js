@@ -615,8 +615,8 @@
       if (retry <= 0) { retry = 1.2; musicStart(); }
     }
     if (typeof just !== 'undefined') {
-      if (just.BracketLeft) cycleVol(-1);
-      if (just.BracketRight) cycleVol(1);
+      if (just.BracketLeft || just.ArrowLeft) cycleVol(-1);
+      if (just.BracketRight || just.ArrowRight) cycleVol(1);
       if (just.Backquote && !beer) cycleVol(1);
     }
     if (flash > 0) flash = Math.max(0, flash - dt * 3);

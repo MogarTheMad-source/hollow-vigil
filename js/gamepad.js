@@ -87,6 +87,28 @@
   let buildSel = -1;          // armaments row picked with the pad; -1 = not used
   let pauseSel = 0;           // pause screen: index into __pausemenu.options()
   let lastGp = null;          // the pad read this frame, for the mapping screen
+
+  // ---------------------------------------------------------------- device
+  // The last device the player touched. Prompts and the on-screen keyboard
+  // read it, so a pad in hand never sees "PRESS ENTER" on the screen.
+  let lastDevice = 'key';
+  const NAV_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Escape', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD'];
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('keydown', e => {
+      if (e && NAV_KEYS.indexOf(e.code) >= 0) lastDevice = 'key';
+    });
+  }
+
+  function navState() {
+    return {
+      up: tap.up, down: tap.down, left: tap.left, right: tap.right,
+      a: pad.jump, b: pad.roll, x: pad.light, y: pad.cast,
+      lb: pad.prevTab, rb: pad.nextTab, start: pad.pause, view: pad.build,
+      connected: !!connected
+    };
+  }
+  let navUsed = false;
+  function padActive() { return !!connected && lastDevice === 'pad'; }
   let bothHeld = false;       // Y+X together: call the summon
 
   function clear() {
@@ -245,6 +267,10 @@
     }
     bothHeld = both;
 
+    // any pad activity hands the prompts over to the pad
+    if (btn(0) || btn(1) || btn(2) || btn(3) || btn(8) || btn(9) || btn(12) || btn(13) || btn(14) || btn(15) ||
+        Math.abs(ax) > 0.35 || Math.abs(ay) > 0.35) lastDevice = 'pad';
+
     for (let i = 0; i < 16; i++) prev[i] = btn(i);
 
     // menus read these key edges directly
@@ -252,8 +278,8 @@
     const mode = g ? g.mode : '';
     const playing = mode === 'play';
     const padmap = mode === 'padmap';
-    // The item and event tester reads the pad itself, as edges. Writing key
-    // edges as well would deliver every D-pad press twice, on two frames.
+    // the dev menu reads the pad itself, as edges: writing key edges as well
+    // would deliver every D-pad press twice
     const dev = mode === 'dev' && !!(window.__dev && window.__dev.isOpen);
     // the summon panel is a menu of its own: D-pad steps, A picks, RB calls, B closes
     let handedOver = false;
@@ -264,7 +290,9 @@
       if (pad.roll) { window.__summon.closePanel(); handedOver = true; }
       if (pad.nextTab) window.__summon.padSummon(1);
     }
-    if (!playing && !padmap && !dev && !handedOver) {
+    // the on-screen keyboard reads the pad itself: no menu key may leak behind it
+    const typing = !!(window.__padtype && window.__padtype.open);
+    if (!typing && !playing && !padmap && !dev && !handedOver) {
       // the armaments screen picks rows in buildPad, so it gets no up/down here
       if (mode !== 'build') {
         if (tap.up) just.ArrowUp = true;
@@ -275,7 +303,7 @@
       if (pad.prevTab) just.ArrowLeft = true;
       if (pad.nextTab) just.ArrowRight = true;
     }
-    if (!playing && !padmap && !dev && !handedOver && mode !== 'paused') {
+    if (!typing && !playing && !padmap && !dev && !handedOver && mode !== 'paused') {
       // A picks, B backs out of the open menu
       if (pad.jump) just.Enter = true;
       if (pad.roll) just.Escape = true;
@@ -285,10 +313,28 @@
       const n = (pm && pm.options) ? Math.max(1, pm.options().length) : 2;
       if (pauseSel >= n) pauseSel = 0;
       if (tap.up || tap.down) pauseSel = (pauseSel + 1) % n;
+      // Y opens the five save files, the same door the L key opens
+      if (pad.cast && window.__save && window.__save.openSlots) window.__save.openSlots();
+      // VIEW opens the controller map, the same door the P key opens. The
+      // screen loads after this file, so open it here instead of leaving a
+      // key edge for a wrapper that has already run this frame.
+      if (pad.build && window.__padmap) {
+        if (window.__padmap.open) window.__padmap.open();
+        just.KeyP = true;
+      }
     }
     if (mode === 'padmap') {
-      if (pad.pause) just.Escape = true;
+      // B cancels a pending binding inside the screen; otherwise it leaves
+      const pm = window.__padmap;
+      if (pad.pause || (pad.roll && pm && !pm.waiting)) { if (pm && pm.close) pm.close(); }
+      if (pad.roll) just.Escape = true;
     }
+    if (mode === 'slots') {
+      // X starts a new run in the slot, Y asks to delete it
+      if (pad.light) just.KeyN = true;
+      if (pad.cast) just.KeyD = true;
+    }
+    if (mode === 'keep' && pad.cast) just.KeyN = true;   // Y renames the knight
   }
 
   // ---- armaments screen: pick a row and equip it without a mouse
@@ -318,7 +364,11 @@
       const rows = typeof hvBuildList === 'function' ? hvBuildList(g) : g.run.inventory.slice(0, 10);
       const it = rows[buildSel];
       if (it && it.kind === 'key') {
-        g.buildKeySel = it.uid;           // A selects a key item, never spends it
+        // A picks a key item first, a second A uses it on purpose
+        if (g.buildKeySel === it.uid && window.__packs && window.__packs.useKey) {
+          if (window.__packs.useKey(g)) return;
+        }
+        g.buildKeySel = it.uid;
         return;
       }
       if (it && typeof equipItem === 'function') equipItem(g, it);
@@ -397,6 +447,8 @@
   wrap('ability', () => pad.ability);
   wrap('flask', () => pad.flask);
   wrap('interact', () => pad.interact);
+  // LB at a burnt ember buys a flask. It is pad only, so the keys keep K.buy
+  K.padBuy = () => !!pad.interact;
   wrap('build', () => pad.build);
   wrap('pause', () => pad.pause);
 
@@ -521,6 +573,39 @@
     state: padB,
     get connected() { return connectedB; },
     btn: i => { const gp = lastGpB; if (!gp) return false; const b = gp.buttons[i]; return !!(b && (b.pressed || b.value > 0.5)); }
+  };
+
+  // ---------------------------------------------------------------- pad UI
+  // One place for the pad's menu edges and for the words on the screen, so a
+  // pad in hand never reads "PRESS ENTER".
+  window.__input = {
+    pad: padActive,
+    device: () => lastDevice,
+    connected: () => !!connected,
+    nav: navState,
+    // the label for an action, in the language of the device in hand
+    key: (id) => {
+      const on = padActive();
+      switch (id) {
+        case 'enter': case 'confirm': case 'a': return on ? 'A' : 'ENTER';
+        case 'back': case 'cancel': case 'b': return on ? 'B' : 'ESC';
+        case 'updown': return on ? 'D-PAD' : 'UP / DOWN';
+        case 'leftright': return on ? 'D-PAD' : 'LEFT / RIGHT';
+        case 'tabs': return on ? 'LB / RB' : 'LEFT / RIGHT';
+        case 'x': return on ? 'X' : 'DEL';
+        case 'y': return on ? 'Y' : 'ENTER';
+        case 'lb': return on ? 'LB' : '[';
+        case 'rb': return on ? 'RB' : ']';
+        case 'lt': return on ? 'LT' : 'Q';
+        case 'rt': return on ? 'RT' : 'SHIFT';
+        case 'start': return on ? 'MENU' : 'ESC';
+        case 'view': return on ? 'VIEW' : 'TAB';
+        case 'interact': return on ? 'LB' : ((window.__keys && window.__keys.name) ? window.__keys.name(window.__keys.binds.interact) : 'E');
+        case 'build': return on ? 'VIEW' : ((window.__keys && window.__keys.name) ? window.__keys.name(window.__keys.binds.build) : 'TAB');
+        case 'pause': return on ? 'MENU' : ((window.__keys && window.__keys.name) ? window.__keys.name(window.__keys.binds.pause) : 'ESC');
+        default: return on ? 'A' : 'ENTER';
+      }
+    }
   };
 
   window.__pad = {

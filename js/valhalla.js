@@ -662,6 +662,19 @@
     stay: (g) => stay(g || GAME),
     leave: (g) => leave(g || GAME),
     get stage() { return stage; },
+    // the road the knight fell on: a save made in the hall writes this spot,
+    // never the hall's own ground
+    get back() {
+      if (!back) return null;
+      const lv = back.level;
+      return {
+        level: lv, index: back.index, x: back.x, y: back.y,
+        ember: !!(lv && lv.ember && lv.ember.used),
+        chests: ((lv && lv.chests) || []).map(c => !!c.opened),
+        gateOpen: !!(lv && lv.gateOpen),
+        bossDefeated: !!back.bossDefeated
+      };
+    },
     get buff() { return hasBuff(GAME, GAME.player) ? BUFF : 0; },
     has: (g, p) => hasBuff(g || GAME, p || GAME.player),
     grant: (g, p) => setBuff(g || GAME, p || (g || GAME).player, true),

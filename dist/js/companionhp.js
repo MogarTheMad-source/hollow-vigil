@@ -1,555 +1,390 @@
-/* Hollow Vigil: companion health, damage and defeat.
-
-   Every companion that fights has its own health, its own bar and its own
-   defeat. Enemies, bosses, their bolts and the hazards of a level can hurt
-   them; a companion that reaches zero goes down for the rest of that knight's
-   life. When the knight dies and rises, that knight's companions come back.
-
-   Nothing about the fight itself changes. Their damage, aim, attack speed,
-   abilities and AI stay exactly as they were: the health is wrapped around
-   their fight, never inside it. A flask shared with a companion restores some
-   of its health, and the next level brings the body back at the health it had.
-
-   The friends stay in their own files and the creatures stay in the handheld;
-   this file only keeps the books, reads the blows and draws the bars. */
-(function () {
-  'use strict';
-  if (typeof update !== 'function' || typeof damagePlayer !== 'function') return;
-
-  // A companion is tough: it fights beside a knight, not instead of one.
-  const MAX = { dragon: 420, beatrix: 240, doc: 180, chief: 400, finnegan: 120 };
-  const LABEL = { dragon: 'THE DRAGON', beatrix: 'BEATRIX', doc: 'DOC HOLLIDAY', chief: 'MASTER CHIEF', finnegan: 'FINNEGAN' };
-  const TINT = { dragon: '#ff8a3d', beatrix: '#ffd76a', doc: '#d8b06a', chief: '#8fe8ff', finnegan: '#7fe8ff' };
-  const CREATURE_TINT = '#9fe86a';
-  const ORDER = ['dragon', 'beatrix', 'doc', 'chief', 'finnegan'];
-  const DEATH_T = 1.15;        // the body falls, then leaves
-  const MARK_T = 5;            // the mark on the ground after it goes
-  const FLASK_HEAL = 0.25;     // a flask also mends the companion at your side
-
-  const falling = [];          // bodies going down, then their marks
-  let seenRun = null;
-
-  function clamp2(v, a, b) { return v < a ? a : (v > b ? b : v); }
-
-  // the books live on the run, so a defeat lasts until the knight rises.
-  // palWho remembers which knight owns each book, for co-op.
-  function runOf(g) {
-    if (!g || !g.run) return null;
-    const r = g.run;
-    if (!r.palHp || typeof r.palHp !== 'object') r.palHp = {};
-    if (!r.palDown || typeof r.palDown !== 'object') r.palDown = {};
-    if (!r.palWho || typeof r.palWho !== 'object') r.palWho = {};
-    return r;
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="Hollow Vigil" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="theme-color" content="#07080c" />
+<meta name="description" content="Hollow Vigil - a hard souls-like side-scroller. 13 levels, a boss at the end of each. Your gear is never lost." />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<title>Hollow Vigil</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --btn: clamp(58px, 15vmin, 76px);
+    --gap: clamp(18px, 4.2vmin, 26px);
+    --edge: max(14px, env(safe-area-inset-bottom));
+    --side: max(14px, env(safe-area-inset-left));
+    --top: max(8px, env(safe-area-inset-top));
   }
 
-  function downed(id) {
-    const r = runOf(GAME);
-    return !!(r && r.palDown[id]);
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    position: fixed;
+    inset: 0;
+    overscroll-behavior: none;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    background: #05060a;
+    color: #c3cad8;
+    font-family: "Courier New", monospace;
   }
 
-  function record(g, id) {
-    const r = runOf(g);
-    if (!r) return null;
-    return r.palHp[id] || null;
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 18%, #191a24 0%, #05060a 66%);
   }
 
-  function gbApi() { return (typeof window !== 'undefined' && window.__gb) || null; }
-
-  // the knight a companion belongs to: the party layer knows all four
-  function partyPlayer(g, w) {
-    const game = g || GAME;
-    if (!game) return null;
-    const party = window.__party;
-    if (party && party.playerOf) return party.playerOf(game, w);
-    if (w === 1) return game.player || null;
-    return game['p' + w] || null;
-  }
-  function whoOfPlayer(g, p) {
-    if (g && window.__party && window.__party.whoOf) return window.__party.whoOf(g, p);
-    if (g && g.p2 && p === g.p2) return 2;
-    return 1;
+  #frame {
+    position: relative;
+    width: min(100vw, calc(100dvh * 16 / 9));
+    aspect-ratio: 16 / 9;
+    max-height: 100dvh;
+    box-shadow: 0 0 0 1px #0b0d13, 0 20px 60px rgba(0, 0, 0, 0.8);
+    overflow: hidden;
   }
 
-  function alive(who) {
-    const gb = gbApi();
-    if (!gb) return null;
-    const w = Math.max(1, Math.min(4, who | 0));
-    return gb.allyRef ? gb.allyRef(w) : gb.allyOf(w);
-  }
-  function summonApi() { return (typeof window !== 'undefined' && window.__summon) || null; }
-  function inGbWorld() { const gb = gbApi(); return !!(gb && gb.active); }
-
-  // every summon body in the world, for both knights
-  function bodies(g) {
-    const out = [];
-    const s = summonApi();
-    if (s && s.body) {
-      for (const id of ORDER) {
-        const b = s.body(id, 1);
-        if (!b) continue;
-        const e = { id: id, who: 1, body: b, friend: true, label: LABEL[id], tint: TINT[id] };
-        ensureHp(g, e);
-        out.push(e);
-      }
-    }
-    const gb = gbApi();
-    if (gb && (gb.allyRef || gb.allyOf)) {
-      for (const w of [1, 2, 3, 4]) {
-        if (!partyPlayer(g, w)) continue;
-        const a = gb.allyRef ? gb.allyRef(w) : gb.allyOf(w);
-        if (!a) continue;
-        const info = gb.monInfo ? gb.monInfo(a.uid) : null;
-        const e = {
-          id: 'gb:' + a.uid, who: w, body: a, friend: false,
-          label: info ? info.name : 'CREATURE', tint: CREATURE_TINT
-        };
-        ensureHp(g, e);
-        out.push(e);
-      }
-    }
-    return out;
+  #game {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    background: #0a0b10;
+    touch-action: none;
+    cursor: crosshair;
   }
 
-  // a body gets its books the first time it is seen; a returning body keeps them
-  function ensureHp(g, e) {
-    const b = e.body;
-    if (!b || b.chp) return b;
-    const r = runOf(g);
-    if (!r) return b;
-    let rec = r.palHp[e.id];
-    if (!rec || !rec.max) {
-      const have = b.hpMax || b.maxHp || 0;
-      rec = { max: Math.max(1, Math.round(have || (e.friend ? MAX[e.id] : 40))), hp: -1 };
-      r.palHp[e.id] = rec;
-    }
-    if (!(rec.hp >= 0)) rec.hp = rec.max;
-    if (!r.palWho[e.id]) r.palWho[e.id] = e.who || 1;
-    b.chp = true;
-    b.hpMax = rec.max;
-    if (!b.maxHp) b.maxHp = rec.max;
-    b.hp = clamp2(rec.hp, 0, rec.max);
-    b.hurtT = 0;
-    b.invuln = 0.5;               // it has just arrived
-    return b;
+  /* ---------- overlay controls ---------- */
+  .pad {
+    position: absolute;
+    inset: 0;
+    display: none;
+    pointer-events: none;
+    z-index: 12;
+  }
+  body.has-touch[data-mode="play"] .pad { display: block; }
+
+  .cluster {
+    position: absolute;
+    bottom: var(--edge);
+    display: grid;
+    gap: var(--gap);
+    pointer-events: none;
+  }
+  .cluster.left {
+    left: var(--side);
+    grid-auto-flow: column;
+  }
+  .cluster.right {
+    right: max(14px, env(safe-area-inset-right));
+    grid-template-columns: repeat(3, var(--btn));
+    row-gap: calc(var(--gap) * 1.25);
   }
 
-  function boxOf(e) {
-    const b = e.body;
-    if (e.friend) {
-      if (e.id === 'dragon') return { x: b.x, y: b.y - 6, w: 34, h: 30 };
-      if (e.id === 'chief') return { x: b.x, y: b.y, w: b.w || 14, h: b.h || 24 };
-      if (e.id === 'finnegan') return { x: b.x, y: b.y - 2, w: 20, h: 22 };
-      return { x: b.x - 6, y: b.y - 4, w: 20, h: 28 };     // Doc and Beatrix
-    }
-    return { x: b.x - 13, y: b.y - 30, w: 26, h: 26 };
-  }
-
-  // ---------------------------------------------------------------- damage
-  function hurt(g, e, dmg, srcX) {
-    const b = e.body;
-    if (!b || b.dead || b.hp <= 0) return false;
-    if (b.invuln > 0) return false;
-    let n = Math.max(1, Math.round(dmg));
-    // A body with its own shield eats the blow first. Only the shield on that
-    // body changes, so two shielded fighters can never share one pool.
-    if (b.shield > 0 && b.maxShield > 0) {
-      const take = Math.min(b.shield, n);
-      b.shield = Math.max(0, b.shield - take);
-      n -= take;
-      b.shieldFlash = 0.2;
-      b.shieldT = 3.6;
-      b.invuln = 0.18;
-      b.hurtT = 0.12;
-      try {
-        floatText(g, b.x + 8, b.y - 6, '-' + take, '#8fe8ff', 7);
-        spark(g, b.x + 8, b.y + 4, 7, '#8fe8ff', 110, 0.25);
-      } catch (err) { /* no world */ }
-      if (n <= 0) return true;
-    }
-    b.hp = Math.max(0, b.hp - n);
-    b.hurtT = 0.25;
-    b.invuln = 0.18;
-    const rec = record(g, e.id);
-    if (rec) rec.hp = b.hp;
-    try { floatText(g, b.x + 8, b.y - 6, '-' + n, '#ff8a7a', 7); } catch (err) { /* no world */ }
-    try { spark(g, b.x + 8, b.y + 4, 6, e.tint, 90, 0.25); } catch (err) { /* no particles */ }
-    if (b.hp <= 0) fall(g, e);
-    return true;
-  }
-
-  // the body stops fighting at once and leaves after a short fall
-  function fall(g, e) {
-    const b = e.body;
-    if (!b || b.dead) return;
-    b.hp = 0;
-    b.dead = true;
-    freeze(b);
-    const r = runOf(g);
-    if (r) {
-      r.palDown[e.id] = e.who || 1;
-      r.palWho[e.id] = e.who || 1;
-      if (r.palHp[e.id]) r.palHp[e.id].hp = 0;
-    }
-    falling.push({
-      id: e.id, who: e.who, kind: e.friend ? e.id : 'creature',
-      sp: e.friend ? null : b.sp, tint: e.tint, label: e.label,
-      x: b.x + 8, y: b.y + 8, t: DEATH_T, done: false
-    });
-    try {
-      spark(g, b.x + 8, b.y + 2, 18, e.tint, 150, 0.6);
-      floatText(g, b.x + 8, b.y - 18, e.label + ' IS DOWN', '#ff8a7a', 7);
-      sfx('bossdie');
-    } catch (err) { /* no world */ }
-  }
-
-  // a fallen body may not attack, aim, shoot or find a target
-  function freeze(b) {
-    b.cool = 1e9;
-    b.cd = 1e9;
-    b.wind = 0;
-    b.atk = 0;
-    b.aim = 0;
-    b.shootT = 1e9;
-    b.target = null;
-    b.tgt = null;
-  }
-
-  function removeDown(g, d) {
-    if (d.done) return;
-    d.done = true;
-    if (d.kind === 'creature') {
-      const gb = gbApi();
-      if (gb && gb.dismiss) gb.dismiss(d.who);
-    } else {
-      const s = summonApi();
-      if (s && s.dismiss) s.dismiss(d.id, 1, true);
-    }
-    if (g && g.run && g.run.pal === d.id) g.run.pal = '';
-    try { spark(g, d.x, d.y, 12, '#6b7280', 80, 0.7); } catch (err) { /* no particles */ }
-  }
-
-  // ---------------------------------------------------------------- each frame
-  function tick(g, dt) {
-    if (!g || !g.run || !g.level || !g.player || g.mode !== 'play') return;
-    if (inGbWorld()) return;
-    if (seenRun !== g.run) { falling.length = 0; seenRun = g.run; }
-
-    const list = bodies(g);
-    for (const e of list) {
-      const b = e.body;
-      if (!b) continue;
-      if (b.hurtT > 0) b.hurtT -= dt;
-      if (b.invuln > 0) b.invuln -= dt;
-      const rec = record(g, e.id);
-      if (rec) rec.hp = clamp2(b.hp, 0, b.hpMax || rec.max);
-      if (b.hp <= 0) freeze(b);
-    }
-    for (let i = falling.length - 1; i >= 0; i--) {
-      const d = falling[i];
-      d.t -= dt;
-      if (!d.done && d.t <= 0) { d.t = MARK_T; removeDown(g, d); }
-      else if (d.done && d.t <= 0) falling.splice(i, 1);
-    }
-
-    boltsPass(g, list);
-    meleePass(g, list);
-  }
-
-  // enemy bolts and boss rain find a companion in their path
-  function boltsPass(g, list) {
-    const prs = g.projectiles;
-    if (!prs || !list.length) return;
-    for (const pr of prs) {
-      if (!pr || pr.dead || pr.team !== 'enemy') continue;
-      const box = { x: pr.x - pr.r, y: pr.y - pr.r, w: pr.r * 2, h: pr.r * 2 };
-      for (const e of list) {
-        const b = e.body;
-        if (!b || b.dead || b.hp <= 0 || b.invuln > 0) continue;
-        if (!overlap(box, boxOf(e))) continue;
-        hurt(g, e, pr.dmg, pr.x);
-        pr.dead = true;
-        try { spark(g, pr.x, pr.y, 5, pr.color, 90, 0.25); } catch (err) { /* no particles */ }
-        break;
-      }
+  /* portrait: the game band is short, so keep the pad in proportion */
+  @media (orientation: portrait) {
+    :root {
+      --btn: clamp(44px, 11.5vw, 58px);
+      --gap: clamp(12px, 3.2vw, 18px);
     }
   }
 
-  // an enemy or a boss in reach swings at the companion, not only the knight
-  function meleePass(g, list) {
-    if (!list.length) return;
-    const now = g.time;
-    for (const en of g.enemies || []) {
-      if (!en || en.dead) continue;
-      for (const e of list) {
-        const b = e.body;
-        if (!b || b.dead || b.hp <= 0) continue;
-        const reach = { x: en.x - 7, y: en.y - 7, w: en.w + 14, h: en.h + 14 };
-        if (!overlap(reach, boxOf(e))) continue;
-        en.__ch = en.__ch || {};
-        if ((en.__ch[e.id] || 0) > now) continue;
-        en.__ch[e.id] = now + 0.85;
-        hurt(g, e, en.dmg * 0.8, en.x);
-      }
-    }
-    const bs = g.boss;
-    if (!bs || bs.dead) return;
-    for (const e of list) {
-      const b = e.body;
-      if (!b || b.dead || b.hp <= 0) continue;
-      const reach = { x: bs.x - 8, y: bs.y - 8, w: bs.w + 16, h: bs.h + 16 };
-      if (!overlap(reach, boxOf(e))) continue;
-      bs.__ch = bs.__ch || {};
-      if ((bs.__ch[e.id] || 0) > now) continue;
-      bs.__ch[e.id] = now + 1.2;
-      hurt(g, e, bs.dmg * 0.6, bs.x);
-    }
+  .pad button, .hud-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid rgba(200, 215, 240, 0.22);
+    background: rgba(9, 12, 19, 0.55);
+    color: #dfe6f5;
+    font-family: inherit;
+    font-weight: bold;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    pointer-events: auto;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
   }
 
-  // a blow aimed at the knight, close to a companion, catches them both
-  const baseDamage = damagePlayer;
-  let inside = false;
-  damagePlayer = function (g, dmg, srcX, target) {
-    if (inside) return baseDamage(g, dmg, srcX, target);
-    const p = target || (g && g.player);
-    if (!g || !p || !g.run || g.mode !== 'play' || p.dead || p.iframes > 0 ||
-      typeof srcX !== 'number' || !g.level || inGbWorld()) {
-      return baseDamage(g, dmg, srcX, target);
-    }
-    const who = whoOfPlayer(g, p);
-    let best = null;
-    let bd = 76;
-    for (const e of bodies(g)) {
-      const b = e.body;
-      if (e.who !== who || !b || b.dead || b.hp <= 0 || b.invuln > 0) continue;
-      const d = Math.abs((b.x + 8) - srcX);
-      if (d < bd) { bd = d; best = e; }
-    }
-    const pd = Math.abs((p.x + p.w / 2) - srcX);
-    if (best && bd <= pd) {
-      inside = true;
-      hurt(g, best, dmg * 0.7, srcX);
-      inside = false;
-      return baseDamage(g, dmg * 0.35, srcX, target);
-    }
-    return baseDamage(g, dmg, srcX, target);
-  };
+  .pad button {
+    width: var(--btn);
+    height: var(--btn);
+    font-size: calc(var(--btn) * 0.21);
+    letter-spacing: 0.5px;
+    line-height: 1;
+  }
+  .pad button.arrow { font-size: calc(var(--btn) * 0.4); }
+  .pad button.primary {
+    border-color: rgba(232, 189, 99, 0.45);
+    background: rgba(60, 44, 20, 0.55);
+    color: #ffe6b0;
+  }
+  .pad button.pressed,
+  .hud-btn.pressed {
+    background: rgba(232, 189, 99, 0.3);
+    border-color: rgba(232, 189, 99, 0.8);
+    transform: scale(0.94);
+  }
 
-  // the flask the knight drinks also mends the companion at their side
-  if (typeof drinkFlask === 'function') {
-    const baseFlask = drinkFlask;
-    drinkFlask = function (g, p) {
-      const before = g && g.run ? g.run.flasks : 0;
-      const res = baseFlask(g, p);
-      if (!g || !g.run || g.run.flasks >= before) return res;
-      const who = whoOfPlayer(g, p);
-      for (const e of bodies(g)) {
-        if (e.who !== who) continue;
-        const b = e.body;
-        if (!b || b.dead || b.hp <= 0 || b.hp >= b.hpMax) continue;
-        const add = Math.max(4, Math.round(b.hpMax * FLASK_HEAL));
-        b.hp = Math.min(b.hpMax, b.hp + add);
-        const rec = record(g, e.id);
-        if (rec) rec.hp = b.hp;
+  .hud-btn {
+    position: absolute;
+    top: var(--top);
+    height: 38px;
+    padding: 0 13px;
+    font-size: 11px;
+    display: none;
+    z-index: 14;
+    border-radius: 10px;
+  }
+  .hud-btn.pause { right: max(10px, env(safe-area-inset-right)); }
+  .hud-btn.menu { right: calc(max(10px, env(safe-area-inset-right)) + 62px); }
+  .hud-btn.spell { right: calc(max(10px, env(safe-area-inset-right)) + 142px); }
+
+  body.has-touch[data-mode="play"] .hud-btn.spell,
+  body.has-touch[data-mode="play"] .hud-btn.menu,
+  body.has-touch[data-mode="play"] .hud-btn.pause { display: flex; }
+  body.has-touch[data-mode="build"] .hud-btn.menu { display: flex; }
+  body.has-touch[data-mode="paused"] .hud-btn.pause { display: flex; }
+
+  /* sits in the empty band around the game, so it never covers a control */
+  #rotate {
+    position: fixed;
+    top: calc(env(safe-area-inset-top) + 10px);
+    left: 50%;
+    transform: translateX(-50%);
+    display: none;
+    padding: 6px 12px;
+    font-size: 11px;
+    letter-spacing: 1px;
+    color: #8b93a6;
+    background: rgba(8, 10, 16, 0.75);
+    border: 1px solid #232838;
+    border-radius: 999px;
+    z-index: 16;
+    pointer-events: none;
+  }
+  body.has-touch[data-mode="play"] #rotate { display: block; }
+  @media (orientation: landscape) {
+    #rotate { display: none !important; }
+  }
+
+  /* ---------- home screen app ---------- */
+  #install {
+    position: absolute;
+    top: var(--top);
+    left: var(--side);
+    z-index: 15;
+    height: 34px;
+    padding: 0 13px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    color: #ffe6b0;
+    background: rgba(60, 44, 20, 0.62);
+    border: 1px solid rgba(232, 189, 99, 0.55);
+    border-radius: 10px;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    touch-action: manipulation;
+  }
+  #install.show { display: flex; }
+  #install:active { transform: scale(0.95); }
+  /* never sit on top of the health bar while playing */
+  body[data-mode="play"] #install { display: none !important; }
+
+  #hint {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--edge) + 4px);
+    transform: translateX(-50%);
+    max-width: 88%;
+    padding: 7px 12px;
+    font-size: 11px;
+    line-height: 1.4;
+    letter-spacing: 0.5px;
+    text-align: center;
+    color: #cfd6e6;
+    background: rgba(8, 10, 16, 0.88);
+    border: 1px solid #232838;
+    border-radius: 10px;
+    z-index: 17;
+    display: none;
+  }
+  #hint.show { display: block; }
+
+</style>
+</head>
+<body>
+  <div id="frame">
+    <canvas id="game" width="640" height="360" tabindex="0"></canvas>
+
+    <button class="hud-btn spell" id="btn-spell" aria-label="Cycle spell">SPELL</button>
+    <button class="hud-btn menu" id="btn-menu" aria-label="Armaments">MENU</button>
+    <button class="hud-btn pause" id="btn-pause" aria-label="Pause">II</button>
+
+    <div class="pad" aria-hidden="true">
+      <div class="cluster left">
+        <button class="arrow" id="btn-left" aria-label="Move left">&#9664;</button>
+        <button class="arrow" id="btn-right" aria-label="Move right">&#9654;</button>
+      </div>
+      <div class="cluster right">
+        <button id="btn-roll" aria-label="Dodge roll">ROLL</button>
+        <button id="btn-cast" aria-label="Cast spell or shoot">CAST</button>
+        <button id="btn-flask" aria-label="Drink flask">FLASK</button>
+        <button id="btn-jump" aria-label="Jump">JUMP</button>
+        <button class="primary" id="btn-attack" aria-label="Attack">ATTACK</button>
+        <button id="btn-use" aria-label="Interact">USE</button>
+      </div>
+    </div>
+
+    <button id="install" type="button" aria-label="Install Hollow Vigil">&#8681; INSTALL</button>
+    <div id="hint" role="button" tabindex="0">Install: tap Share, then &#8220;Add to Home Screen&#8221;</div>
+  </div>
+
+  <div id="rotate">&#8635; rotate to landscape</div>
+
+  <script src="js/core.js"></script>
+  <script src="js/items.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/entities.js"></script>
+  <script src="js/pit.js"></script>
+  <script src="js/main.js"></script>
+  <script src="js/terrain.js"></script>
+  <script src="js/art.js"></script>
+  <script src="js/art2.js"></script>
+  <script src="js/weaponskin.js"></script>
+  <script src="js/art3.js"></script>
+  <script src="js/itemart.js"></script>
+  <script src="js/packs.js"></script>
+  <script src="js/shop.js"></script>
+  <script src="js/bosshud.js"></script>
+  <script src="js/touch.js"></script>
+  <script src="js/keymap.js"></script>
+  <script src="js/menu.js"></script>
+  <script src="js/runs.js"></script>
+  <script src="js/theme.js"></script>
+  <script src="js/pc.js"></script>
+  <script src="js/gamepad.js"></script>
+  <script src="js/rift.js"></script>
+  <script src="js/past.js"></script>
+  <script src="js/firearms.js"></script>
+  <script src="js/terminator.js"></script>
+  <script src="js/backdrops.js"></script>
+  <script src="js/spells.js"></script>
+  <script src="js/heaven.js"></script>
+  <script src="js/valhalla.js"></script>
+  <script src="js/quips.js"></script>
+  <script src="js/helmets.js"></script>
+  <script src="js/name.js"></script>
+  <script src="js/save.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="js/coop.js"></script>
+  <script src="js/party4.js"></script>
+  <script src="js/hazards.js"></script>
+  <script src="js/summon.js"></script>
+  <script src="js/companionhp.js"></script>
+  <script src="js/devmenu.js"></script>
+  <script src="js/eventtest.js"></script>
+  <script src="js/padtype.js"></script>
+  <script>
+    // The event diagnostic must wrap every event module, and those modules are
+    // added after the page is parsed: it loads last, when the page is ready.
+    (function () {
+      function add() {
         try {
-          floatText(g, b.x + 8, b.y - 12, '+' + add, '#7fd2a0', 7);
-          spark(g, b.x + 8, b.y + 2, 8, '#7fd2a0', 70, 0.4);
-        } catch (err) { /* no world */ }
+          if (document.querySelector('script[src="js/eventdiag.js"]')) return;
+          var s = document.createElement('script');
+          s.src = 'js/eventdiag.js';
+          document.body.appendChild(s);
+        } catch (e) { /* no page */ }
       }
-      return res;
-    };
-  }
+      if (document.readyState === 'complete') add();
+      else window.addEventListener('load', add);
+    })();
+  </script>
 
-  // ---------------------------------------------------------------- drawing
-  // The small three-pixel bar every companion wears above its body. Bigfoot
-  // borrows this same function, so his bar has the same size and look.
-  function drawMiniBar(x, y, w, f, tint) {
-    const col = f > 0.55 ? '#7fd2a0' : f > 0.28 ? '#e8bd63' : '#e0604a';
-    rect(x - 1, y - 1, w + 2, 5, 'rgba(6,9,14,0.78)');
-    rect(x - 1, y - 1, w + 2, 1, tint);                 // the knight's own colour
-    rect(x, y, w, 3, '#1b2029');
-    rect(x, y, Math.max(0, w * f), 3, col);
-    if (f > 0)       rect(x, y, Math.max(0, w * f), 1, 'rgba(255,255,255,0.35)');
-    for (let i = 1; i < 4; i++) rect(x + Math.round(w * i / 4), y, 1, 3, 'rgba(6,9,14,0.55)');
-  }
+  <script>
+    // Home screen app: install button, iPhone hint, offline cache.
+    (function () {
+      var installBtn = document.getElementById('install');
+      var hint = document.getElementById('hint');
+      var installPrompt = null;
 
-  function drawBars(g) {
-    for (const e of bodies(g)) {
-      const b = e.body;
-      if (!b || b.dead || b.hp <= 0 || !b.hpMax) continue;
-      const w = e.friend ? (e.id === 'dragon' ? 40 : 26) : 22;
-      const yOff = e.friend ? (e.id === 'dragon' ? -12 : (e.id === 'chief' ? -32 : -40)) : -42;
-      // the world pass has ended, so this is the screen, not the field
-      const x = Math.round(b.x - g.cam.x);
-      const y = Math.round(b.y + yOff);
-      if (x < -60 || x > W + 60) continue;
-      const f = clamp2(b.hp / b.hpMax, 0, 1);
-      drawMiniBar(x, y, w, f, e.tint);
-      // a shielded body shows its shield as a thin bright line above the health
-      if (b.shield > 0 && b.maxShield > 0) {
-        const sf = clamp2(b.shield / b.maxShield, 0, 1);
-        rect(x - 1, y - 4, w + 2, 3, 'rgba(6,9,14,0.78)');
-        rect(x, y - 3, Math.max(0, w * sf), 2, '#8fe8ff');
-        if (b.shieldFlash > 0) rect(x - 1, y - 4, w + 2, 3, 'rgba(143,232,255,0.35)');
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        installPrompt = e;
+        if (installBtn) installBtn.classList.add('show');
+      });
+
+      window.addEventListener('appinstalled', function () {
+        installPrompt = null;
+        if (installBtn) installBtn.classList.remove('show');
+        if (hint) hint.classList.remove('show');
+      });
+
+      if (installBtn) {
+        installBtn.addEventListener('click', function () {
+          if (!installPrompt) return;
+          installPrompt.prompt();
+          installPrompt.userChoice.then(function () {
+            installPrompt = null;
+            installBtn.classList.remove('show');
+          }).catch(function () {});
+        });
       }
-      if (b.hurtT > 0) rect(x - 1, y - 1, w + 2, 5, 'rgba(255,120,90,0.28)');
-    }
-  }
 
-  function drawDown(g) {
-    for (const d of falling) {
-      const x = Math.round(d.x - g.cam.x);
-      const y = Math.round(d.y);
-      if (x < -90 || x > W + 90) continue;
-      if (!d.done) {
-        // a red frame closes in on the body while it goes down
-        const a = 0.5 + 0.35 * Math.abs(Math.sin(g.time * 12));
-        ctx.globalAlpha = a;
-        rect(x - 15, y - 36, 32, 2, '#ff8a7a');
-        rect(x - 15, y - 2, 32, 2, '#ff8a7a');
-        rect(x - 15, y - 36, 2, 36, '#ff8a7a');
-        rect(x + 17, y - 36, 2, 36, '#ff8a7a');
-        ctx.globalAlpha = 1;
-        if (d.kind === 'creature' && d.sp && gbApi() && gbApi().icon) {
-          ctx.globalAlpha = clamp2(d.t / DEATH_T, 0, 1);
-          gbApi().icon(d.sp, x - 13, y - 42, 26);
-          ctx.globalAlpha = 1;
+      function installed() {
+        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+          || window.navigator.standalone === true;
+      }
+
+      // iPhone and iPad have no install prompt: point at the Share sheet, once.
+      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
+      if (hint && ios && !installed()) {
+        var seen = true;
+        try { seen = localStorage.getItem('hv-install-hint') === '1'; } catch (err) {}
+        if (!seen) {
+          setTimeout(function () { hint.classList.add('show'); }, 2500);
+          setTimeout(function () { hint.classList.remove('show'); }, 16000);
+          hint.addEventListener('click', function () {
+            hint.classList.remove('show');
+            try { localStorage.setItem('hv-install-hint', '1'); } catch (err) {}
+          });
         }
-        text('DOWN', x + 2, y - 46, 6, '#ff8a7a', 'center');
-      } else {
-        ctx.globalAlpha = 0.5 * clamp2(d.t / MARK_T, 0, 1);
-        rect(x - 12, y - 3, 26, 3, '#2a2f3a');
-        rect(x - 4, y - 13, 2, 13, d.tint);
-        rect(x - 11, y - 10, 16, 2, d.tint);
-        ctx.globalAlpha = 1;
       }
-    }
-  }
 
-  const baseRender = render;
-  render = function () {
-    baseRender();
-    const g = GAME;
-    if (!g || !g.level || !g.player) return;
-    if (g.mode !== 'play') return;
-    if (inGbWorld()) return;
-    drawBars(g);
-    drawDown(g);
-  };
-
-  const baseUpdate = update;
-  update = function (dt) {
-    baseUpdate(dt);
-    tick(GAME, dt);
-  };
-
-  // ---------------------------------------------------------------- API
-  function info(id) {
-    const r = runOf(GAME);
-    if (!r) return null;
-    const rec = r.palHp[id];
-    if (!rec) return null;
-    return { hp: Math.round(rec.hp), max: rec.max, down: !!r.palDown[id] };
-  }
-
-  function ko(id) {
-    const g = GAME;
-    const r = runOf(g);
-    if (!r) return false;
-    const rec = r.palHp[id] || (r.palHp[id] = { max: MAX[id] || 40, hp: 0 });
-    rec.hp = 0;
-    let who = r.palWho[id] || 1;
-    for (const e of bodies(g)) if (e.id === id) who = e.who || who;
-    r.palWho[id] = who;
-    r.palDown[id] = who;
-    let hitOne = false;
-    for (const e of bodies(g)) {
-      if (e.id !== id) continue;
-      e.body.invuln = 0;
-      fall(g, e);
-      hitOne = true;
-    }
-    return hitOne || true;
-  }
-
-  window.__companion = {
-    ORDER: ORDER.slice(),
-    // the shared companion bar, for an ally outside this list (Bigfoot)
-    bar: drawMiniBar,
-    MAX: Object.assign({}, MAX),
-    label: id => LABEL[id] || id,
-    tint: id => TINT[id] || CREATURE_TINT,
-    list: () => bodies(GAME).map(e => ({
-      id: e.id, who: e.who, label: e.label,
-      hp: Math.round(e.body.hp), max: e.body.hpMax,
-      down: downed(e.id)
-    })),
-    info: info,
-    hp: id => { const i = info(id); return i ? i.hp : 0; },
-    maxHp: id => { const i = info(id); return i ? i.max : 0; },
-    down: id => downed(id),
-    // developer testing: the arrival shield never blocks a test hit
-    hurt: (id, n, who) => {
-      for (const e of bodies(GAME)) {
-        if (e.id !== id) continue;
-        if (who && e.who !== who) continue;
-        e.body.invuln = 0;
-        return hurt(GAME, e, n === undefined ? 20 : n, e.body.x);
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('sw.js').catch(function () {});
+        });
       }
-      return false;
-    },
-    ko: ko,
-    koCreature: who => {
-      const a = alive(who);
-      if (!a) return false;
-      return ko('gb:' + a.uid);
-    },
-    heal: (id, n) => {
-      const r = runOf(GAME);
-      if (!r || !r.palHp[id]) return false;
-      const rec = r.palHp[id];
-      rec.hp = Math.min(rec.max, rec.hp + (n || Math.round(rec.max * FLASK_HEAL)));
-      for (const e of bodies(GAME)) if (e.id === id && !e.body.dead) e.body.hp = rec.hp;
-      return true;
-    },
-    healAll: () => {
-      const r = runOf(GAME);
-      if (!r) return false;
-      for (const id of Object.keys(r.palHp)) r.palHp[id].hp = r.palHp[id].max;
-      for (const e of bodies(GAME)) if (!e.body.dead) e.body.hp = e.body.hpMax;
-      return true;
-    },
-    reset: () => {
-      const r = runOf(GAME);
-      falling.length = 0;
-      if (!r) return false;
-      r.palHp = {};
-      r.palDown = {};
-      r.palWho = {};
-      return true;
-    },
-    // a knight who rises gets every summon of that knight back, at full
-    // health, with the permanent unlock untouched
-    revive: who => {
-      const r = runOf(GAME);
-      if (!r) return 0;
-      const w = Math.max(1, Math.min(4, who | 0 || 1));
-      let n = 0;
-      for (const id of Object.keys(r.palDown)) {
-        if (!r.palDown[id]) continue;
-        if ((r.palWho[id] || 1) !== w) continue;
-        delete r.palDown[id];
-        delete r.palHp[id];            // a fresh body comes back at full health
-        delete r.palWho[id];
-        n++;
-      }
-      return n;
-    },
-    // the same recovery, asked with a knight body instead of a number
-    reviveKnight: (g, p) => {
-      if (!p) return 0;
-      const who = whoOfPlayer(g || GAME, p);
-      return window.__companion.revive(who);
-    },
-    get falling() { return falling.map(d => ({ id: d.id, t: d.t, done: d.done })); }
-  };
-})();
+    })();
+  </script>
+</body>
+</html>

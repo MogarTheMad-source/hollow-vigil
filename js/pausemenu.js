@@ -8,6 +8,7 @@
   const BOX = { x: 82, y: 288, w: 150, h: 20 };
   const GB = { x: 240, y: 288, w: 170, h: 20 };
   const KEEP = { x: 82, y: 260, w: 150, h: 20 };
+  const SLOTS = { x: 240, y: 260, w: 170, h: 20 };
 
   function inBox(x, y, b) {
     const r = b || BOX;
@@ -18,6 +19,11 @@
   function gbOpen() {
     const gb = window.__gb;
     return !!(gb && gb.travel);
+  }
+
+  function toSlots() {
+    if (!window.__save || !window.__save.openSlots) return false;
+    return !!window.__save.openSlots();
   }
 
   function toGameBoy(g) {
@@ -89,6 +95,10 @@
         endFrameInput();
         return;
       }
+      const tapSlots = typeof mouse !== 'undefined' && mouse.justDown && inBox(mouse.x, mouse.y, SLOTS);
+      if (just.KeyL || tapSlots) {
+        if (window.__save && window.__save.openSlots) { window.__save.openSlots(); endFrameInput(); return; }
+      }
     }
     baseUpdate(dt);
   };
@@ -124,12 +134,22 @@
       : on ? travel : 'K  ·  ' + travel,
       on ? KEEP.x + KEEP.w / 2 : KEEP.x + 10, KEEP.y + 6, party > 1 ? 6 : 7,
       open ? '#8fd8ff' : '#6f7a90', on ? 'center' : 'left');
+
+    // five save files, without a keyboard
+    const padOn = !!(window.__input && window.__input.pad && window.__input.pad());
+    rect(SLOTS.x, SLOTS.y, SLOTS.w, SLOTS.h, 'rgba(232,189,99,0.10)');
+    rect(SLOTS.x, SLOTS.y, SLOTS.w, 1, 'rgba(232,189,99,0.45)');
+    text((padOn ? 'Y' : 'L') + '  ·  SAVE FILES',
+      TOUCH_UI ? SLOTS.x + SLOTS.w / 2 : SLOTS.x + 10, SLOTS.y + 6, 7, '#e8bd63',
+      TOUCH_UI ? 'center' : 'left');
   };
 
   window.__pausemenu = {
     get box() { return { x: BOX.x, y: BOX.y, w: BOX.w, h: BOX.h }; },
     get gbBox() { return gbOpen() ? { x: GB.x, y: GB.y, w: GB.w, h: GB.h } : null; },
     get keepBox() { return { x: KEEP.x, y: KEEP.y, w: KEEP.w, h: KEEP.h }; },
+    get slotsBox() { return { x: SLOTS.x, y: SLOTS.y, w: SLOTS.w, h: SLOTS.h }; },
+    slots: toSlots,
     get canGameBoy() { return gbOpen(); },
     get canKeep() { return canKeep(GAME); },
     get bossLock() { return bossBusy(GAME); },

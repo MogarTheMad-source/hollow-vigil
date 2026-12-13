@@ -474,7 +474,7 @@ function updatePlay(g, dt) {
   if (g.levelIndex !== lvIndex) return;
   if (g.p2) tryInteract(g, g.p2);
   if (g.levelIndex !== lvIndex) return;
-  if (just.KeyG) buyFlask(g);
+  if (just.KeyG || (g.level.ember.used && K.padBuy && K.padBuy())) buyFlask(g);
 
   checkBossTrigger(g);
 
@@ -643,15 +643,16 @@ function drawPrompts(g) {
   const pcx = p.x + p.w / 2, pcy = p.y + p.h / 2;
   for (const c of g.level.chests) {
     if (!c.opened && Math.abs(c.x - pcx) < 32 && Math.abs(c.y - pcy) < 46) {
-      text('[E] OPEN CHEST', c.x, c.y - 20, 7, '#ffd76a', 'center');
+      text('[' + hvKey('interact') + '] OPEN CHEST', c.x, c.y - 20, 7, '#ffd76a', 'center');
     }
   }
   const em = g.level.ember;
   if (Math.abs(em.x - pcx) < 38 && Math.abs(em.y + 8 - pcy) < 50) {
-    text(em.used ? '[G] BUY FLASK · 25g' : '[E] REST AT EMBER', em.x, em.y - 30, 7, '#ffb35c', 'center');
+    text(em.used ? '[' + (window.__input && __input.pad() ? 'LB' : 'G') + '] BUY FLASK · 25g'
+      : '[' + hvKey('interact') + '] REST AT EMBER', em.x, em.y - 30, 7, '#ffb35c', 'center');
   }
   if (g.level.gateOpen && Math.abs(g.level.gate.x - pcx) < 50) {
-    text('[E] ASCEND', g.level.gate.x, g.level.gate.y - 16, 8, '#ffd76a', 'center');
+    text('[' + hvKey('interact') + '] ASCEND', g.level.gate.x, g.level.gate.y - 16, 8, '#ffd76a', 'center');
   }
 }
 
@@ -794,17 +795,26 @@ function drawTitle(g) {
   text('a 64-bit souls-like side-scroller', W / 2, 152, 9, '#9aa3b2', 'center');
   text('13 levels  ·  13 bosses  ·  every death leaves your gear behind', W / 2, 168, 7, '#6f7a90', 'center');
 
+  const padOn = !!(window.__input && window.__input.pad && window.__input.pad());
+  const kb = (window.__keys && window.__keys.binds) ? window.__keys.binds : null;
+  const kn = (window.__keys && window.__keys.name) ? window.__keys.name : (c => String(c || '').toUpperCase());
   const rows = TOUCH_UI ? [
     ['MOVE', 'arrows', 'JUMP', 'leap'],
     ['ATTACK', 'strike', 'ROLL', 'dodge'],
     ['CAST', 'spell', 'FLASK', 'heal'],
     ['USE', 'chest / ember', 'MENU', 'armaments']
+  ] : padOn ? [
+    ['A', 'jump', 'X', 'light attack'],
+    ['B', 'dodge roll', 'Y', 'cast spell'],
+    ['LB', 'interact', 'RT', 'heavy attack'],
+    ['LT', 'drink flask', 'VIEW', 'armaments'],
+    ['MENU', 'pause', '', '']
   ] : [
-    ['A / D', 'move', 'SPACE', 'jump'],
-    ['J', 'light attack', 'K', 'heavy attack'],
-    ['SHIFT', 'dodge roll', 'F', 'cast spell'],
-    ['Q', 'drink flask', 'E', 'interact'],
-    ['TAB', 'armaments', 'ESC', 'pause']
+    [kb ? kn(kb.left) + ' / ' + kn(kb.right) : 'A / D', 'move', kb ? kn(kb.jump) : 'SPACE', 'jump'],
+    [kb ? kn(kb.light) : 'J', 'light attack', kb ? kn(kb.heavy) : 'K', 'heavy attack'],
+    [kb ? kn(kb.roll) : 'SHIFT', 'dodge roll', kb ? kn(kb.cast) : 'F', 'cast spell'],
+    [kb ? kn(kb.flask) : 'Q', 'drink flask', kb ? kn(kb.interact) : 'E', 'interact'],
+    [kb ? kn(kb.build) : 'TAB', 'armaments', kb ? kn(kb.pause) : 'ESC', 'pause']
   ];
   const px = W / 2 - 150, py = 202;
   panel(px - 16, py - 12, 332, 92);
@@ -817,7 +827,7 @@ function drawTitle(g) {
   }
 
   if (Math.floor(g.time * 2) % 2 === 0) {
-    text(TOUCH_UI ? 'TAP TO BEGIN' : 'PRESS ENTER', W / 2, 316, 11, '#e8bd63', 'center');
+    text(TOUCH_UI ? 'TAP TO BEGIN' : 'PRESS ' + hvKey('enter'), W / 2, 316, 11, '#e8bd63', 'center');
   }
 }
 
@@ -825,6 +835,9 @@ function drawPause(g) {
   rect(0, 0, W, H, 'rgba(4,6,10,0.82)');
   panel(60, 46, W - 120, H - 92);
   text('PAUSED', W / 2, 62, 18, '#e8bd63', 'center');
+  const padOn = !!(window.__input && window.__input.pad && window.__input.pad());
+  const kb = (window.__keys && window.__keys.binds) ? window.__keys.binds : null;
+  const kn = (window.__keys && window.__keys.name) ? window.__keys.name : (c => String(c || '').toUpperCase());
   const lines = TOUCH_UI ? [
     'left pad  move     JUMP  jump      ATTACK  strike',
     'ROLL  dodge        CAST  spell     FLASK  heal',
@@ -832,10 +845,17 @@ function drawPause(g) {
     '',
     'Die and your gear drops where you fall.',
     'Fight back to that spot to reclaim every item.'
+  ] : padOn ? [
+    'D-PAD / STICK  move    A  jump       X  light      RT  heavy',
+    'B  roll         Y  cast         LT  flask      LB  interact',
+    'VIEW  armaments   MENU  resume',
+    '',
+    'Die and your gear drops where you fall.',
+    'Walk back to that spot to reclaim every item — nothing is lost.'
   ] : [
-    'A / D  move      SPACE  jump        J  light      K  heavy',
-    'SHIFT  roll      F  spell         Q  flask      E  interact',
-    'TAB  armaments   ESC  resume',
+    (kb ? kn(kb.left) + ' / ' + kn(kb.right) : 'A / D') + '  move      ' + (kb ? kn(kb.jump) : 'SPACE') + '  jump        ' + (kb ? kn(kb.light) : 'J') + '  light      ' + (kb ? kn(kb.heavy) : 'K') + '  heavy',
+    (kb ? kn(kb.roll) : 'SHIFT') + '  roll      ' + (kb ? kn(kb.cast) : 'F') + '  spell         ' + (kb ? kn(kb.flask) : 'Q') + '  flask      ' + (kb ? kn(kb.interact) : 'E') + '  interact',
+    (kb ? kn(kb.build) : 'TAB') + '  armaments   ' + (kb ? kn(kb.pause) : 'ESC') + '  resume',
     '',
     'Die and your gear drops where you fall.',
     'Walk back to that spot to reclaim every item — nothing is lost.'
@@ -852,7 +872,7 @@ function drawPause(g) {
     }
   }
 
-  text(TOUCH_UI ? 'TAP II TO RESUME' : 'PRESS ESC TO RESUME', W / 2, H - 74, 9, '#e8bd63', 'center');
+  text(TOUCH_UI ? 'TAP II TO RESUME' : 'PRESS ' + hvKey('back') + ' TO RESUME', W / 2, H - 74, 9, '#e8bd63', 'center');
 }
 
 function drawBuild(g) {
@@ -860,7 +880,7 @@ function drawBuild(g) {
   rect(0, 0, W, H, 'rgba(4,6,10,0.86)');
   panel(30, 20, W - 60, H - 40);
   text('ARMAMENTS', 46, 32, 14, '#e8bd63');
-  text('TAB / ESC close  ·  tap or 1-9 equip', W - 46, 36, 7, '#8b93a6', 'right');
+  text(hvKey('build') + ' / ' + hvKey('back') + ' close  ·  ' + hvKey('updown') + ' pick', W - 46, 36, 7, '#8b93a6', 'right');
 
   // equipped
   const slots = [
@@ -947,7 +967,7 @@ function drawDeath(g) {
   }
   text('BOONS KEPT  +' + g.run.boons.dmg + ' DMG  ·  +' + g.run.boons.hp + ' HP', W / 2, 196, 7, '#ffd76a', 'center');
   if (g.deadT > 0.9 && Math.floor(g.time * 2) % 2 === 0) {
-    text(TOUCH_UI ? 'TAP TO RISE AGAIN' : 'PRESS ENTER TO RISE AGAIN', W / 2, 250, 11, '#e8bd63', 'center');
+    text(TOUCH_UI ? 'TAP TO RISE AGAIN' : 'PRESS ' + hvKey('enter') + ' TO RISE AGAIN', W / 2, 250, 11, '#e8bd63', 'center');
   }
 }
 
@@ -969,9 +989,9 @@ function drawWin(g) {
   const ng = (window.__ng && window.__ng.state) ? window.__ng.state() : { level: 0, clears: 0, unlocked: 0 };
   text('Campaigns cleared: ' + ng.clears + '   ·   New Game+ ' + ng.level, W / 2, 248, 8, '#c3cad8', 'center');
   if (window.__ng && window.__ng.canStart()) {
-    text(TOUCH_UI ? 'TAP TO BEGIN NEW GAME+ ' + (ng.level + 1) : 'ENTER  ·  BEGIN NEW GAME+ ' + (ng.level + 1), W / 2, 276, 10, '#ffd76a', 'center');
+    text(TOUCH_UI ? 'TAP TO BEGIN NEW GAME+ ' + (ng.level + 1) : hvKey('enter') + '  ·  BEGIN NEW GAME+ ' + (ng.level + 1), W / 2, 276, 10, '#ffd76a', 'center');
   } else {
-    text(TOUCH_UI ? 'TAP TO RETURN TO THE MENU' : 'PRESS ENTER FOR THE MENU', W / 2, 276, 10, '#e8bd63', 'center');
+    text(TOUCH_UI ? 'TAP TO RETURN TO THE MENU' : 'PRESS ' + hvKey('enter') + ' FOR THE MENU', W / 2, 276, 10, '#e8bd63', 'center');
   }
 }
 

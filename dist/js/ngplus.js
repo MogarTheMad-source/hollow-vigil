@@ -1,357 +1,390 @@
-/* Hollow Vigil: New Game+.
-   Beating the thirteenth boss opens the next cycle. The player chooses it on
-   the victory screen; nothing restarts on its own.
-
-   Every cycle adds 3% boss health and damage, taken from the cycle number when
-   a boss is built. Boss definitions and saved bosses are never changed.
-   Every cycle also adds 0.5 points to each random event roll, up to +3 points.
-
-   The record is one profile key, so the existing save slots keep it with the
-   character: one slot's cycle never touches another slot. Older saves simply
-   have no key and start at New Game+ 0. */
-(function () {
-  'use strict';
-  if (typeof GAME === 'undefined' || typeof startNewGame !== 'function') return;
-
-  const KEY = 'hv-ng-v1';
-  const BONUS_STEP = 0.005;
-  const BONUS_CAP = 0.03;
-
-  function blank() {
-    return { v: 1, level: 0, unlocked: 0, clears: 0, bosses: 0, last: 0, cycleBosses: [] };
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="Hollow Vigil" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="theme-color" content="#07080c" />
+<meta name="description" content="Hollow Vigil - a hard souls-like side-scroller. 13 levels, a boss at the end of each. Your gear is never lost." />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<title>Hollow Vigil</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --btn: clamp(58px, 15vmin, 76px);
+    --gap: clamp(18px, 4.2vmin, 26px);
+    --edge: max(14px, env(safe-area-inset-bottom));
+    --side: max(14px, env(safe-area-inset-left));
+    --top: max(8px, env(safe-area-inset-top));
   }
 
-  function store() {
-    try { return (typeof localStorage !== 'undefined') ? localStorage : null; } catch (e) { return null; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    position: fixed;
+    inset: 0;
+    overscroll-behavior: none;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    background: #05060a;
+    color: #c3cad8;
+    font-family: "Courier New", monospace;
   }
 
-  function readRaw() {
-    const s = store();
-    if (!s) return null;
-    let raw = null;
-    try { raw = s.getItem(KEY); } catch (e) { raw = null; }
-    if (!raw) return null;
-    try { return JSON.parse(raw); } catch (e) { return null; }
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 18%, #191a24 0%, #05060a 66%);
   }
 
-  function norm(d) {
-    const b = blank();
-    if (!d || typeof d !== 'object') return b;
-    b.level = Math.max(0, parseInt(d.level, 10) || 0);
-    b.unlocked = Math.max(b.level, parseInt(d.unlocked, 10) || 0);
-    b.clears = Math.max(0, parseInt(d.clears, 10) || 0);
-    b.bosses = Math.max(0, parseInt(d.bosses, 10) || 0);
-    b.last = Number(d.last) || 0;
-    if (Array.isArray(d.cycleBosses)) {
-      b.cycleBosses = d.cycleBosses.filter(i => Number.isInteger(i) && i >= 0 && i < 13);
+  #frame {
+    position: relative;
+    width: min(100vw, calc(100dvh * 16 / 9));
+    aspect-ratio: 16 / 9;
+    max-height: 100dvh;
+    box-shadow: 0 0 0 1px #0b0d13, 0 20px 60px rgba(0, 0, 0, 0.8);
+    overflow: hidden;
+  }
+
+  #game {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    background: #0a0b10;
+    touch-action: none;
+    cursor: crosshair;
+  }
+
+  /* ---------- overlay controls ---------- */
+  .pad {
+    position: absolute;
+    inset: 0;
+    display: none;
+    pointer-events: none;
+    z-index: 12;
+  }
+  body.has-touch[data-mode="play"] .pad { display: block; }
+
+  .cluster {
+    position: absolute;
+    bottom: var(--edge);
+    display: grid;
+    gap: var(--gap);
+    pointer-events: none;
+  }
+  .cluster.left {
+    left: var(--side);
+    grid-auto-flow: column;
+  }
+  .cluster.right {
+    right: max(14px, env(safe-area-inset-right));
+    grid-template-columns: repeat(3, var(--btn));
+    row-gap: calc(var(--gap) * 1.25);
+  }
+
+  /* portrait: the game band is short, so keep the pad in proportion */
+  @media (orientation: portrait) {
+    :root {
+      --btn: clamp(44px, 11.5vw, 58px);
+      --gap: clamp(12px, 3.2vw, 18px);
     }
-    return b;
   }
 
-  let st = norm(readRaw());
-  // The world cycle belongs to the host. A guest can set this to the host's
-  // cycle for boss scaling while its own `st.level` stays untouched.
-  let world = null;
-
-  function persist() {
-    const s = store();
-    if (!s) return false;
-    try { s.setItem(KEY, JSON.stringify(st)); return true; } catch (e) { return false; }
+  .pad button, .hud-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid rgba(200, 215, 240, 0.22);
+    background: rgba(9, 12, 19, 0.55);
+    color: #dfe6f5;
+    font-family: inherit;
+    font-weight: bold;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    pointer-events: auto;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
   }
 
-  function refresh() { st = norm(readRaw()); world = null; }
-
-  function worldLevel() { return world === null ? st.level : Math.max(0, world | 0); }
-  function setWorldLevel(n) {
-    world = (n === null || n === undefined) ? null : Math.max(0, parseInt(n, 10) || 0);
-    return worldLevel();
+  .pad button {
+    width: var(--btn);
+    height: var(--btn);
+    font-size: calc(var(--btn) * 0.21);
+    letter-spacing: 0.5px;
+    line-height: 1;
+  }
+  .pad button.arrow { font-size: calc(var(--btn) * 0.4); }
+  .pad button.primary {
+    border-color: rgba(232, 189, 99, 0.45);
+    background: rgba(60, 44, 20, 0.55);
+    color: #ffe6b0;
+  }
+  .pad button.pressed,
+  .hud-btn.pressed {
+    background: rgba(232, 189, 99, 0.3);
+    border-color: rgba(232, 189, 99, 0.8);
+    transform: scale(0.94);
   }
 
-  function bonus() { return Math.min(BONUS_CAP, worldLevel() * BONUS_STEP); }
-  function mult() { return Math.pow(1.03, worldLevel()); }
-  function bossTier() { return Math.min(20, worldLevel()); }
-  function bossMoves() {
-    const t = bossTier();
-    const moves = [];
-    if (t >= 5) moves.push('volley');
-    if (t >= 10) moves.push('rain');
-    if (t >= 15) moves.push('sweep');
-    if (t >= 20) moves.push('nova');
-    return moves;
+  .hud-btn {
+    position: absolute;
+    top: var(--top);
+    height: 38px;
+    padding: 0 13px;
+    font-size: 11px;
+    display: none;
+    z-index: 14;
+    border-radius: 10px;
+  }
+  .hud-btn.pause { right: max(10px, env(safe-area-inset-right)); }
+  .hud-btn.menu { right: calc(max(10px, env(safe-area-inset-right)) + 62px); }
+  .hud-btn.spell { right: calc(max(10px, env(safe-area-inset-right)) + 142px); }
+
+  body.has-touch[data-mode="play"] .hud-btn.spell,
+  body.has-touch[data-mode="play"] .hud-btn.menu,
+  body.has-touch[data-mode="play"] .hud-btn.pause { display: flex; }
+  body.has-touch[data-mode="build"] .hud-btn.menu { display: flex; }
+  body.has-touch[data-mode="paused"] .hud-btn.pause { display: flex; }
+
+  /* sits in the empty band around the game, so it never covers a control */
+  #rotate {
+    position: fixed;
+    top: calc(env(safe-area-inset-top) + 10px);
+    left: 50%;
+    transform: translateX(-50%);
+    display: none;
+    padding: 6px 12px;
+    font-size: 11px;
+    letter-spacing: 1px;
+    color: #8b93a6;
+    background: rgba(8, 10, 16, 0.75);
+    border: 1px solid #232838;
+    border-radius: 999px;
+    z-index: 16;
+    pointer-events: none;
+  }
+  body.has-touch[data-mode="play"] #rotate { display: block; }
+  @media (orientation: landscape) {
+    #rotate { display: none !important; }
   }
 
-  function finish(g) {
-    // a second call for the same victory must not count twice
-    if (g && g._ngFinishedAt === st.level) return false;
-    st.clears++;
-    st.unlocked = Math.max(st.unlocked, st.level + 1);
-    st.last = Date.now();
-    if (g) g._ngFinishedAt = st.level;
-    persist();
-    try {
-      if (window.__evd && window.__evd.note) {
-        window.__evd.note('NG+ campaign cleared at cycle ' + st.level +
-          ' — cycle ' + (st.level + 1) + ' unlocked, ' + st.clears + ' clear(s)');
+  /* ---------- home screen app ---------- */
+  #install {
+    position: absolute;
+    top: var(--top);
+    left: var(--side);
+    z-index: 15;
+    height: 34px;
+    padding: 0 13px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    color: #ffe6b0;
+    background: rgba(60, 44, 20, 0.62);
+    border: 1px solid rgba(232, 189, 99, 0.55);
+    border-radius: 10px;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    touch-action: manipulation;
+  }
+  #install.show { display: flex; }
+  #install:active { transform: scale(0.95); }
+  /* never sit on top of the health bar while playing */
+  body[data-mode="play"] #install { display: none !important; }
+
+  #hint {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--edge) + 4px);
+    transform: translateX(-50%);
+    max-width: 88%;
+    padding: 7px 12px;
+    font-size: 11px;
+    line-height: 1.4;
+    letter-spacing: 0.5px;
+    text-align: center;
+    color: #cfd6e6;
+    background: rgba(8, 10, 16, 0.88);
+    border: 1px solid #232838;
+    border-radius: 10px;
+    z-index: 17;
+    display: none;
+  }
+  #hint.show { display: block; }
+
+</style>
+</head>
+<body>
+  <div id="frame">
+    <canvas id="game" width="640" height="360" tabindex="0"></canvas>
+
+    <button class="hud-btn spell" id="btn-spell" aria-label="Cycle spell">SPELL</button>
+    <button class="hud-btn menu" id="btn-menu" aria-label="Armaments">MENU</button>
+    <button class="hud-btn pause" id="btn-pause" aria-label="Pause">II</button>
+
+    <div class="pad" aria-hidden="true">
+      <div class="cluster left">
+        <button class="arrow" id="btn-left" aria-label="Move left">&#9664;</button>
+        <button class="arrow" id="btn-right" aria-label="Move right">&#9654;</button>
+      </div>
+      <div class="cluster right">
+        <button id="btn-roll" aria-label="Dodge roll">ROLL</button>
+        <button id="btn-cast" aria-label="Cast spell or shoot">CAST</button>
+        <button id="btn-flask" aria-label="Drink flask">FLASK</button>
+        <button id="btn-jump" aria-label="Jump">JUMP</button>
+        <button class="primary" id="btn-attack" aria-label="Attack">ATTACK</button>
+        <button id="btn-use" aria-label="Interact">USE</button>
+      </div>
+    </div>
+
+    <button id="install" type="button" aria-label="Install Hollow Vigil">&#8681; INSTALL</button>
+    <div id="hint" role="button" tabindex="0">Install: tap Share, then &#8220;Add to Home Screen&#8221;</div>
+  </div>
+
+  <div id="rotate">&#8635; rotate to landscape</div>
+
+  <script src="js/core.js"></script>
+  <script src="js/items.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/entities.js"></script>
+  <script src="js/pit.js"></script>
+  <script src="js/main.js"></script>
+  <script src="js/terrain.js"></script>
+  <script src="js/art.js"></script>
+  <script src="js/art2.js"></script>
+  <script src="js/weaponskin.js"></script>
+  <script src="js/art3.js"></script>
+  <script src="js/itemart.js"></script>
+  <script src="js/packs.js"></script>
+  <script src="js/shop.js"></script>
+  <script src="js/bosshud.js"></script>
+  <script src="js/touch.js"></script>
+  <script src="js/keymap.js"></script>
+  <script src="js/menu.js"></script>
+  <script src="js/runs.js"></script>
+  <script src="js/theme.js"></script>
+  <script src="js/pc.js"></script>
+  <script src="js/gamepad.js"></script>
+  <script src="js/rift.js"></script>
+  <script src="js/past.js"></script>
+  <script src="js/firearms.js"></script>
+  <script src="js/terminator.js"></script>
+  <script src="js/backdrops.js"></script>
+  <script src="js/spells.js"></script>
+  <script src="js/heaven.js"></script>
+  <script src="js/valhalla.js"></script>
+  <script src="js/quips.js"></script>
+  <script src="js/helmets.js"></script>
+  <script src="js/name.js"></script>
+  <script src="js/save.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="js/coop.js"></script>
+  <script src="js/party4.js"></script>
+  <script src="js/hazards.js"></script>
+  <script src="js/summon.js"></script>
+  <script src="js/companionhp.js"></script>
+  <script src="js/devmenu.js"></script>
+  <script src="js/eventtest.js"></script>
+  <script src="js/padtype.js"></script>
+  <script>
+    // The event diagnostic must wrap every event module, and those modules are
+    // added after the page is parsed: it loads last, when the page is ready.
+    (function () {
+      function add() {
+        try {
+          if (document.querySelector('script[src="js/eventdiag.js"]')) return;
+          var s = document.createElement('script');
+          s.src = 'js/eventdiag.js';
+          document.body.appendChild(s);
+        } catch (e) { /* no page */ }
       }
-    } catch (e) { /* diagnostics are optional */ }
-    return true;
-  }
+      if (document.readyState === 'complete') add();
+      else window.addEventListener('load', add);
+    })();
+  </script>
 
-  function canStart() { return st.unlocked > st.level; }
+  <script>
+    // Home screen app: install button, iPhone hint, offline cache.
+    (function () {
+      var installBtn = document.getElementById('install');
+      var hint = document.getElementById('hint');
+      var installPrompt = null;
 
-  // State that belongs to one adventure, not to the knight. Everything else
-  // in the run is character data and crosses into the next cycle unchanged.
-  const ADVENTURE_KEYS = [
-    'peace', 'bride', 'clover', 'dragon', 'frieza', 'frieza3', 'giant',
-    'mimic', 'pelican', 'pizza', 'rancor', 'kraken', 'wasteland',
-    'secretMap', 'secretRolled', 'steppedOn', 'divineUsed', 'goldBoost',
-    'odinBuff', 'party4', 'palHp', 'palDown', 'summonUid',
-    'pelicanChief', 'pelicanZealot'
-  ];
-  const ADVENTURE_TAIL = /(?:Seen|Done|Beaten|Survived|Wins|Win|Plan|Rolls|Level|Maw|Hoard|Rifle|Weapon|Lost|Met|Fail|Boss)$/;
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        installPrompt = e;
+        if (installBtn) installBtn.classList.add('show');
+      });
 
-  function isAdventureKey(key) {
-    return ADVENTURE_KEYS.indexOf(key) >= 0 || ADVENTURE_TAIL.test(key);
-  }
+      window.addEventListener('appinstalled', function () {
+        installPrompt = null;
+        if (installBtn) installBtn.classList.remove('show');
+        if (hint) hint.classList.remove('show');
+      });
 
-  function carryRun(oldRun, next) {
-    if (!oldRun || typeof oldRun !== 'object') return null;
-    const out = JSON.parse(JSON.stringify(oldRun));
-    for (const key of Object.keys(out)) {
-      if (isAdventureKey(key)) delete out[key];
-    }
-    // gameboy ownership is a key item: keep the marker so a second Game Boy
-    // can never be handed out, while travel stays open as a permanent unlock.
-    out.gbFound = !!(oldRun.gbFound || oldRun.gbTravel);
-    // The cycle is personal. Never let it move backwards, even if the world
-    // was set to a different level by a co-op host.
-    const oldCycle = Math.max(0, parseInt(oldRun.ng, 10) || 0);
-    out.ng = Math.max(oldCycle, Math.max(0, parseInt(next, 10) || 0));
-
-    out.boons = Object.assign({ hp: 0, mana: 0, dmg: 0 }, oldRun.boons || {});
-    out.inventory = Array.isArray(oldRun.inventory) ? out.inventory : [];
-    out.gold = Math.max(0, Math.floor(Number(oldRun.gold) || 0));
-    out.vaultGold = Math.max(0, Math.floor(Number(oldRun.vaultGold) || 0));
-    out.maxFlasks = Math.max(1, parseInt(oldRun.maxFlasks, 10) || 3);
-    out.flasks = Math.min(out.maxFlasks, Math.max(0, Number(oldRun.flasks) || 0));
-    out.spells = Math.max(0, parseInt(oldRun.spells, 10) || 1);
-    if (typeof oldRun.name === 'string') out.name = oldRun.name;
-    out.equipped = out.equipped || { weapon: null, armor: null, relic: null, relics: [] };
-
-    // The copy breaks object identity, so point the loadout at the copied pack
-    // by uid. This is the same rule a reload uses, and it prevents a carried
-    // weapon from being lost when the old object is discarded.
-    const byUid = uid => out.inventory.find(it => it && it.uid === uid) || null;
-    const oldEq = oldRun.equipped || {};
-    const oldRelics = Array.isArray(oldEq.relics) && (oldEq.relics.length > 1 || oldEq.relic)
-      ? oldEq.relics : (oldEq.relic ? [oldEq.relic] : []);
-    let weapon = byUid(oldEq.weapon && oldEq.weapon.uid);
-    let armor = byUid(oldEq.armor && oldEq.armor.uid);
-    if (!weapon) weapon = out.inventory.find(it => it && it.kind === 'weapon') || null;
-    if (!armor) armor = out.inventory.find(it => it && it.kind === 'armor') || null;
-    const relics = [];
-    for (const it of oldRelics) {
-      const copy = byUid(it && it.uid);
-      if (copy && relics.indexOf(copy) < 0) relics.push(copy);
-    }
-    out.equipped = { weapon: weapon, armor: armor, relic: relics[0] || null, relics: relics };
-    if (typeof setEquippedRelics === 'function') setEquippedRelics(out, relics);
-    return out;
-  }
-
-  function start() {
-    const next = st.level + 1;
-    if (st.unlocked < next) return false;
-    const oldRun = GAME && GAME.run;
-    const hp = GAME && GAME.player ? Number(GAME.player.hp) : NaN;
-    const mp = GAME && GAME.player ? Number(GAME.player.mp) : NaN;
-    const flasks = Number(oldRun && oldRun.flasks);
-    st.level = next;
-    st.cycleBosses = [];
-    world = null;
-    persist();
-    window.__ngStart = true;
-    // Hand the cleaned character to the base new-game routine. It will reset
-    // the world and load level one, but it will not replace this run.
-    window.__ngCarry = { run: carryRun(oldRun, next), hp: hp, mp: mp, flasks: flasks };
-    startNewGame();
-    if (window.__ngCarry) window.__ngCarry = null;
-    GAME._ngFinishedAt = null;
-    const g = GAME;
-    g.mode = 'play';
-    g.banner = {
-      text: 'NEW GAME+ ' + next,
-      sub: 'BOSSES +' + ((mult() - 1) * 100).toFixed(1) + '%   ·   EVENTS +' +
-        (bonus() * 100).toFixed(1) + ' POINTS',
-      t: 4.2,
-      color: '#ffd76a'
-    };
-    // lock the carried purse and vault into the slot before the first frame
-    try { if (window.__save && window.__save.saveQuiet) window.__save.saveQuiet(); } catch (e) { /* no save */ }
-    try {
-      if (window.__evd && window.__evd.note) {
-        window.__evd.note('NG+ ' + next + ' started — boss multiplier ' + mult().toFixed(4) +
-          ', event bonus +' + (bonus() * 100).toFixed(1) + ' points');
+      if (installBtn) {
+        installBtn.addEventListener('click', function () {
+          if (!installPrompt) return;
+          installPrompt.prompt();
+          installPrompt.userChoice.then(function () {
+            installPrompt = null;
+            installBtn.classList.remove('show');
+          }).catch(function () {});
+        });
       }
-    } catch (e) { /* diagnostics are optional */ }
-    return true;
-  }
 
-  function setLevel(n) {
-    const v = Math.max(0, parseInt(n, 10) || 0);
-    if (v === st.level) return true;
-    st.level = v;
-    st.unlocked = Math.max(st.unlocked, v);
-    persist();
-    return true;
-  }
+      function installed() {
+        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+          || window.navigator.standalone === true;
+      }
 
-  function reset() {
-    st = blank();
-    world = null;
-    persist();
-  }
-
-  // ---------------------------------------------------------------- hooks
-  // every boss, campaign or event, is built here: one multiplier, no saved stats
-  if (typeof createBoss === 'function') {
-    const baseCreateBoss = createBoss;
-    createBoss = function (def, level) {
-      const b = baseCreateBoss(def, level);
-      if (b) {
-        b.ngTier = bossTier();
-        b.ngMoves = bossMoves();
-        b.ngMoveT = 0;
-        const m = mult();
-        // scale the boss that was just built, so an existing difficulty
-        // tuning is kept and the 3% is added on top of it
-        if (m !== 1) {
-          const hp = Number(b.maxHp);
-          const dmg = Number(b.dmg);
-          if (isFinite(hp) && hp > 0) { b.maxHp = hp * m; b.hp = b.maxHp; }
-          if (isFinite(dmg) && dmg > 0) b.dmg = dmg * m;
+      // iPhone and iPad have no install prompt: point at the Share sheet, once.
+      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
+      if (hint && ios && !installed()) {
+        var seen = true;
+        try { seen = localStorage.getItem('hv-install-hint') === '1'; } catch (err) {}
+        if (!seen) {
+          setTimeout(function () { hint.classList.add('show'); }, 2500);
+          setTimeout(function () { hint.classList.remove('show'); }, 16000);
+          hint.addEventListener('click', function () {
+            hint.classList.remove('show');
+            try { localStorage.setItem('hv-install-hint', '1'); } catch (err) {}
+          });
         }
       }
-      return b;
-    };
-  }
 
-  // Every fifth cycle opens one more boss move. The host's world cycle sets
-  // the tier; a guest keeps its own cycle but sees the host's tier.
-  if (typeof updateBoss === 'function') {
-    const baseUpdateBoss = updateBoss;
-    updateBoss = function (g, b, dt) {
-      const out = baseUpdateBoss.apply(this, arguments);
-      // The thirteen campaign bosses use js/bossevolution.js instead. Their
-      // ngMoves list holds evolved attack ids, not the old generic volley/rain.
-      if (!b || b.dead || b.campaign || !b.ngMoves || !b.ngMoves.length || b.state === 'intro') return out;
-      b.ngMoveT = (b.ngMoveT || 0) + dt;
-      if (b.ngMoveT < 9) return out;
-      b.ngMoveT = 0;
-      try {
-        if (b.ngMoves.indexOf('volley') >= 0 && typeof bossFan === 'function') {
-          bossFan(g, b, 4 + Math.min(4, Math.floor(b.ngTier / 5)), 0.24, 165);
-        }
-        if (b.ngMoves.indexOf('rain') >= 0 && typeof bossRain === 'function') bossRain(g, b);
-      } catch (e) { /* optional in tests */ }
-      return out;
-    };
-  }
-
-  // one count for every boss that falls, campaign or optional
-  if (typeof bossDie === 'function') {
-    const baseBossDie = bossDie;
-    bossDie = function (g, b) {
-      const alive = !!(b && !b.dead);
-      const out = baseBossDie.apply(this, arguments);
-      if (alive && b && b.dead) {
-        st.bosses++;
-        persist();
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('sw.js').catch(function () {});
+        });
       }
-      return out;
-    };
-  }
-
-  // finishing the last level opens the next cycle, but never starts it
-  if (typeof nextLevel === 'function') {
-    const baseNextLevel = nextLevel;
-    nextLevel = function (g) {
-      const last = g && (g.levelIndex + 1 >= LEVEL_TOTAL);
-      const out = baseNextLevel.apply(this, arguments);
-      if (last && g && g.mode === 'win') finish(g);
-      return out;
-    };
-  }
-
-  // a saved run carries its own cycle: an old save has none and stays at 0
-  if (typeof loadLevel === 'function') {
-    const baseLoadLevel = loadLevel;
-    loadLevel = function (i, fresh) {
-      const g = GAME;
-      if (g && g._ngPendingLevel != null) {
-        setLevel(g._ngPendingLevel);
-        if (g.run) g.run.ng = g._ngPendingLevel;
-        g._ngPendingLevel = null;
-      }
-      return baseLoadLevel.apply(this, arguments);
-    };
-  }
-
-  // journal ids that belong to random events, with their base chance. The book
-  // stays the one place discoveries are written; this only reads it.
-  const EVENT_BASE = {
-    ufo: 0.01, hunter: 0.01, sea: 0.01, rancor: 0.01, gameboy: 0.01,
-    wasteland: 0.01, godzilla: 0.01, hell: 0.01, valhalla: 0.01,
-    'kraken-seen': 0.01, 'giant-seen': 0.01, 'pelican-abduct': 0.01,
-    'mimic-stalk': 0.01, 'clover-rainbow': 0.01, 'rancor-pit': 0.01,
-    heaven: 0.005, pirates: 0.10, past: 0.10, rift: 0.15,
-    west: 0.03, hoard: 0.03, secret: 0.45, lunar: 0.00001
-  };
-
-  function eventStats() {
-    const j = (typeof window !== 'undefined') ? window.__journal : null;
-    let seen = 0;
-    let rare = 0;
-    let legendary = 0;
-    if (j && j.has) {
-      for (const id in EVENT_BASE) {
-        let got = false;
-        try { got = !!j.has(id); } catch (e) { got = false; }
-        if (!got) continue;
-        seen++;
-        if (EVENT_BASE[id] <= 0.01) rare++;
-        if (EVENT_BASE[id] <= 0.005) legendary++;
-      }
-    } else if (j && j.counts) {
-      try {
-        const c = j.counts().find(x => x.id === 'events');
-        seen = c ? c.got : 0;
-      } catch (e) { seen = 0; }
-    }
-    return { seen, rare, legendary };
-  }
-
-  window.__ng = {
-    key: KEY,
-    state: () => ({ level: st.level, unlocked: st.unlocked, clears: st.clears, bosses: st.bosses, last: st.last, cycleBosses: st.cycleBosses.slice(), worldLevel: worldLevel(), tier: bossTier(), moves: bossMoves() }),
-    level: () => st.level,
-    worldLevel,
-    setWorldLevel,
-    tier: bossTier,
-    moves: bossMoves,
-    unlocked: () => st.unlocked,
-    clears: () => st.clears,
-    bonus,
-    mult,
-    chance: ngChance,
-    eventStats,
-    canStart,
-    start,
-    setLevel,
-    finish,
-    refresh,
-    reset,
-    bonusStep: BONUS_STEP,
-    bonusCap: BONUS_CAP
-  };
-})();
+    })();
+  </script>
+</body>
+</html>

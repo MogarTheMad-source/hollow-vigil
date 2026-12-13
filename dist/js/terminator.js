@@ -1,334 +1,390 @@
-/* Hollow Vigil: the hunter.
-   One run in a hundred, a machine in a man's shape steps out of the dark.
-   It follows the knight from level to level and it does not tire.
-   Beat it and it drops a sawed-off shotgun. */
-
-(function () {
-  'use strict';
-  if (typeof GAME === 'undefined' || typeof rect !== 'function') return;
-
-  const CHANCE = 0.01;          // one roll for the whole run
-  let hunter = null;            // the machine, while it is in this level
-
-  function say(s) {
-    try { sfx(s); } catch (e) { /* no audio */ }
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="Hollow Vigil" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="theme-color" content="#07080c" />
+<meta name="description" content="Hollow Vigil - a hard souls-like side-scroller. 13 levels, a boss at the end of each. Your gear is never lost." />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<title>Hollow Vigil</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --btn: clamp(58px, 15vmin, 76px);
+    --gap: clamp(18px, 4.2vmin, 26px);
+    --edge: max(14px, env(safe-area-inset-bottom));
+    --side: max(14px, env(safe-area-inset-left));
+    --top: max(8px, env(safe-area-inset-top));
   }
 
-  function banner(t, sub, c) {
-    GAME.banner = { text: t, sub: sub, t: 3.2, color: c || '#cfe2ff' };
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    position: fixed;
+    inset: 0;
+    overscroll-behavior: none;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    background: #05060a;
+    color: #c3cad8;
+    font-family: "Courier New", monospace;
   }
 
-  function makeHunter(g, x) {
-    const lv = g.level;
-    const e = createEnemy('husk', x, lv.groundY, lv.index);
-    e.hunter = true;
-    e.w = 16;
-    e.h = 28;
-    e.hp = e.maxHp = Math.round(560 + lv.index * 55);
-    e.dmg = 26 + lv.index * 1.6;
-    e.speed = 104 + lv.index * 2;
-    e.gold = 200;
-    e.state = 'idle';
-    e.t = 0;
-    e.anim = 0;
-    e.shift = 3;
-    e.jumpCool = 0;
-    e.face = -1;
-    e.x = x;
-    e.y = lv.groundY - e.h;
-    return e;
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 18%, #191a24 0%, #05060a 66%);
   }
 
-  function startHunter(g) {
-    const lv = g.level, p = g.player;
-    if (!lv || !p) return;
-    const x = clamp(p.x + 340, 60, lv.width - 60);
-    const e = makeHunter(g, x);
-    g.enemies.push(e);
-    hunter = e;
-    g.shake = 8;
-    banner('A SILVER MAN', 'IT WALKS THROUGH BULLETS · FIGHT OR RUN', '#cfe2ff');
-    say('boss');
+  #frame {
+    position: relative;
+    width: min(100vw, calc(100dvh * 16 / 9));
+    aspect-ratio: 16 / 9;
+    max-height: 100dvh;
+    box-shadow: 0 0 0 1px #0b0d13, 0 20px 60px rgba(0, 0, 0, 0.8);
+    overflow: hidden;
   }
 
-  function sawedoffItem() {
-    return {
-      uid: ITEM_UID++, kind: 'weapon', rarity: 4, base: 'sawedoff',
-      name: 'Sawed-Off', dmg: 34, spd: 0.55, reach: 1.0
-    };
-  }
-  if (window.__itemDefs) window.__itemDefs.register({
-    id: 'sawedoff', kind: 'weapon', name: 'Sawed-Off', source: 'THE HUNTER',
-    desc: 'The prize of the hunter. Cast now shoots.', make: sawedoffItem
-  });
-
-  function hunterDie(g, e) {
-    hunter = null;
-    const run = g.run;
-    if (!run) return;
-    const gun = sawedoffItem();
-    run.inventory.push(gun);
-    run.equipped.weapon = gun;
-    refreshStats();
-    banner('THE MACHINE STOPS', 'SAWED-OFF TAKEN · CAST NOW SHOOTS', '#ffd76a');
-    say('bossdie');
-    spark(g, e.x + e.w / 2, e.y + e.h / 2, 40, '#cfe2ff', 240, 1.2);
+  #game {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    background: #0a0b10;
+    touch-action: none;
+    cursor: crosshair;
   }
 
-  // ---------------------------------------------------------------- the hunt
-  function wallAhead(g, e) {
-    const x = e.face > 0 ? e.x + e.w + 2 : e.x - 6;
-    for (const p of g.level.plats) {
-      if (p.oneway) continue;
-      if (x > p.x && x < p.x + p.w && e.y + e.h > p.y + 2 && e.y < p.y + p.h) return true;
+  /* ---------- overlay controls ---------- */
+  .pad {
+    position: absolute;
+    inset: 0;
+    display: none;
+    pointer-events: none;
+    z-index: 12;
+  }
+  body.has-touch[data-mode="play"] .pad { display: block; }
+
+  .cluster {
+    position: absolute;
+    bottom: var(--edge);
+    display: grid;
+    gap: var(--gap);
+    pointer-events: none;
+  }
+  .cluster.left {
+    left: var(--side);
+    grid-auto-flow: column;
+  }
+  .cluster.right {
+    right: max(14px, env(safe-area-inset-right));
+    grid-template-columns: repeat(3, var(--btn));
+    row-gap: calc(var(--gap) * 1.25);
+  }
+
+  /* portrait: the game band is short, so keep the pad in proportion */
+  @media (orientation: portrait) {
+    :root {
+      --btn: clamp(44px, 11.5vw, 58px);
+      --gap: clamp(12px, 3.2vw, 18px);
     }
-    return false;
   }
 
-  function hunterAI(g, e, dt) {
-    if (e.iframes > 0) e.iframes -= dt;
-    if (e.hurt > 0) e.hurt -= dt;
-    e.t += dt;
-    e.anim += dt;
-    const p = (typeof nearestPlayer === 'function' ? nearestPlayer(g, e.x) : g.player) || g.player;
-    if (!p) return;
-    const dx = (p.x + p.w / 2) - (e.x + e.w / 2);
-    const dy = (p.y + p.h / 2) - (e.y + e.h / 2);
-    if (Math.abs(dx) > 3) e.face = dx >= 0 ? 1 : -1;
+  .pad button, .hud-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid rgba(200, 215, 240, 0.22);
+    background: rgba(9, 12, 19, 0.55);
+    color: #dfe6f5;
+    font-family: inherit;
+    font-weight: bold;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    pointer-events: auto;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+  }
 
-    if (p.dead) {
-      e.vx = approach(e.vx, 0, 400 * dt);
-    } else if (e.state === 'idle') {
-      e.vx = approach(e.vx, e.face * e.speed, 900 * dt);
-      e.shift -= dt;
-      if (e.shift <= 0 && Math.abs(dx) > 150) {
-        // liquid metal: it does not walk when it can flow
-        e.shift = 5.5;
-        e.state = 'shift';
-        e.t = 0;
-        e.vx = 0;
-        say('cast');
-      } else if (Math.abs(dx) < 30 && Math.abs(dy) < 44) {
-        e.state = 'wind';
-        e.t = 0;
-        e.vx = 0;
-        say('swing');
+  .pad button {
+    width: var(--btn);
+    height: var(--btn);
+    font-size: calc(var(--btn) * 0.21);
+    letter-spacing: 0.5px;
+    line-height: 1;
+  }
+  .pad button.arrow { font-size: calc(var(--btn) * 0.4); }
+  .pad button.primary {
+    border-color: rgba(232, 189, 99, 0.45);
+    background: rgba(60, 44, 20, 0.55);
+    color: #ffe6b0;
+  }
+  .pad button.pressed,
+  .hud-btn.pressed {
+    background: rgba(232, 189, 99, 0.3);
+    border-color: rgba(232, 189, 99, 0.8);
+    transform: scale(0.94);
+  }
+
+  .hud-btn {
+    position: absolute;
+    top: var(--top);
+    height: 38px;
+    padding: 0 13px;
+    font-size: 11px;
+    display: none;
+    z-index: 14;
+    border-radius: 10px;
+  }
+  .hud-btn.pause { right: max(10px, env(safe-area-inset-right)); }
+  .hud-btn.menu { right: calc(max(10px, env(safe-area-inset-right)) + 62px); }
+  .hud-btn.spell { right: calc(max(10px, env(safe-area-inset-right)) + 142px); }
+
+  body.has-touch[data-mode="play"] .hud-btn.spell,
+  body.has-touch[data-mode="play"] .hud-btn.menu,
+  body.has-touch[data-mode="play"] .hud-btn.pause { display: flex; }
+  body.has-touch[data-mode="build"] .hud-btn.menu { display: flex; }
+  body.has-touch[data-mode="paused"] .hud-btn.pause { display: flex; }
+
+  /* sits in the empty band around the game, so it never covers a control */
+  #rotate {
+    position: fixed;
+    top: calc(env(safe-area-inset-top) + 10px);
+    left: 50%;
+    transform: translateX(-50%);
+    display: none;
+    padding: 6px 12px;
+    font-size: 11px;
+    letter-spacing: 1px;
+    color: #8b93a6;
+    background: rgba(8, 10, 16, 0.75);
+    border: 1px solid #232838;
+    border-radius: 999px;
+    z-index: 16;
+    pointer-events: none;
+  }
+  body.has-touch[data-mode="play"] #rotate { display: block; }
+  @media (orientation: landscape) {
+    #rotate { display: none !important; }
+  }
+
+  /* ---------- home screen app ---------- */
+  #install {
+    position: absolute;
+    top: var(--top);
+    left: var(--side);
+    z-index: 15;
+    height: 34px;
+    padding: 0 13px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    color: #ffe6b0;
+    background: rgba(60, 44, 20, 0.62);
+    border: 1px solid rgba(232, 189, 99, 0.55);
+    border-radius: 10px;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    touch-action: manipulation;
+  }
+  #install.show { display: flex; }
+  #install:active { transform: scale(0.95); }
+  /* never sit on top of the health bar while playing */
+  body[data-mode="play"] #install { display: none !important; }
+
+  #hint {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--edge) + 4px);
+    transform: translateX(-50%);
+    max-width: 88%;
+    padding: 7px 12px;
+    font-size: 11px;
+    line-height: 1.4;
+    letter-spacing: 0.5px;
+    text-align: center;
+    color: #cfd6e6;
+    background: rgba(8, 10, 16, 0.88);
+    border: 1px solid #232838;
+    border-radius: 10px;
+    z-index: 17;
+    display: none;
+  }
+  #hint.show { display: block; }
+
+</style>
+</head>
+<body>
+  <div id="frame">
+    <canvas id="game" width="640" height="360" tabindex="0"></canvas>
+
+    <button class="hud-btn spell" id="btn-spell" aria-label="Cycle spell">SPELL</button>
+    <button class="hud-btn menu" id="btn-menu" aria-label="Armaments">MENU</button>
+    <button class="hud-btn pause" id="btn-pause" aria-label="Pause">II</button>
+
+    <div class="pad" aria-hidden="true">
+      <div class="cluster left">
+        <button class="arrow" id="btn-left" aria-label="Move left">&#9664;</button>
+        <button class="arrow" id="btn-right" aria-label="Move right">&#9654;</button>
+      </div>
+      <div class="cluster right">
+        <button id="btn-roll" aria-label="Dodge roll">ROLL</button>
+        <button id="btn-cast" aria-label="Cast spell or shoot">CAST</button>
+        <button id="btn-flask" aria-label="Drink flask">FLASK</button>
+        <button id="btn-jump" aria-label="Jump">JUMP</button>
+        <button class="primary" id="btn-attack" aria-label="Attack">ATTACK</button>
+        <button id="btn-use" aria-label="Interact">USE</button>
+      </div>
+    </div>
+
+    <button id="install" type="button" aria-label="Install Hollow Vigil">&#8681; INSTALL</button>
+    <div id="hint" role="button" tabindex="0">Install: tap Share, then &#8220;Add to Home Screen&#8221;</div>
+  </div>
+
+  <div id="rotate">&#8635; rotate to landscape</div>
+
+  <script src="js/core.js"></script>
+  <script src="js/items.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/entities.js"></script>
+  <script src="js/pit.js"></script>
+  <script src="js/main.js"></script>
+  <script src="js/terrain.js"></script>
+  <script src="js/art.js"></script>
+  <script src="js/art2.js"></script>
+  <script src="js/weaponskin.js"></script>
+  <script src="js/art3.js"></script>
+  <script src="js/itemart.js"></script>
+  <script src="js/packs.js"></script>
+  <script src="js/shop.js"></script>
+  <script src="js/bosshud.js"></script>
+  <script src="js/touch.js"></script>
+  <script src="js/keymap.js"></script>
+  <script src="js/menu.js"></script>
+  <script src="js/runs.js"></script>
+  <script src="js/theme.js"></script>
+  <script src="js/pc.js"></script>
+  <script src="js/gamepad.js"></script>
+  <script src="js/rift.js"></script>
+  <script src="js/past.js"></script>
+  <script src="js/firearms.js"></script>
+  <script src="js/terminator.js"></script>
+  <script src="js/backdrops.js"></script>
+  <script src="js/spells.js"></script>
+  <script src="js/heaven.js"></script>
+  <script src="js/valhalla.js"></script>
+  <script src="js/quips.js"></script>
+  <script src="js/helmets.js"></script>
+  <script src="js/name.js"></script>
+  <script src="js/save.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="js/coop.js"></script>
+  <script src="js/party4.js"></script>
+  <script src="js/hazards.js"></script>
+  <script src="js/summon.js"></script>
+  <script src="js/companionhp.js"></script>
+  <script src="js/devmenu.js"></script>
+  <script src="js/eventtest.js"></script>
+  <script src="js/padtype.js"></script>
+  <script>
+    // The event diagnostic must wrap every event module, and those modules are
+    // added after the page is parsed: it loads last, when the page is ready.
+    (function () {
+      function add() {
+        try {
+          if (document.querySelector('script[src="js/eventdiag.js"]')) return;
+          var s = document.createElement('script');
+          s.src = 'js/eventdiag.js';
+          document.body.appendChild(s);
+        } catch (e) { /* no page */ }
       }
-      e.jumpCool -= dt;
-      if (e.onGround && e.jumpCool <= 0 && (dy < -26 || wallAhead(g, e))) {
-        e.vy = -382;
-        e.jumpCool = 0.75;
+      if (document.readyState === 'complete') add();
+      else window.addEventListener('load', add);
+    })();
+  </script>
+
+  <script>
+    // Home screen app: install button, iPhone hint, offline cache.
+    (function () {
+      var installBtn = document.getElementById('install');
+      var hint = document.getElementById('hint');
+      var installPrompt = null;
+
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        installPrompt = e;
+        if (installBtn) installBtn.classList.add('show');
+      });
+
+      window.addEventListener('appinstalled', function () {
+        installPrompt = null;
+        if (installBtn) installBtn.classList.remove('show');
+        if (hint) hint.classList.remove('show');
+      });
+
+      if (installBtn) {
+        installBtn.addEventListener('click', function () {
+          if (!installPrompt) return;
+          installPrompt.prompt();
+          installPrompt.userChoice.then(function () {
+            installPrompt = null;
+            installBtn.classList.remove('show');
+          }).catch(function () {});
+        });
       }
-    } else if (e.state === 'shift') {
-      e.vx = 0;
-      if (e.t > 0.24) {
-        const side = dx >= 0 ? -1 : 1;
-        e.x = clamp(p.x + side * 66, 20, g.level.width - 40);
-        e.y = p.y - 2;
-        e.vx = 0;
-        e.vy = 0;
-        spark(g, e.x + e.w / 2, e.y + e.h / 2, 16, '#cfe2ff', 150, 0.4);
-        e.state = 'idle';
-        e.t = 0;
+
+      function installed() {
+        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+          || window.navigator.standalone === true;
       }
-    } else if (e.state === 'wind') {
-      e.vx = 0;
-      if (e.t > 0.3) { e.state = 'slash'; e.t = 0; e.fired = false; say('swing'); }
-    } else if (e.state === 'slash') {
-      e.vx = e.face * 270;
-      if (!e.fired && e.t > 0.05) {
-        e.fired = true;
-        const box = e.face > 0
-          ? { x: e.x + e.w - 4, y: e.y + 2, w: 32, h: e.h }
-          : { x: e.x - 28, y: e.y + 2, w: 32, h: e.h };
-        const list = (window.__party && window.__party.alive) ? window.__party.alive(g) : [g.player, g.p2].filter(Boolean);
-        for (const q of list) {
-          if (!q || q.dead || !overlap(box, q)) continue;
-          damagePlayer(g, e.dmg, e.x + e.w / 2, q);
-          spark(g, q.x + q.w / 2, q.y + q.h / 2, 12, '#ff9a6a', 160, 0.35);
+
+      // iPhone and iPad have no install prompt: point at the Share sheet, once.
+      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
+      if (hint && ios && !installed()) {
+        var seen = true;
+        try { seen = localStorage.getItem('hv-install-hint') === '1'; } catch (err) {}
+        if (!seen) {
+          setTimeout(function () { hint.classList.add('show'); }, 2500);
+          setTimeout(function () { hint.classList.remove('show'); }, 16000);
+          hint.addEventListener('click', function () {
+            hint.classList.remove('show');
+            try { localStorage.setItem('hv-install-hint', '1'); } catch (err) {}
+          });
         }
-        g.shake = Math.max(g.shake, 5);
       }
-      if (e.t > 0.22) { e.state = 'rec'; e.t = 0; }
-    } else if (e.state === 'rec') {
-      e.vx = approach(e.vx, 0, 700 * dt);
-      if (e.t > 0.24) { e.state = 'idle'; e.t = 0; }
-    }
 
-    e.vy += GRAV * dt;
-    moveEntity(e, dt, g.level.plats);
-    if (e.x < 20) e.x = 20;
-    if (e.y > g.level.groundY + 240) {
-      // a pit is not the end of it
-      e.x = clamp(p.x + 30, 20, g.level.width - 40);
-      e.y = g.level.groundY - e.h;
-      e.vy = 0;
-      spark(g, e.x + e.w / 2, e.y + e.h / 2, 12, '#cfe2ff', 130, 0.4);
-    }
-  }
-
-  // ---------------------------------------------------------------- art
-  function drawHunter(g, e) {
-    const x = Math.round(e.x), y = Math.round(e.y);
-    const hurt = e.hurt > 0;
-    const shift = e.state === 'shift';
-    const metal = hurt ? '#ffffff' : (shift ? '#eaf4ff' : '#a9b6c4');
-    const metalLit = hurt ? '#ffffff' : '#dfe8f2';
-    const cloth = hurt ? '#ffffff' : '#1b2433';
-    const clothLit = hurt ? '#ffffff' : '#2b3749';
-    const skin = hurt ? '#ffffff' : '#c8a184';
-    const f = e.face > 0;
-    const step = Math.round(Math.sin(e.anim * 10) * 2);
-
-    // liquid-metal shimmer when it moves
-    if (shift) {
-      ctx.globalAlpha = 0.25;
-      rect(x - 6, y - 4, e.w + 12, e.h + 8, '#cfe2ff');
-      ctx.globalAlpha = 1;
-    }
-
-    rect(x + e.w / 2 - 9, y + e.h, 18, 2, 'rgba(0,0,0,0.36)');
-
-    // legs, dark trousers
-    rect(x + 2, y + 20 + step, 5, 8, cloth);
-    rect(x + 9, y + 20 - step, 5, 8, clothLit);
-    rect(x + 1, y + 26 + step, 7, 2, '#10161f');
-    rect(x + 8, y + 26 - step, 7, 2, '#10161f');
-
-    // broad torso, silver shirt
-    rect(x + 1, y + 8, 14, 13, metal);
-    rect(x + 1, y + 8, 14, 2, metalLit);
-    rect(x + 3, y + 15, 10, 2, '#7c8794');
-    rect(x + 1, y + 18, 14, 3, cloth);
-    // belt and badge
-    rect(x + 2, y + 16, 2, 2, '#e8bd63');
-    rect(f ? x + 11 : x + 3, y + 11, 2, 2, '#e8bd63');
-
-    // wide shoulders
-    rect(x - 1, y + 7, 5, 5, metal);
-    rect(x + 12, y + 7, 5, 5, metal);
-    rect(x - 1, y + 7, 5, 1, metalLit);
-    rect(x + 12, y + 7, 5, 1, metalLit);
-
-    // head: square jaw, short hair, black sunglasses
-    rect(x + 4, y, 9, 8, skin);
-    rect(x + 4, y, 9, 2, '#4a3b2e');
-    rect(x + 3, y - 1, 11, 2, '#3b2f25');
-    const eyeX = f ? x + 8 : x + 4;
-    rect(eyeX, y + 3, 5, 2, '#0a0c10');
-    rect(eyeX + 1, y + 3, 1, 1, '#3a4a5c');
-
-    // arm and blade
-    const ax = f ? x + 14 : x - 4;
-    rect(ax, y + 11, 5, 7, metal);
-    if (e.state === 'wind' || e.state === 'slash') {
-      const bx = f ? x + e.w + 2 : x - 12;
-      rect(bx, y + 12, 12, 2, '#e6f0fa');
-    }
-    if (e.state === 'wind') {
-      ctx.globalAlpha = 0.18;
-      rect(x - 4, y - 2, e.w + 8, e.h + 4, '#cfe2ff');
-      ctx.globalAlpha = 1;
-    }
-    if (hurt) {
-      ctx.globalAlpha = 0.35;
-      rect(x, y, e.w, e.h, '#ffffff');
-      ctx.globalAlpha = 1;
-    }
-  }
-
-  // ---------------------------------------------------------------- hooks
-  const baseDrawEnemy = drawEnemy;
-  drawEnemy = function (g, e) {
-    if (e && e.hunter) { drawHunter(g, e); return; }
-    baseDrawEnemy(g, e);
-  };
-
-  const baseUpdateEnemy = updateEnemy;
-  updateEnemy = function (g, e, dt) {
-    if (e && e.hunter) {
-      if (!e.dead) hunterAI(g, e, dt);
-      if (e.dead && !e.rewarded) { e.rewarded = true; hunterDie(g, e); }
-      return;
-    }
-    baseUpdateEnemy(g, e, dt);
-  };
-
-  // it follows the knight from level to level until one of them falls
-  const baseLoadLevel = loadLevel;
-  loadLevel = function (i, fresh) {
-    const carry = (hunter && !hunter.dead) ? hunter : null;
-    hunter = null;
-    baseLoadLevel(i, fresh);
-    const g = GAME;
-    if (!g.run || !g.player) return;
-
-    if (carry) {
-      carry.x = clamp(g.player.x + 220, 60, g.level.width - 60);
-      carry.y = g.level.groundY - carry.h;
-      carry.vx = 0;
-      carry.vy = 0;
-      carry.state = 'idle';
-      carry.t = 0;
-      g.enemies.push(carry);
-      hunter = carry;
-      banner('IT FOLLOWS', 'THE SILVER MAN IS STILL HUNTING', '#cfe2ff');
-      return;
-    }
-
-    const run = g.run;
-    if (!run.hunterPlan) {
-      run.hunterPlan = {
-        hit: Math.random() < ngChance(CHANCE),
-        at: 1 + Math.floor(Math.random() * 12),
-        fired: false
-      };
-    }
-    const plan = run.hunterPlan;
-    if (!plan.hit || plan.fired || i !== plan.at) return;
-    if (g.mode !== 'play') return;
-    // one event at a time: take the next level if a tear is already open
-    if (window.__rift && window.__rift.active) { plan.at = i + 1; return; }
-    if (window.__past && window.__past.active) { plan.at = i + 1; return; }
-    plan.fired = true;
-    startHunter(g);
-  };
-
-  // death ends the hunt; the next level must not carry it
-  const baseUpdate = update;
-  update = function (dt) {
-    const g = GAME;
-    if (hunter && (g.mode === 'dead' || g.mode === 'win')) hunter = null;
-    baseUpdate(dt);
-  };
-
-  const baseRender = render;
-  render = function () {
-    baseRender();
-    const g = GAME;
-    if (!hunter || hunter.dead || g.mode !== 'play') return;
-    const cx = hunter.x + hunter.w / 2 - g.cam.x;
-    if (cx < -140 || cx > W + 140) return;
-    const bw = 84, bx = Math.round(cx - bw / 2), by = Math.round(hunter.y - 16);
-    text('T-1000', Math.round(cx), by - 12, 7, '#cfe2ff', 'center');
-    rect(bx - 1, by - 1, bw + 2, 8, 'rgba(6,8,12,0.85)');
-    rect(bx, by, bw, 6, '#1a2230');
-    rect(bx, by, bw * clamp(hunter.hp / hunter.maxHp, 0, 1), 6, '#9fc6e0');
-  };
-
-  // a new run forgets the machine: it must not follow into a fresh game
-  const baseStartNewGame = startNewGame;
-  startNewGame = function () {
-    hunter = null;
-    baseStartNewGame();
-  };
-
-  window.__hunter = {
-    get active() { return !!hunter; },
-    get state() { return hunter; },
-    get plan() { return GAME.run && GAME.run.hunterPlan; },
-    start: () => startHunter(GAME),
-    leave: () => { if (hunter) hunter.dead = true; hunter = null; },
-    chance: CHANCE
-  };
-})();
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('sw.js').catch(function () {});
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -1,706 +1,390 @@
-/* Hollow Vigil: THE SKELETON BARD.
-
-   A rare guest at a boss fight. One encounter in a hundred, a skeleton in
-   minstrel clothes walks in, finds a corner and reviews the performance.
-
-   He is scenery: no body, no hitbox, no attacks, no place in the boss's target
-   list and no changes to the boss, its health, its rewards or its patterns.
-   He only watches the real damage events and answers them with music:
-
-     a knight hurts the boss      -> dramatic march, faster as the fight goes
-     a knight is hit              -> sad violin, head down
-     a knight is nearly killed    -> a short suspenseful flourish
-     the boss reaches half health -> the battle anthem
-     the boss falls               -> the victory fanfare
-     a knight dies                -> silence, then a funeral melody
-
-   The music is made from oscillators like the rest of the game's audio, on its
-   own quiet bus, so swords, hits, warnings and boss sounds stay on top. */
-
-(function () {
-  'use strict';
-  if (typeof GAME === 'undefined' || typeof update !== 'function') return;
-  if (typeof rect !== 'function' || typeof text !== 'function') return;
-  if (typeof damageBoss !== 'function' || typeof damagePlayer !== 'function') return;
-
-  const CHANCE = 0.01;              // exactly one boss encounter in a hundred
-  const WALK = 1.3;                 // the walk in from the corridor
-  const FADE = 1.1;
-  const SAD_TIME = 3.4;             // sad violin before the march returns
-  const FUNERAL_TIME = 8;
-  const VICTORY_TIME = 5.2;
-
-  const DIALOGUE = [
-    'Are you seriously playing music right now?',
-    'A little less violin, please.',
-    "I'm trying to concentrate.",
-    "That's actually pretty good.",
-    'You could at least play something encouraging.',
-    'Did you just change the music because I got hit?'
-  ];
-
-  // ---------------------------------------------------------------- notes
-  const F = {
-    D2: 73.42, A2: 110.0, Bb2: 116.54, C3: 130.81, D3: 146.83,
-    E3: 164.81, F3: 174.61, A3: 220.0, C4: 261.63, D4: 293.66,
-    E4: 329.63, F4: 349.23, G4: 392.0, A4: 440.0, Bb4: 466.16,
-    C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, A5: 880.0
-  };
-
-  function seq(s) { return s.trim().split(/\s+/).map(n => F[n] || 0); }
-
-  const MOODS = {
-    dramatic: {
-      bpm: 108, gain: 0.46, type: 'triangle', attack: 0.012, hold: 0.82,
-      lead: seq('D4 . F4 . A4 . F4 . E4 . D4 . C4 . D4 .'),
-      bass: seq('D3 . . . D3 . . . A2 . . . A2 . . .'),
-      drums: 'x...x.x.x...x.x.'
-    },
-    intense: {
-      bpm: 138, gain: 0.62, type: 'sawtooth', attack: 0.008, hold: 0.7,
-      lead: seq('D5 . C5 . A4 . F4 . G4 . A4 . C5 . D5 .'),
-      bass: seq('D3 . D3 . Bb2 . Bb2 . C3 . C3 . A2 . A2 .'),
-      drums: 'x.x.x.x.x.x.x.x.'
-    },
-    sad: {
-      bpm: 62, gain: 0.27, type: 'sine', attack: 0.06, hold: 1.35,
-      lead: seq('A4 . G4 . F4 . E4 . D4 . . . C4 . D4 .'),
-      bass: seq('D3 . . . . . . . A2 . . . . . . .'),
-      drums: '................'
-    },
-    funeral: {
-      bpm: 48, gain: 0.24, type: 'sine', attack: 0.09, hold: 1.7,
-      lead: seq('D4 . . . F4 . . . E4 . . . D4 . . .'),
-      bass: seq('D2 . . . . . . . A2 . . . . . . .'),
-      drums: '................'
-    }
-  };
-
-  // ---------------------------------------------------------------- state
-  let B = null;
-  let lastBoss = null;
-  let lastLevel = null;
-  let quipAt = -99;
-
-  function say(s) { try { sfx(s); } catch (e) { /* no audio */ } }
-  function R() { try { return Math.random(); } catch (e) { return 0.5; } }
-
-  function fresh(g) {
-    const spot = spotFor(g);
-    return {
-      active: true, level: g.level, bossRef: g.boss || null,
-      x: spot.x - 74, y: spot.y, spotX: spot.x, spotY: spot.y,
-      face: 1, walk: WALK, t: 0, alpha: 0, mood: 'idle',
-      energy: 0, sadT: 0, suspT: 0, funeralT: 0, victoryT: 0,
-      phase2: false, heavy: false, exiting: false, seen: true,
-      lastSting: -9, blink: 2.2, shakeT: 0, notes: [], done: false
-    };
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="Hollow Vigil" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="theme-color" content="#07080c" />
+<meta name="description" content="Hollow Vigil - a hard souls-like side-scroller. 13 levels, a boss at the end of each. Your gear is never lost." />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<title>Hollow Vigil</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --btn: clamp(58px, 15vmin, 76px);
+    --gap: clamp(18px, 4.2vmin, 26px);
+    --edge: max(14px, env(safe-area-inset-bottom));
+    --side: max(14px, env(safe-area-inset-left));
+    --top: max(8px, env(safe-area-inset-top));
   }
 
-  // A spot that stays out of the fight: the ledge just inside the arena if the
-  // level has one, otherwise the floor by the arena gate, behind the knights.
-  function spotFor(g) {
-    const lv = g && g.level;
-    const gy = (lv && isFinite(lv.groundY)) ? lv.groundY : 300;
-    if (!lv || !isFinite(lv.arenaStart)) {
-      const p = g && g.player;
-      return { x: p ? Math.max(40, p.x - 90) : 60, y: gy };
-    }
-    const plats = (lv.plats || []).filter(p =>
-      p && p.oneway && p.x >= lv.arenaStart - 50 && p.x <= lv.arenaStart + 130 && p.y < gy - 10);
-    if (plats.length) {
-      plats.sort((a, b) => a.x - b.x);
-      const p = plats[0];
-      return { x: Math.round(p.x + p.w / 2), y: p.y };
-    }
-    const left = lv.arenaStart - 110;
-    const seg = (lv.grounds || []).find(s => left > s.x + 8 && left < s.x + s.w - 8);
-    if (seg) return { x: Math.round(left + 20), y: seg.y };
-    return { x: clamp(Math.round(lv.arenaStart + 22), 20, Math.max(20, lv.width - 20)), y: gy };
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    position: fixed;
+    inset: 0;
+    overscroll-behavior: none;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    background: #05060a;
+    color: #c3cad8;
+    font-family: "Courier New", monospace;
   }
 
-  // ---------------------------------------------------------------- audio
-  let bus = null, lp = null, leadBus = null, bassBus = null, drums = null;
-  let loopMood = null, loopTimer = null, nextT = 0, stepI = 0, musicOn = false;
-  let lastGain = -1;
-
-  function actx() {
-    try {
-      if (typeof AC !== 'undefined' && AC) return AC;
-      const C = window.AudioContext || window.webkitAudioContext;
-      if (!C) return null;
-      AC = new C();
-      return AC;
-    } catch (e) { return null; }
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 18%, #191a24 0%, #05060a 66%);
   }
 
-  function build() {
-    const ac = actx();
-    if (!ac) return false;
-    if (bus) return true;
-    try {
-      bus = ac.createGain();
-      bus.gain.value = 0.0001;
-      bus.connect(ac.destination);
+  #frame {
+    position: relative;
+    width: min(100vw, calc(100dvh * 16 / 9));
+    aspect-ratio: 16 / 9;
+    max-height: 100dvh;
+    box-shadow: 0 0 0 1px #0b0d13, 0 20px 60px rgba(0, 0, 0, 0.8);
+    overflow: hidden;
+  }
 
-      const leadFilter = ac.createBiquadFilter();
-      leadFilter.type = 'lowpass';
-      leadFilter.frequency.value = 2400;
-      leadFilter.Q.value = 0.5;
-      leadBus = ac.createGain();
-      leadBus.gain.value = 0.9;
-      leadFilter.connect(leadBus);
-      leadBus.connect(bus);
+  #game {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    background: #0a0b10;
+    touch-action: none;
+    cursor: crosshair;
+  }
 
-      const bassFilter = ac.createBiquadFilter();
-      bassFilter.type = 'lowpass';
-      bassFilter.frequency.value = 700;
-      bassBus = ac.createGain();
-      bassBus.gain.value = 0.8;
-      bassFilter.connect(bassBus);
-      bassBus.connect(bus);
+  /* ---------- overlay controls ---------- */
+  .pad {
+    position: absolute;
+    inset: 0;
+    display: none;
+    pointer-events: none;
+    z-index: 12;
+  }
+  body.has-touch[data-mode="play"] .pad { display: block; }
 
-      drums = ac.createGain();
-      drums.gain.value = 0.5;
-      drums.connect(bus);
-      lp = leadFilter;
-      return true;
-    } catch (e) {
-      bus = null;
-      return false;
+  .cluster {
+    position: absolute;
+    bottom: var(--edge);
+    display: grid;
+    gap: var(--gap);
+    pointer-events: none;
+  }
+  .cluster.left {
+    left: var(--side);
+    grid-auto-flow: column;
+  }
+  .cluster.right {
+    right: max(14px, env(safe-area-inset-right));
+    grid-template-columns: repeat(3, var(--btn));
+    row-gap: calc(var(--gap) * 1.25);
+  }
+
+  /* portrait: the game band is short, so keep the pad in proportion */
+  @media (orientation: portrait) {
+    :root {
+      --btn: clamp(44px, 11.5vw, 58px);
+      --gap: clamp(12px, 3.2vw, 18px);
     }
   }
 
-  function tone(dest, freq, at, dur, peak, type, attack) {
-    const ac = actx();
-    if (!ac || !dest || !freq) return;
-    try {
-      const o = ac.createOscillator();
-      const g = ac.createGain();
-      o.type = type || 'triangle';
-      o.frequency.setValueAtTime(freq, at);
-      g.gain.setValueAtTime(0.0001, at);
-      g.gain.linearRampToValueAtTime(Math.max(0.0002, peak), at + (attack || 0.01));
-      g.gain.exponentialRampToValueAtTime(0.0008, at + dur);
-      o.connect(g);
-      g.connect(dest);
-      o.start(at);
-      o.stop(at + dur + 0.05);
-    } catch (e) { /* audio is optional */ }
+  .pad button, .hud-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid rgba(200, 215, 240, 0.22);
+    background: rgba(9, 12, 19, 0.55);
+    color: #dfe6f5;
+    font-family: inherit;
+    font-weight: bold;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    pointer-events: auto;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
   }
 
-  function kick(at) {
-    const ac = actx();
-    if (!ac || !drums) return;
-    try {
-      const o = ac.createOscillator();
-      const g = ac.createGain();
-      o.type = 'sine';
-      o.frequency.setValueAtTime(110, at);
-      o.frequency.exponentialRampToValueAtTime(46, at + 0.1);
-      g.gain.setValueAtTime(0.26, at);
-      g.gain.exponentialRampToValueAtTime(0.001, at + 0.14);
-      o.connect(g);
-      g.connect(drums);
-      o.start(at);
-      o.stop(at + 0.16);
-    } catch (e) { /* optional */ }
+  .pad button {
+    width: var(--btn);
+    height: var(--btn);
+    font-size: calc(var(--btn) * 0.21);
+    letter-spacing: 0.5px;
+    line-height: 1;
+  }
+  .pad button.arrow { font-size: calc(var(--btn) * 0.4); }
+  .pad button.primary {
+    border-color: rgba(232, 189, 99, 0.45);
+    background: rgba(60, 44, 20, 0.55);
+    color: #ffe6b0;
+  }
+  .pad button.pressed,
+  .hud-btn.pressed {
+    background: rgba(232, 189, 99, 0.3);
+    border-color: rgba(232, 189, 99, 0.8);
+    transform: scale(0.94);
   }
 
-  function playStep(i, at) {
-    const cfg = MOODS[loopMood];
-    if (!cfg) return;
-    const step = 60 / cfg.bpm / 4;
-    const lead = cfg.lead[i % cfg.lead.length];
-    if (lead) tone(lp, lead, at, step * (cfg.hold || 0.8), 0.085, cfg.type, cfg.attack);
-    if (i % 2 === 0) {
-      const bass = cfg.bass[(i / 2) % cfg.bass.length];
-      if (bass) tone(bassBus, bass, at, step * 1.7, 0.075, 'triangle', 0.02);
-    }
-    const d = cfg.drums ? cfg.drums[i % cfg.drums.length] : '.';
-    if (d === 'x') kick(at);
+  .hud-btn {
+    position: absolute;
+    top: var(--top);
+    height: 38px;
+    padding: 0 13px;
+    font-size: 11px;
+    display: none;
+    z-index: 14;
+    border-radius: 10px;
+  }
+  .hud-btn.pause { right: max(10px, env(safe-area-inset-right)); }
+  .hud-btn.menu { right: calc(max(10px, env(safe-area-inset-right)) + 62px); }
+  .hud-btn.spell { right: calc(max(10px, env(safe-area-inset-right)) + 142px); }
+
+  body.has-touch[data-mode="play"] .hud-btn.spell,
+  body.has-touch[data-mode="play"] .hud-btn.menu,
+  body.has-touch[data-mode="play"] .hud-btn.pause { display: flex; }
+  body.has-touch[data-mode="build"] .hud-btn.menu { display: flex; }
+  body.has-touch[data-mode="paused"] .hud-btn.pause { display: flex; }
+
+  /* sits in the empty band around the game, so it never covers a control */
+  #rotate {
+    position: fixed;
+    top: calc(env(safe-area-inset-top) + 10px);
+    left: 50%;
+    transform: translateX(-50%);
+    display: none;
+    padding: 6px 12px;
+    font-size: 11px;
+    letter-spacing: 1px;
+    color: #8b93a6;
+    background: rgba(8, 10, 16, 0.75);
+    border: 1px solid #232838;
+    border-radius: 999px;
+    z-index: 16;
+    pointer-events: none;
+  }
+  body.has-touch[data-mode="play"] #rotate { display: block; }
+  @media (orientation: landscape) {
+    #rotate { display: none !important; }
   }
 
-  function schedule() {
-    const ac = actx();
-    if (!ac || !loopMood) return;
-    const cfg = MOODS[loopMood];
-    const step = 60 / cfg.bpm / 4;
-    while (nextT < ac.currentTime + 0.24) {
-      playStep(stepI, nextT);
-      stepI++;
-      nextT += step;
-    }
+  /* ---------- home screen app ---------- */
+  #install {
+    position: absolute;
+    top: var(--top);
+    left: var(--side);
+    z-index: 15;
+    height: 34px;
+    padding: 0 13px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    color: #ffe6b0;
+    background: rgba(60, 44, 20, 0.62);
+    border: 1px solid rgba(232, 189, 99, 0.55);
+    border-radius: 10px;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    touch-action: manipulation;
   }
+  #install.show { display: flex; }
+  #install:active { transform: scale(0.95); }
+  /* never sit on top of the health bar while playing */
+  body[data-mode="play"] #install { display: none !important; }
 
-  function masterTo(v) {
-    const ac = actx();
-    if (!ac || !bus) return;
-    if (lastGain >= 0 && Math.abs(v - lastGain) < 0.015) return;
-    lastGain = v;
-    try {
-      const now = ac.currentTime;
-      bus.gain.cancelScheduledValues(now);
-      bus.gain.setTargetAtTime(Math.max(0.0001, v), now, 0.18);
-    } catch (e) { /* optional */ }
+  #hint {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--edge) + 4px);
+    transform: translateX(-50%);
+    max-width: 88%;
+    padding: 7px 12px;
+    font-size: 11px;
+    line-height: 1.4;
+    letter-spacing: 0.5px;
+    text-align: center;
+    color: #cfd6e6;
+    background: rgba(8, 10, 16, 0.88);
+    border: 1px solid #232838;
+    border-radius: 10px;
+    z-index: 17;
+    display: none;
   }
+  #hint.show { display: block; }
 
-  function startLoop(name) {
-    loopMood = name;
-    if (!name) { stopLoop(); return; }
-    const ac = actx();
-    if (!ac || !build()) return;
-    if (ac.state === 'suspended' && ac.resume) { try { ac.resume(); } catch (e) { /* gesture later */ } }
-    stepI = 0;
-    nextT = ac.currentTime + 0.08;
-    if (!loopTimer) loopTimer = setInterval(schedule, 60);
-    musicOn = true;
-    schedule();
-  }
+</style>
+</head>
+<body>
+  <div id="frame">
+    <canvas id="game" width="640" height="360" tabindex="0"></canvas>
 
-  function stopLoop(fade) {
-    loopMood = null;
-    if (loopTimer) { clearInterval(loopTimer); loopTimer = null; }
-    musicOn = false;
-    if (fade) masterTo(0.0001);
-  }
+    <button class="hud-btn spell" id="btn-spell" aria-label="Cycle spell">SPELL</button>
+    <button class="hud-btn menu" id="btn-menu" aria-label="Armaments">MENU</button>
+    <button class="hud-btn pause" id="btn-pause" aria-label="Pause">II</button>
 
-  // one-shot musical moments
-  function oneShot(kind) {
-    const ac = actx();
-    if (!ac || !build()) return;
-    if (ac.state === 'suspended' && ac.resume) { try { ac.resume(); } catch (e) { /* later */ } }
-    const t = ac.currentTime + 0.02;
-    const lead = lp || leadBus;
-    if (kind === 'suspense') {
-      [F.A4, F.C5, F.E5, F.A5].forEach((f, i) => tone(lead, f, t + i * 0.09, 0.3, 0.075, 'triangle', 0.006));
-    } else if (kind === 'sting') {
-      [F.D5, F.F5, F.A5].forEach((f, i) => tone(lead, f, t + i * 0.05, 0.5, 0.09, 'sawtooth', 0.006));
-      kick(t);
-    } else if (kind === 'sob') {
-      [F.F4, F.E4, F.D4].forEach((f, i) => tone(lead, f, t + i * 0.42, 1.15, 0.075, 'sine', 0.08));
-      tone(bassBus, F.D3, t, 2.2, 0.06, 'sine', 0.1);
-    } else if (kind === 'victory') {
-      const tune = [
-        [F.D4, 0.0, 0.22], [F.F4, 0.22, 0.22], [F.A4, 0.44, 0.22],
-        [F.D5, 0.68, 0.5], [F.A4, 1.2, 0.2], [F.D5, 1.42, 0.2],
-        [F.F5, 1.64, 0.7], [F.A5, 2.45, 0.9]
-      ];
-      for (const [f, at, dur] of tune) tone(lead, f, t + at, dur, 0.1, 'triangle', 0.008);
-      tone(bassBus, F.D3, t, 1.6, 0.08, 'triangle', 0.02);
-      tone(bassBus, F.A2, t + 1.7, 1.6, 0.08, 'triangle', 0.02);
-      kick(t);
-      kick(t + 1.64);
-    }
-  }
+    <div class="pad" aria-hidden="true">
+      <div class="cluster left">
+        <button class="arrow" id="btn-left" aria-label="Move left">&#9664;</button>
+        <button class="arrow" id="btn-right" aria-label="Move right">&#9654;</button>
+      </div>
+      <div class="cluster right">
+        <button id="btn-roll" aria-label="Dodge roll">ROLL</button>
+        <button id="btn-cast" aria-label="Cast spell or shoot">CAST</button>
+        <button id="btn-flask" aria-label="Drink flask">FLASK</button>
+        <button id="btn-jump" aria-label="Jump">JUMP</button>
+        <button class="primary" id="btn-attack" aria-label="Attack">ATTACK</button>
+        <button id="btn-use" aria-label="Interact">USE</button>
+      </div>
+    </div>
 
-  function setMood(name) {
-    if (!B) return;
-    B.mood = name;
-    if (name === 'suspense') {
-      B.suspT = 1.25;
-      oneShot('suspense');
-      return;
-    }
-    if (name === 'victory') {
-      stopLoop(false);
-      oneShot('victory');
-      return;
-    }
-    if (name === 'funeral') {
-      startLoop('funeral');
-      return;
-    }
-    startLoop(name);
-  }
+    <button id="install" type="button" aria-label="Install Hollow Vigil">&#8681; INSTALL</button>
+    <div id="hint" role="button" tabindex="0">Install: tap Share, then &#8220;Add to Home Screen&#8221;</div>
+  </div>
 
-  function moodTarget() {
-    if (!B || B.exiting) return 0.0001;
-    if (GAME.mode !== 'play') return 0.045;
-    if (B.mood === 'victory') return 0.5;
-    if (B.suspT > 0) return 0.13;
-    if (B.mood === 'sad') return MOODS.sad.gain;
-    if (B.mood === 'funeral') return MOODS.funeral.gain;
-    if (B.mood === 'intense') return MOODS.intense.gain;
-    return MOODS.dramatic.gain;
-  }
+  <div id="rotate">&#8635; rotate to landscape</div>
 
-  // ---------------------------------------------------------------- start / stop
-  function start(g) {
-    const game = g || GAME;
-    if (!game || !game.level || !game.run) return false;
-    if (B && B.active) return false;
-    lastLevel = game.level;
-    B = fresh(game);
-    lastBoss = game.boss || null;
-    if (game.run) game.run.bardSeen = true;
-    game.banner = {
-      text: 'THE SKELETON BARD',
-      sub: 'HE WILL BE REVIEWING YOUR PERFORMANCE',
-      t: 3.6, color: '#e8bd63'
-    };
-    say('level');
-    return true;
-  }
-
-  function roll(g) {
-    const game = g || GAME;
-    if (!game || !game.level || !game.run) return false;
-    if (B && B.active) return false;
-    if (!game.boss || game.boss.dead) return false;
-    if (R() >= ngChance(CHANCE)) return false;
-    return start(game);
-  }
-
-  function retire(g) {
-    if (!B) return;
-    B.exiting = true;
-    B.mood = 'gone';
-    stopLoop(true);
-  }
-
-  function clear() {
-    B = null;
-    lastBoss = null;
-    stopLoop(true);
-  }
-
-  // ---------------------------------------------------------------- reactions
-  function dramaName(g) {
-    const b = g && g.boss;
-    if (b && !b.dead && b.hp <= b.maxHp * 0.5) return 'intense';
-    return 'dramatic';
-  }
-
-  function onBossHurt(g, b, dmg) {
-    if (!B || !B.active || B.exiting) return;
-    if (B.mood === 'victory' || B.mood === 'funeral') return;
-    const frac = dmg / Math.max(1, b.maxHp);
-    B.energy = clamp(B.energy + frac * 2.6, 0, 1);
-    if (b.hp <= b.maxHp * 0.5 && !B.phase2) {
-      B.phase2 = true;
-      setMood('intense');
-    } else if (B.mood === 'sad' || B.mood === 'suspense') {
-      setMood(dramaName(g));
-    } else if (B.mood !== 'intense') {
-      setMood(dramaName(g));
-    }
-    if (B.energy > 0.72 && B.t - B.lastSting > 7) {
-      B.lastSting = B.t;
-      oneShot('sting');
-      B.notes.push({ x: B.x + 4, y: B.y - 34, t: 0.7, vx: 6 });
-    }
-  }
-
-  function onKnightHurt(g, p, lost) {
-    if (!B || !B.active || B.exiting) return;
-    if (B.mood === 'victory') return;
-    if (p.dead) {
-      B.funeralT = 3.6;
-      setMood('funeral');
-      quip(g, p, true);
-      return;
-    }
-    const low = p.maxHp > 0 ? p.hp / p.maxHp : 0;
-    const frac = p.maxHp > 0 ? lost / p.maxHp : 0;
-    if (low <= 0.12 && lost > 0) {
-      setMood('suspense');
-      B.sadT = 0;
-    } else {
-      B.heavy = frac >= 0.22;
-      B.sadT = SAD_TIME;
-      setMood('sad');
-      if (B.heavy) oneShot('sob');
-    }
-    quip(g, p, false);
-  }
-
-  function quip(g, p, urgent) {
-    if (!B || !p) return;
-    if (B.t - quipAt < 17) return;
-    if (!urgent && R() > 0.34) return;
-    quipAt = B.t;
-    const line = DIALOGUE[Math.floor(R() * DIALOGUE.length) % DIALOGUE.length];
-    try { floatText(g, p.x + p.w / 2, p.y - 34, line, '#e8d8b0', 6); } catch (e) { /* optional */ }
-  }
-
-  // ---------------------------------------------------------------- the frame
-  function tick(dt) {
-    const g = GAME;
-    if (!g || !g.level) { if (B) clear(); return; }
-
-    // a boss walked in, or the boss died: one roll for each boss, never more
-    if (g.boss && g.boss !== lastBoss) {
-      lastBoss = g.boss;
-      if (!B && !g.boss.dead) roll(g);
-    }
-    if (B && B.active && g.level !== B.level) { clear(); return; }
-
-    if (!B || !B.active) return;
-    B.t += dt;
-
-    // the last bow: fade out, then he is gone
-    if (B.exiting) {
-      B.alpha -= dt / FADE;
-      masterTo(0.0001);
-      if (B.alpha <= 0) { B.done = true; clear(); }
-      return;
-    }
-
-    if (B.walk > 0) {
-      B.walk -= dt;
-      const k = clamp(1 - B.walk / WALK, 0, 1);
-      B.x = B.x + (B.spotX - B.x) * clamp(dt * 4, 0, 1);
-      if (B.walk <= 0) {
-        B.x = B.spotX;
-        B.alpha = 0.4;
-        try { spark(g, B.x, B.y - 12, 18, '#e8bd63', 90, 0.7); } catch (e) { /* optional */ }
-        setMood(B.bossRef && B.bossRef.hp <= B.bossRef.maxHp * 0.5 ? 'intense' : 'dramatic');
+  <script src="js/core.js"></script>
+  <script src="js/items.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/entities.js"></script>
+  <script src="js/pit.js"></script>
+  <script src="js/main.js"></script>
+  <script src="js/terrain.js"></script>
+  <script src="js/art.js"></script>
+  <script src="js/art2.js"></script>
+  <script src="js/weaponskin.js"></script>
+  <script src="js/art3.js"></script>
+  <script src="js/itemart.js"></script>
+  <script src="js/packs.js"></script>
+  <script src="js/shop.js"></script>
+  <script src="js/bosshud.js"></script>
+  <script src="js/touch.js"></script>
+  <script src="js/keymap.js"></script>
+  <script src="js/menu.js"></script>
+  <script src="js/runs.js"></script>
+  <script src="js/theme.js"></script>
+  <script src="js/pc.js"></script>
+  <script src="js/gamepad.js"></script>
+  <script src="js/rift.js"></script>
+  <script src="js/past.js"></script>
+  <script src="js/firearms.js"></script>
+  <script src="js/terminator.js"></script>
+  <script src="js/backdrops.js"></script>
+  <script src="js/spells.js"></script>
+  <script src="js/heaven.js"></script>
+  <script src="js/valhalla.js"></script>
+  <script src="js/quips.js"></script>
+  <script src="js/helmets.js"></script>
+  <script src="js/name.js"></script>
+  <script src="js/save.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="js/coop.js"></script>
+  <script src="js/party4.js"></script>
+  <script src="js/hazards.js"></script>
+  <script src="js/summon.js"></script>
+  <script src="js/companionhp.js"></script>
+  <script src="js/devmenu.js"></script>
+  <script src="js/eventtest.js"></script>
+  <script src="js/padtype.js"></script>
+  <script>
+    // The event diagnostic must wrap every event module, and those modules are
+    // added after the page is parsed: it loads last, when the page is ready.
+    (function () {
+      function add() {
+        try {
+          if (document.querySelector('script[src="js/eventdiag.js"]')) return;
+          var s = document.createElement('script');
+          s.src = 'js/eventdiag.js';
+          document.body.appendChild(s);
+        } catch (e) { /* no page */ }
       }
-    } else {
-      B.alpha = Math.min(1, B.alpha + dt * 2.2);
-    }
+      if (document.readyState === 'complete') add();
+      else window.addEventListener('load', add);
+    })();
+  </script>
 
-    // timers
-    if (B.sadT > 0) {
-      B.sadT -= dt;
-      if (B.sadT <= 0 && g.boss && !g.boss.dead) setMood(dramaName(g));
-    }
-    if (B.suspT > 0) {
-      B.suspT -= dt;
-      if (B.suspT <= 0 && g.boss && !g.boss.dead) setMood(dramaName(g));
-    }
-    if (B.funeralT > 0 && g.mode !== 'dead') {
-      B.funeralT -= dt;
-      const others = (typeof alivePlayers === 'function') ? alivePlayers(g).length : (g.player && !g.player.dead ? 1 : 0);
-      if (B.funeralT <= 0 && others > 0 && g.boss && !g.boss.dead) setMood(dramaName(g));
-    }
-    if (B.mood === 'victory') {
-      B.victoryT -= dt;
-      if (B.victoryT <= 0) retire(g);
-    }
+  <script>
+    // Home screen app: install button, iPhone hint, offline cache.
+    (function () {
+      var installBtn = document.getElementById('install');
+      var hint = document.getElementById('hint');
+      var installPrompt = null;
 
-    if (g.mode === 'dead') {
-      // the whole party is down: the performance becomes a funeral
-      if (B.mood !== 'funeral') { setMood('funeral'); B.funeralT = FUNERAL_TIME; }
-      B.funeralT -= dt;
-      if (B.funeralT <= 0) retire(g);
-    }
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        installPrompt = e;
+        if (installBtn) installBtn.classList.add('show');
+      });
 
-    if (!g.boss || g.boss.dead) {
-      if (B.mood !== 'victory' && B.mood !== 'funeral') retire(g);
-    }
+      window.addEventListener('appinstalled', function () {
+        installPrompt = null;
+        if (installBtn) installBtn.classList.remove('show');
+        if (hint) hint.classList.remove('show');
+      });
 
-    masterTo(moodTarget());
+      if (installBtn) {
+        installBtn.addEventListener('click', function () {
+          if (!installPrompt) return;
+          installPrompt.prompt();
+          installPrompt.userChoice.then(function () {
+            installPrompt = null;
+            installBtn.classList.remove('show');
+          }).catch(function () {});
+        });
+      }
 
-    // floating notes around the music
-    const spd = B.mood === 'sad' ? 0.7 : B.mood === 'funeral' ? 0.4 : B.mood === 'intense' ? 7.5 : 5;
-    if (B.mood !== 'sad' && B.mood !== 'funeral' && R() < dt * (B.mood === 'intense' ? 5 : 3)) {
-      B.notes.push({ x: B.x + 8, y: B.y - 34, t: 1.2, vx: 8 });
-    }
-    for (let i = B.notes.length - 1; i >= 0; i--) {
-      const n = B.notes[i];
-      n.t -= dt;
-      n.y -= dt * 14;
-      n.x += dt * n.vx;
-      if (n.t <= 0) B.notes.splice(i, 1);
-    }
-    B.blink -= dt;
-    if (B.blink < -0.14) B.blink = 2.2 + R() * 2;
-    if (B.mood === 'sad' && R() < dt * 0.5) B.shakeT = 0.4;
-    if (B.shakeT > 0) B.shakeT -= dt;
-    B.animSpeed = spd;
-  }
+      function installed() {
+        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+          || window.navigator.standalone === true;
+      }
 
-  // ---------------------------------------------------------------- drawing
-  function note(x, y) {
-    rect(Math.round(x), Math.round(y), 2, 2, '#e8d8b0');
-    rect(Math.round(x) + 2, Math.round(y) - 6, 1, 7, '#e8d8b0');
-  }
+      // iPhone and iPad have no install prompt: point at the Share sheet, once.
+      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
+      if (hint && ios && !installed()) {
+        var seen = true;
+        try { seen = localStorage.getItem('hv-install-hint') === '1'; } catch (err) {}
+        if (!seen) {
+          setTimeout(function () { hint.classList.add('show'); }, 2500);
+          setTimeout(function () { hint.classList.remove('show'); }, 16000);
+          hint.addEventListener('click', function () {
+            hint.classList.remove('show');
+            try { localStorage.setItem('hv-install-hint', '1'); } catch (err) {}
+          });
+        }
+      }
 
-  function drawBard(g) {
-    if (!B || !B.active || B.alpha <= 0) return;
-    const gy = B.y;
-    const bob = Math.sin(B.t * (B.mood === 'sad' ? 1.1 : B.mood === 'intense' ? 7.2 : 5.2)) * 1.1;
-    const x = Math.round(B.x);
-    const y = Math.round(gy - 32 + bob);
-    const sad = B.mood === 'sad' || B.mood === 'funeral';
-    const up = B.mood === 'victory';
-    const heat = B.mood === 'intense';
-    const step = B.walk > 0 ? Math.sin(B.t * 14) * 2 : 0;
-    const strum = up ? 0 : Math.sin(B.t * (heat ? 12 : 7)) * (sad ? 1 : 4);
-
-    ctx.save();
-    ctx.globalAlpha = Math.max(0, Math.min(1, B.alpha));
-
-    // shadow and a little stage light
-    rect(x - 9, gy - 3, 18, 3, 'rgba(0,0,0,0.5)');
-    ctx.globalAlpha *= 0.5;
-    rect(x - 13, gy - 46, 26, 46, up ? 'rgba(232,189,99,0.10)' : 'rgba(120,160,200,0.05)');
-    ctx.globalAlpha = Math.max(0, Math.min(1, B.alpha));
-
-    // legs
-    rect(x - 4, y + 22, 3, 10 + step, '#d8cfae');
-    rect(x + 1, y + 22, 3, 10 - step, '#d8cfae');
-    rect(x - 5, y + 31 + step, 5, 3, '#4a3a2a');
-    rect(x + 1, y + 31 - step, 5, 3, '#4a3a2a');
-
-    // robe and belt
-    rect(x - 6, y + 12, 12, 12, '#3b2438');
-    rect(x - 7, y + 16, 14, 2, '#6a4a2a');
-    rect(x - 5, y + 18, 10, 1, '#8a6a3a');
-
-    // ribcage
-    rect(x - 4, y + 8, 8, 2, '#d8cfae');
-    rect(x - 4, y + 11, 7, 1, '#c8bf9e');
-    rect(x - 4, y + 13, 6, 1, '#c8bf9e');
-    rect(x - 1, y + 8, 1, 7, '#a89a78');
-
-    // arms: one on the neck, one strumming (or bowing sadly)
-    const armY = sad ? y + 15 : y + 13;
-    rect(x - 6, armY, 2, 7, '#d8cfae');
-    rect(x + 4, armY + strum * 0.3, 2, 6, '#d8cfae');
-
-    // lute: neck in one hand, body held low
-    const lx = x + 6, ly = sad ? y + 20 : (up ? y + 2 : y + 15);
-    rect(lx, ly, 4, 7, '#7a4a22');
-    rect(lx + 1, ly + 1, 2, 5, '#c89a5a');
-    rect(lx + 3, ly - 9, 1, 10, '#5a3a1a');
-    rect(lx + 3, ly - 11, 3, 2, '#5a3a1a');
-
-    // skull, jaw, hat
-    const hy = sad ? y + 2 : y;
-    rect(x - 4, hy, 9, 8, '#e8e0c8');
-    rect(x - 3, hy + 7, 6, 2, '#d8cfae');
-    rect(x - 2, hy + 6, 1, 1, '#5a5040');
-    rect(x + 2, hy + 6, 1, 1, '#5a5040');
-    if (!sad) {
-      // glowing eyes
-      rect(x - 3, hy + 3, 2, 2, '#a8ecff');
-      rect(x + 2, hy + 3, 2, 2, '#a8ecff');
-      ctx.globalAlpha *= 0.35;
-      rect(x - 4, hy + 2, 4, 4, '#a8ecff');
-      rect(x + 1, hy + 2, 4, 4, '#a8ecff');
-      ctx.globalAlpha = Math.max(0, Math.min(1, B.alpha));
-    } else {
-      rect(x - 3, hy + 3, 2, 1, '#6a8a9a');
-      rect(x + 2, hy + 3, 2, 1, '#6a8a9a');
-    }
-    // the ridiculous hat
-    rect(x - 7, hy - 2, 15, 2, '#5a1f2e');
-    rect(x - 4, hy - 7, 8, 6, '#6a2436');
-    rect(x + 1, hy - 9, 2, 3, '#6a2436');
-    // feather
-    const fx = x + 4 + Math.sin(B.t * 3) * 1;
-    rect(fx, hy - 12, 2, 6, '#e8bd63');
-    rect(fx - 1, hy - 11, 1, 3, '#f0d08a');
-
-    // sad beat: a small shake of the skull, and a slow bow
-    if (sad && B.shakeT > 0) {
-      ctx.globalAlpha *= 0.9;
-      rect(x + 5, y + 17, 1, 6, '#e8e0c8');
-    }
-
-    // victory: raise the instrument
-    if (up) {
-      rect(x + 4, y - 6, 2, 8, '#d8cfae');
-      rect(x + 6, y - 16, 3, 8, '#7a4a22');
-      rect(x + 7, y - 18, 1, 3, '#c89a5a');
-    }
-
-    // notes (the caller already put us in world space)
-    for (const n of B.notes) note(n.x, n.y);
-
-    // a small name plate for the first moments
-    if (B.t < 6 && B.walk <= 0) {
-      const label = 'THE SKELETON BARD';
-      const w = textWidth(label, 6) + 10;
-      rect(x - w / 2, gy - 58, w, 11, 'rgba(6,8,12,0.72)');
-      text(label, x, gy - 56, 6, '#e8bd63', 'center');
-    }
-
-    ctx.restore();
-  }
-
-  // ---------------------------------------------------------------- hooks
-  const baseDamageBoss = damageBoss;
-  damageBoss = function (g, b, dmg, srcX, crit, src) {
-    const before = b ? b.hp : 0;
-    const out = baseDamageBoss.apply(this, arguments);
-    if (B && B.active && b && !b.dead && before > b.hp) onBossHurt(g, b, before - b.hp);
-    return out;
-  };
-
-  const baseDamagePlayer = damagePlayer;
-  damagePlayer = function (g, dmg, srcX, target) {
-    if (!B || !B.active) return baseDamagePlayer.apply(this, arguments);
-    const p = target || (g && g.player);
-    const before = p ? p.hp : 0;
-    const out = baseDamagePlayer.apply(this, arguments);
-    if (out && p && before > p.hp) onKnightHurt(g, p, before - p.hp);
-    return out;
-  };
-
-  const baseBossDie = bossDie;
-  bossDie = function (g, b) {
-    const out = baseBossDie.apply(this, arguments);
-    if (B && B.active && !B.exiting) {
-      B.phase2 = true;
-      B.energy = 1;
-      B.victoryT = VICTORY_TIME;
-      setMood('victory');
-      if (g && g.run) g.run.bardSeen = true;
-    }
-    return out;
-  };
-
-  const basePlayerDie = playerDie;
-  playerDie = function (g) {
-    const out = basePlayerDie.apply(this, arguments);
-    if (B && B.active && !B.exiting) {
-      B.funeralT = FUNERAL_TIME;
-      setMood('funeral');
-    }
-    return out;
-  };
-
-  const baseUpdate = update;
-  update = function (dt) {
-    baseUpdate(dt);
-    try { tick(dt); } catch (e) { /* the bard must never stop the fight */ }
-  };
-
-  const baseDrawWorld = drawWorld;
-  drawWorld = function (g) {
-    baseDrawWorld(g);
-    if (!B || !B.active || !g) return;
-    if (g.mode !== 'play' && g.mode !== 'paused' && g.mode !== 'dead') return;
-    ctx.save();
-    ctx.translate(Math.round(-g.cam.x), 0);
-    try { drawBard(g); } catch (e) { /* art is optional */ }
-    ctx.restore();
-  };
-
-  const baseLoadLevel = loadLevel;
-  loadLevel = function () {
-    // a new room ends the performance; the next boss may roll for a new one
-    if (B) clear();
-    lastBoss = null;
-    lastLevel = null;
-    return baseLoadLevel.apply(this, arguments);
-  };
-
-  window.__bard = {
-    chance: CHANCE,
-    get seen() { return !!(B && B.seen) || !!(GAME && GAME.run && GAME.run.bardSeen); },
-    get active() { return !!(B && B.active); },
-    get mood() { return B ? B.mood : null; },
-    get state() { return B ? B : null; },
-    get musicOn() { return musicOn; },
-    get volume() { return lastGain; },
-    start: g => start(g),
-    roll: g => roll(g),
-    stop: () => { if (B) retire(GAME); },
-    clear: () => clear()
-  };
-})();
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('sw.js').catch(function () {});
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

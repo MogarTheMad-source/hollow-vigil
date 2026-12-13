@@ -202,6 +202,23 @@
   function confirm() { return closeScreen(true); }
   function cancel() { return closeScreen(false); }
 
+  // ---------------------------------------------------------------- pad typing
+  // A pad cannot type on a real keyboard, so the same panel opens an on-screen
+  // keyboard: D-pad moves, A types, X deletes, Y accepts, B keeps the old name.
+  function padOpen() {
+    return !!(window.__padtype && window.__padtype.open);
+  }
+
+  function openPadType() {
+    if (!open || !window.__padtype || padOpen()) return false;
+    return window.__padtype.start({
+      title: fresh ? 'NAME YOUR KNIGHT' : 'CHANGE YOUR NAME',
+      value: buf, max: MAX, allow: 'text',
+      done: (v) => { buf = v; closeScreen(true); },
+      cancel: () => { /* the name screen stays open */ }
+    });
+  }
+
   // ---------------------------------------------------------------- typing
   function addChar(ch) {
     if (!ch) return false;
@@ -235,6 +252,7 @@
   if (typeof window !== 'undefined' && window.addEventListener) {
     window.addEventListener('keydown', function (e) {
       if (!open || !e) return;
+      if (padOpen()) return;                 // the on-screen keyboard has the keys
       const el = input;
       if (el && (document.activeElement === el || e.target === el)) return;   // the field has it
       const k = e.key;
@@ -294,11 +312,14 @@
     if (!shown) text('(NO NAME GIVEN · THE DEFAULT IS KEPT)', W / 2, py + 126, 6, '#5f6879', 'center');
 
     const touch = (typeof TOUCH_UI !== 'undefined' && TOUCH_UI);
+    const onPad = !!(window.__input && window.__input.pad && window.__input.pad());
     text(touch ? 'TYPE IN THE BOX  ·  USE ENTER TO ACCEPT'
-      : 'A TO Z, NUMBERS AND SPACES  ·  ' + MAX + ' LETTERS AT MOST',
+      : onPad ? 'D-PAD AND A OPEN A LETTER GRID'
+        : 'A TO Z, NUMBERS AND SPACES  ·  ' + MAX + ' LETTERS AT MOST',
       W / 2, py + ph - 36, 6, '#5f6879', 'center');
-    text(fresh ? 'ENTER  ACCEPT   ·   ESC  TAKE THE DEFAULT'
-      : 'ENTER  ACCEPT   ·   ESC  KEEP THE OLD NAME',
+    text(onPad ? (fresh ? 'A  TYPE   ·   B  TAKE THE DEFAULT' : 'A  TYPE   ·   B  KEEP THE OLD NAME')
+      : fresh ? 'ENTER  ACCEPT   ·   ESC  TAKE THE DEFAULT'
+        : 'ENTER  ACCEPT   ·   ESC  KEEP THE OLD NAME',
       W / 2, py + ph - 22, 7, '#9aa3b2', 'center');
   }
 
@@ -337,6 +358,12 @@
   if (baseUpdate) {
     update = function (dt) {
       if (open && GAME && GAME.mode !== 'name') { open = false; showInput(false); buf = ''; fresh = false; }
+      if (open && !padOpen() && window.__input && __input.pad && __input.pad()) {
+        const nav = __input.nav();
+        if (nav.a || nav.y || nav.start) openPadType();
+        else if (nav.b) cancel();
+        else if (nav.x) key('Backspace');
+      }
       baseUpdate(dt);
     };
   }

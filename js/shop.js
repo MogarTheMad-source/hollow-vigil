@@ -352,7 +352,10 @@
       ctx.globalAlpha = 1;
     }
 
-    text(TOUCH_UI ? 'TAP BUY OR SELL  ·  TAP A ROW' : tab === 0 ? 'UP / DOWN PICK  ·  E BUY  ·  LEFT / RIGHT TAB  ·  ESC LEAVE' : 'UP / DOWN PICK  ·  E SELL ONE  ·  LEFT / RIGHT TAB  ·  ESC LEAVE',
+    const padOn = !!(window.__input && window.__input.pad && window.__input.pad());
+    text(TOUCH_UI ? 'TAP BUY OR SELL  ·  TAP A ROW'
+      : padOn ? (tab === 0 ? 'D-PAD PICK  ·  A BUY  ·  LB / RB TAB  ·  B LEAVE' : 'D-PAD PICK  ·  A SELL ONE  ·  LB / RB TAB  ·  B LEAVE')
+        : tab === 0 ? 'UP / DOWN PICK  ·  E BUY  ·  LEFT / RIGHT TAB  ·  ESC LEAVE' : 'UP / DOWN PICK  ·  E SELL ONE  ·  LEFT / RIGHT TAB  ·  ESC LEAVE',
       PX + PW / 2, PY + PH - 14, 7, '#7b8497', 'center');
   }
 
@@ -371,7 +374,7 @@
     if (Math.random() >= CHANCE) return;
     const k = spawnKeeper(g);
     if (k) {
-      banner('A KEEPER WAITS BY THE GATE', 'TRADE WITH E  ·  ' + keeper.stock.length + ' OFFERS', '#ffd38a');
+      banner('A KEEPER WAITS BY THE GATE', 'TRADE WITH ' + hvKey('interact') + '  ·  ' + keeper.stock.length + ' OFFERS', '#ffd38a');
       try { spark(g, k.x + 6, k.y + 8, 20, '#ffd38a', 90, 0.8); } catch (e) { /* ignore */ }
     }
   };

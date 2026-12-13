@@ -1,1116 +1,390 @@
-/* Hollow Vigil: secret rooms.
-   Some levels hide a crack in the wall. Press E at it and the knight steps
-   into a small room with a good chest and one friendly stranger: a hermit, a
-   merchant, a knight or a child. They give advice, a gift, a heal or a sale.
-   The door behind you takes you back to the same spot. */
-(function () {
-  'use strict';
-  if (typeof GAME === 'undefined' || typeof loadLevel !== 'function') return;
-  if (typeof makeItem !== 'function' || typeof drawBackground !== 'function') return;
-
-  const CHANCE = 0.45;        // about one level in two hides a room
-  const ROOM = 'The Hidden Room';
-
-  const ADVICE = [
-    'ROLL THROUGH THE BIG SWING. IT COSTS LESS THAN A HIT.',
-    'A FLASK IS WORTH MORE THAN GOLD. BUY THE FLASK.',
-    'THE KEEPER ONLY COMES AFTER A BOSS FALLS.',
-    'HIT ONCE, STEP BACK. MOST THINGS SWING TWICE.',
-    'THE PITS ARE NARROW. A RUNNING JUMP CLEARS THEM.',
-    'YOUR GEAR WAITS WHERE YOU FELL. WALK BACK FOR IT.',
-    'A HEAVY BLOW BREAKS A GUARD. A LIGHT ONE IS FASTER.',
-    'REST AT THE EMBER. IT FILLS THE FLASKS.',
-    'GOLD BUYS NOTHING IN THE DARK. SPEND IT AT A KEEPER.',
-    'IF THE GROUND SHAKES, MOVE. DO NOT TRADE BLOWS.'
-  ];
-
-  const NPCS = [
-    { id: 'hermit', name: 'The Hermit', role: 'advice' },
-    { id: 'merchant', name: 'The Merchant', role: 'shop' },
-    { id: 'knight', name: 'The Lost Knight', role: 'gift' },
-    { id: 'child', name: 'The Child', role: 'advice' }
-  ];
-
-  let inRoom = false;
-  let back = null;
-  let roomRef = null;         // the room state of the door in use
-  let npc = null;             // { id, name, role, x, talked, sold }
-  let chest = null;           // { x, opened }
-  let stock = null;           // the merchant's one item
-  let price = 0;
-  let advice = '';
-  let hint = 0;
-  let camFix = null;           // a camera to put back after the frame moves it
-
-  function say(s) {
-    try { sfx(s); } catch (e) { /* no audio */ }
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="Hollow Vigil" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="theme-color" content="#07080c" />
+<meta name="description" content="Hollow Vigil - a hard souls-like side-scroller. 13 levels, a boss at the end of each. Your gear is never lost." />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<title>Hollow Vigil</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --btn: clamp(58px, 15vmin, 76px);
+    --gap: clamp(18px, 4.2vmin, 26px);
+    --edge: max(14px, env(safe-area-inset-bottom));
+    --side: max(14px, env(safe-area-inset-left));
+    --top: max(8px, env(safe-area-inset-top));
   }
 
-  function banner(t, sub, c) {
-    GAME.banner = { text: t, sub: sub || '', t: 3.4, color: c || '#e8bd63' };
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    position: fixed;
+    inset: 0;
+    overscroll-behavior: none;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    background: #05060a;
+    color: #c3cad8;
+    font-family: "Courier New", monospace;
   }
 
-  // ------------------------------------------------------------- the doors
-  // A level can hide more than one crack. Each door keeps its own room, so the
-  // hermit you met at the first crack is still there at the same crack later.
-  function placeDoors(lv) {
-    if (!lv || !lv.grounds || !lv.grounds.length) return [];
-    const segs = lv.grounds.filter(s => s.w > 90 && s.x > 120 && s.x + s.w < lv.arenaStart - 60);
-    if (!segs.length) return [];
-    const used = [];
-    const doors = [];
-    function spot() {
-      for (let tries = 0; tries < 8; tries++) {
-        const s = segs[Math.floor(Math.random() * segs.length)];
-        const x = Math.round(s.x + s.w / 2);
-        let clash = false;
-        for (const u of used) if (Math.abs(u - x) < 500) clash = true;
-        if (!clash) { used.push(x); return x; }
-      }
-      return null;
-    }
-    const first = spot();
-    if (first !== null) doors.push({ x: first, y: lv.groundY, used: false, room: null });
-    // a long level can hide a second one, far from the first
-    if (lv.width > 2400 && Math.random() < 0.4) {
-      const second = spot();
-      if (second !== null) doors.push({ x: second, y: lv.groundY, used: false, room: null });
-    }
-    return doors;
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 18%, #191a24 0%, #05060a 66%);
   }
 
-  function attachDoors(g, doors) {
-    if (!g || !g.level || !Array.isArray(doors) || !doors.length) return false;
-    g.level.secretDoors = doors;
-    g.level.secretDoor = doors[0];
-    return true;
+  #frame {
+    position: relative;
+    width: min(100vw, calc(100dvh * 16 / 9));
+    aspect-ratio: 16 / 9;
+    max-height: 100dvh;
+    box-shadow: 0 0 0 1px #0b0d13, 0 20px 60px rgba(0, 0, 0, 0.8);
+    overflow: hidden;
   }
 
-  function doorList(g) {
-    const lv = g && g.level;
-    if (!lv) return [];
-    return lv.secretDoors || (lv.secretDoor ? [lv.secretDoor] : []);
+  #game {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    background: #0a0b10;
+    touch-action: none;
+    cursor: crosshair;
   }
 
-  function doorAt(g) {
-    const list = doorList(g);
-    const cx = g.player.x + g.player.w / 2;
-    for (const d of list) if (d && Math.abs(d.x - cx) < 34) return d;
-    return null;
+  /* ---------- overlay controls ---------- */
+  .pad {
+    position: absolute;
+    inset: 0;
+    display: none;
+    pointer-events: none;
+    z-index: 12;
+  }
+  body.has-touch[data-mode="play"] .pad { display: block; }
+
+  .cluster {
+    position: absolute;
+    bottom: var(--edge);
+    display: grid;
+    gap: var(--gap);
+    pointer-events: none;
+  }
+  .cluster.left {
+    left: var(--side);
+    grid-auto-flow: column;
+  }
+  .cluster.right {
+    right: max(14px, env(safe-area-inset-right));
+    grid-template-columns: repeat(3, var(--btn));
+    row-gap: calc(var(--gap) * 1.25);
   }
 
-  // the room behind one door: made once, then kept with the door
-  function makeRoom(g) {
-    const pick = NPCS[Math.floor(Math.random() * NPCS.length)];
-    const room = {
-      made: true,
-      npc: { id: pick.id, name: pick.name, role: pick.role, x: 330, talked: false, sold: false },
-      chest: { x: 560, opened: false },
-      advice: ADVICE[Math.floor(Math.random() * ADVICE.length)],
-      stock: null,
-      price: 0
-    };
-    if (pick.role === 'shop') {
-      room.stock = makeItem(['weapon', 'armor', 'relic'][Math.floor(Math.random() * 3)], g.levelIndex, 0.8);
-      room.price = 40 + g.levelIndex * 12;
-    }
-    // One room in a hundred is not a room at all: it is the stair down to a
-    // punk show. The roll happens once, when the room is made, so the concert
-    // can never re-roll while the knight stands in it. Ordinary rooms and their
-    // 45% door chance are untouched.
-    if (typeof window !== 'undefined' && window.__concert && window.__concert.roll()) {
-      room.concert = true;
-      room.seed = (Math.random() * 1e9) | 0;
-      room.npc = null;
-      room.chest = null;
-      room.stock = null;
-      room.price = 0;
-      return room;
-    }
-    // One room in a hundred of the rest is the cellar where four skeletons
-    // play poker. The roll happens once, when the room is made, so the room
-    // can never change its mind while the knight stands in it.
-    if (typeof window !== 'undefined' && window.__poker && window.__poker.roll()) {
-      room.poker = true;
-      room.npc = null;
-      room.chest = null;
-      room.stock = null;
-      room.price = 0;
-      return room;
-    }
-    // One room in a thousand of the rest is the back stage of the world. The
-    // roll happens once, when the room is made, like the two above it, so the
-    // room can never change its mind while the knight stands in it.
-    if (typeof window !== 'undefined' && window.__devroom && window.__devroom.roll()) {
-      room.dev = true;
-      room.npc = null;
-      room.chest = null;
-      room.stock = null;
-      room.price = 0;
-      return room;
-    }
-    // One room in a hundred of the rest is the stair down to the aquarium.
-    // The roll happens once, when the room is made, so the room can never
-    // change its mind while the knight stands in it.
-    if (typeof window !== 'undefined' && window.__aquarium && window.__aquarium.roll()) {
-      room.aqua = true;
-      room.npc = null;
-      room.chest = null;
-      room.stock = null;
-      room.price = 0;
-      return room;
-    }
-    // One room in two hundred of the rest is the stair down to the disco the
-    // dead have kept open. Same rule: the roll happens once, when the room is
-    // made, and it never re-rolls while the knight is in it.
-    if (typeof window !== 'undefined' && window.__disco && window.__disco.roll()) {
-      room.disco = true;
-      room.npc = null;
-      room.chest = null;
-      room.stock = null;
-      room.price = 0;
-      return room;
-    }
-    // One room in a hundred of the rest is the small round chamber where the
-    // fortune teller sits. Same rule: the roll happens once, when the room is
-    // made, and it never re-rolls while the knight is in it.
-    if (typeof window !== 'undefined' && window.__fortune && window.__fortune.roll()) {
-      room.seer = true;
-      room.npc = null;
-      room.chest = null;
-      room.stock = null;
-      room.price = 0;
-      return room;
-    }
-    // One room in two hundred of the rest is the chamber where the mirror
-    // stands. Same rule: the roll happens once, when the room is made, and it
-    // never re-rolls while the knight is in it.
-    if (typeof window !== 'undefined' && window.__mirror && window.__mirror.roll()) {
-      room.mirror = true;
-      room.npc = null;
-      room.chest = null;
-      room.stock = null;
-      room.price = 0;
-      return room;
-    }
-    // One room in a hundred of the rest is the old chamber where the ghost
-    // sits. Same rule: the roll happens once, when the room is made, and it
-    // never re-rolls while the knight is in it.
-    if (typeof window !== 'undefined' && window.__ghost && window.__ghost.roll()) {
-      room.ghost = true;
-      room.npc = null;
-      room.chest = null;
-      room.stock = null;
-      room.price = 0;
-      return room;
-    }
-    // Last, so every room above keeps its exact odds: one ordinary room in a
-    // hundred is the front of an abandoned pizzeria. The roll happens once,
-    // when the room is made, and it never re-rolls while the knight is inside.
-    if (typeof window !== 'undefined' && window.__fnaf && window.__fnaf.roll()) {
-      room.fnaf = true;
-      room.animatronic = null;
-      room.npc = null;
-      room.chest = null;
-      room.stock = null;
-      room.price = 0;
-      return room;
-    }
-    // The Lunar Cheese Crisis is not a hidden room: its lander is placed on a
-    // campaign level by js/lunar.js, so a secret door can never turn into it.
-    return room;
-  }
-
-  function isMainLevel(lv) {
-    if (!lv || !lv.def || typeof LEVELS === 'undefined') return false;
-    for (const d of LEVELS) if (d.name === lv.def.name) return true;
-    return false;
-  }
-
-  // ------------------------------------------------------------- the room
-  function roomLevel(g) {
-    const groundY = 300;
-    const width = 760;
-    const floor = { x: 0, y: groundY, w: width, h: 74, g: true };
-    const plats = [
-      { x: -80, y: -400, w: 80, h: H + 800, wall: true },
-      floor,
-      { x: width + 40, y: -400, w: 80, h: H + 800, wall: true }
-    ];
-    return {
-      index: g.levelIndex,
-      def: {
-        name: ROOM,
-        sky: ['#1a1410', '#2a2018'],
-        far: '#241c14', mid: '#2e241a',
-        stone: '#5a4a38', stoneDark: '#332a20', top: '#a89070',
-        accent: '#e8bd63'
-      },
-      width, arenaStart: width + 999, arenaW: 0, groundY,
-      plats, grounds: [floor], deco: [],
-      spawn: { x: 150, y: groundY - 40 },
-      ember: { x: 0, y: 0, used: true },
-      chests: [],
-      // a room has no campaign gate: the way out is its own door at EXIT_X
-      gate: { x: -4000, y: groundY - 78 },
-      gateOpen: false,
-      boss: null,
-      secretExit: { x: 54, y: groundY - 78 }
-    };
-  }
-
-  // the event testing menu asks for one named room, with the same door, the
-  // same room build and the same begin path a real roll uses
-  const ROOM_FLAGS = {
-    concert: 'concert', poker: 'poker', devroom: 'dev', aquarium: 'aqua',
-    disco: 'disco', fortune: 'seer', mirror: 'mirror', ghost: 'ghost',
-    fnaf: 'fnaf', lunar: 'lunar', ordinary: null
-  };
-  function enterKind(kind, opts) {
-    const g = GAME;
-    if (!g || !g.level || inRoom) return false;
-    if (!(kind in ROOM_FLAGS)) return false;
-    const flag = ROOM_FLAGS[kind];
-    const room = { made: true, npc: null, chest: null, advice: '', stock: null, price: 0 };
-    if (flag) room[flag] = true;
-    if (kind === 'concert') room.seed = (Math.random() * 1e9) | 0;
-    if (kind === 'ordinary') {
-      room.npc = { id: 'keeper', name: 'THE KEEPER', role: 'talk', x: 330, talked: false, sold: false };
-      room.chest = { x: 560, opened: false };
-      room.advice = 'A test room. The door is behind you.';
-    }
-    const d = { x: g.player.x - 10, y: g.level.groundY, used: false, room };
-    // a hidden entry leaves no crack and no door on the campaign level
-    if (!opts || !opts.hidden) {
-      if (!g.level.secretDoors) g.level.secretDoors = [];
-      g.level.secretDoors.push(d);
-      if (!g.level.secretDoor) g.level.secretDoor = d;
-      if (g.run) {
-        if (!g.run.secretMap) g.run.secretMap = {};
-        g.run.secretMap[g.levelIndex] = g.level.secretDoors.slice();
-      }
-    }
-    return enterSecret(g, d);
-  }
-
-  function enterSecret(g, which) {
-    if (inRoom || !g || !g.run || !g.player || !g.level) return false;
-    if (window.__secret && window.__secret.disabled) return false;
-    // the game passes nothing and the door under the knight is used; the dev
-    // hook names a door (or the first one) so a test can open a room anywhere
-    const door = which || doorAt(g);
-    if (!door) return false;
-    const p = g.player;
-    door.used = true;
-    // come out exactly where you stepped in, not at the crack
-    back = {
-      level: g.level, index: g.levelIndex, boss: g.boss, bossDefeated: g.bossDefeated,
-      enemies: g.enemies, corpses: g.corpses, x: p.x, y: p.y, cam: g.cam.x,
-      safeX: p.safeX, safeY: p.safeY, hp: p.hp, mp: p.mp, stam: p.stam, door
-    };
-    // the room is made first: a concert room brings its own hall with it
-    if (!door.room || !door.room.made) door.room = makeRoom(g);
-    roomRef = door.room;
-    let lv = roomLevel(g);
-    if (roomRef.concert && window.__concert) lv = window.__concert.level(g);
-    else if (roomRef.aqua && window.__aquarium) lv = window.__aquarium.level(g);
-    else if (roomRef.disco && window.__disco) lv = window.__disco.level(g);
-    else if (roomRef.seer && window.__fortune) lv = window.__fortune.level(g);
-    else if (roomRef.mirror && window.__mirror) lv = window.__mirror.level(g);
-    else if (roomRef.ghost && window.__ghost) lv = window.__ghost.level(g);
-    else if (roomRef.fnaf && window.__fnaf) lv = window.__fnaf.level(g);
-    else if (roomRef.lunar && window.__lunar) lv = window.__lunar.level(g);
-    g.level = lv;
-    g.enemies = [];
-    g.projectiles = [];
-    g.particles = [];
-    g.boss = null;
-    g.bossDefeated = false;
-    g.fogActive = false;
-    g.bossIntro = 0;
-    p.dead = false;
-    p.x = lv.spawn.x;
-    p.y = lv.spawn.y;
-    p.vx = 0;
-    p.vy = 0;
-    p.state = 'idle';
-    p.t = 0;
-    p.iframes = 1.2;
-    p.safeX = p.x;
-    p.safeY = p.y;
-    g.cam.x = 0;
-    g.shake = 0;
-    g.mode = 'play';
-
-    npc = roomRef.npc || null;
-    chest = roomRef.chest || null;
-    stock = roomRef.stock || null;
-    price = roomRef.price || 0;
-    advice = roomRef.advice || '';
-    hint = 0;
-    inRoom = true;
-    if (roomRef.lunar && window.__lunar) {
-      window.__lunar.setBack(back);
-      window.__lunar.begin(g, roomRef);
-      return true;
-    }
-    if (roomRef.fnaf && window.__fnaf) {
-      window.__fnaf.begin(g, roomRef);
-      return true;
-    }
-    if (roomRef.concert && window.__concert) {
-      window.__concert.begin(g, roomRef);
-      banner('THE LAST SHOW ON EARTH', 'NO MONSTERS HERE  ·  THE DOOR IS BEHIND YOU', '#ff3d6a');
-      say('level');
-      return true;
-    }
-    if (roomRef.poker && window.__poker) {
-      window.__poker.begin(g, roomRef);
-      banner('THE SKELETON POKER GAME', 'FOUR DEAD GAMBLERS  ·  SIT AT THE TABLE  ·  THE DOOR IS BEHIND YOU', '#e8bd63');
-      say('level');
-      return true;
-    }
-    if (roomRef.dev && window.__devroom) {
-      window.__devroom.begin(g, roomRef);
-      banner("THE DEVELOPER'S ROOM", 'NOTHING IN HERE IS FINISHED  ·  THE DOOR IS BEHIND YOU', '#8fe8ff');
-      say('level');
-      return true;
-    }
-    if (roomRef.aqua && window.__aquarium) {
-      window.__aquarium.begin(g, roomRef);
-      banner('THE UNDERGROUND AQUARIUM', 'NOTHING HERE HUNTS YOU  ·  THE DOOR IS BEHIND YOU', '#7fe8ff');
-      say('level');
-      return true;
-    }
-    if (roomRef.disco && window.__disco) {
-      window.__disco.begin(g, roomRef);
-      banner('THE UNDEAD DISCO', 'NOBODY HERE WANTS TO KILL YOU  ·  THE DOOR IS BEHIND YOU', '#ff6ad5');
-      say('level');
-      return true;
-    }
-    if (roomRef.seer && window.__fortune) {
-      window.__fortune.begin(g, roomRef);
-      banner('THE FORTUNE TELLER', 'SHE HAS BEEN WAITING  ·  THE DOOR IS BEHIND YOU', '#c9a0ff');
-      say('level');
-      return true;
-    }
-    if (roomRef.mirror && window.__mirror) {
-      window.__mirror.begin(g, roomRef);
-      banner('THE OTHER KNIGHT', 'IT IS ONLY A MIRROR  ·  THE DOOR IS BEHIND YOU', '#bfe8ff');
-      say('level');
-      return true;
-    }
-    if (roomRef.ghost && window.__ghost) {
-      window.__ghost.begin(g, roomRef);
-      banner('THE LONELY GHOST', 'NOTHING HERE WANTS TO HURT YOU  ·  THE DOOR IS BEHIND YOU', '#cfe4ff');
-      say('level');
-      return true;
-    }
-    banner('A HIDDEN ROOM', npc.name.toUpperCase() + ' IS HERE  ·  THE OUT DOOR IS BEHIND YOU', '#e8bd63');
-    say('level');
-    return true;
-  }
-
-  function leaveSecret(g) {
-    if (!inRoom) return false;
-    const wasLunar = !!(roomRef && roomRef.lunar);
-    if (window.__lunar) { window.__lunar.stop(); window.__lunar.setBack(null); }
-    if (window.__fnaf) window.__fnaf.stop();
-    if (window.__concert) window.__concert.stop();
-    if (window.__poker) window.__poker.stop();
-    if (window.__devroom) window.__devroom.stop();
-    if (window.__aquarium) window.__aquarium.stop();
-    if (window.__disco) window.__disco.stop();
-    if (window.__fortune) window.__fortune.stop();
-    if (window.__mirror) window.__mirror.stop();
-    if (window.__ghost) window.__ghost.stop();
-    const s = back;
-    inRoom = false;
-    back = null;
-    roomRef = null;
-    npc = null;
-    chest = null;
-    stock = null;
-    const p = g.player;
-    if (s) {
-      g.level = s.level;
-      g.levelIndex = s.index;
-      g.boss = s.boss;
-      g.bossDefeated = s.bossDefeated;
-      g.enemies = s.enemies;
-      g.corpses = s.corpses;
-      g.projectiles = [];
-      g.particles = [];
-      p.dead = false;
-      p.x = s.x;
-      p.y = s.y;
-      p.vx = 0;
-      p.vy = 0;
-      p.state = 'idle';
-      p.t = 0;
-      p.safeX = (typeof s.safeX === 'number') ? s.safeX : p.x;
-      p.safeY = (typeof s.safeY === 'number') ? s.safeY : p.y;
-      g.cam.x = clamp(s.cam, 0, Math.max(0, g.level.width - W));
-      camFix = g.cam.x;      // the frame would smooth it away: set it again after
-    }
-    p.iframes = 1.4;
-    g.shake = 0;
-    g.mode = 'play';
-    if (wasLunar) banner('BACK ON THE ROAD', 'THE LANDER IS GONE  ·  THE CHEESE IS SAFE', '#9fe0bc');
-    else banner('BACK IN THE PASSAGE', 'THE CRACK CLOSES BEHIND YOU', '#e8bd63');
-    say('miss');
-    return true;
-  }
-
-  // ------------------------------------------------------------- the room acts
-  function giveItem(g, it, why) {
-    if (!it) return;
-    g.run.inventory.push(it);
-    refreshStats();
-    banner(why, it.name.toUpperCase() + '  ·  ' + itemDesc(it), '#e8bd63');
-    spark(g, g.player.x + 8, g.player.y + 8, 18, '#ffd76a', 130, 0.7);
-    say('pickup');
-  }
-
-  function talk(g) {
-    if (!npc) return false;
-    const p = g.player;
-    if (npc.role === 'advice') {
-      if (npc.id === 'hermit') {
-        p.hp = p.maxHp;
-        p.mp = p.maxMp;
-        p.stam = p.maxStam;
-        g.run.flasks = g.run.maxFlasks;
-        banner('THE HERMIT SPEAKS', advice, '#e8bd63');
-        spark(g, p.x + 8, p.y + 8, 16, '#9fe8c8', 110, 0.6);
-        say('pickup');
-      } else {
-        if (!npc.talked) {
-          npc.talked = true;
-          const gold = 12 + g.levelIndex * 3;
-          g.run.gold += gold;
-          banner('THE CHILD SPEAKS', advice, '#e8bd63');
-          floatText(g, p.x + 8, p.y - 10, '+' + gold + 'g', '#ffd76a', 8);
-          say('pickup');
-        } else {
-          banner('THE CHILD', advice, '#e8bd63');
-          say('swing');
-        }
-      }
-      return true;
-    }
-    if (npc.role === 'gift') {
-      if (!npc.talked) {
-        npc.talked = true;
-        giveItem(g, makeItem(['weapon', 'armor', 'relic'][Math.floor(Math.random() * 3)], g.levelIndex, 0.9), 'THE KNIGHT GIVES YOU THIS');
-      } else {
-        banner('THE LOST KNIGHT', 'TAKE IT. I HAVE NO USE FOR IT NOW.', '#e8bd63');
-        say('swing');
-      }
-      return true;
-    }
-    if (npc.role === 'shop') {
-      if (npc.sold) {
-        banner('THE MERCHANT', 'THAT WAS MY LAST ONE. SAFE ROADS.', '#e8bd63');
-        say('swing');
-        return true;
-      }
-      if (g.run.gold < price) {
-        banner('THE MERCHANT', 'THAT COSTS ' + price + ' GOLD. COME BACK RICHER.', '#d38b7c');
-        say('miss');
-        return true;
-      }
-      g.run.gold -= price;
-      npc.sold = true;
-      const it = stock;
-      stock = null;
-      if (roomRef) roomRef.stock = null;
-      giveItem(g, it, 'BOUGHT FOR ' + price + ' GOLD');
-      return true;
-    }
-    return false;
-  }
-
-  function openRoomChest(g) {
-    if (!chest || chest.opened) return false;
-    chest.opened = true;
-    const kind = ['weapon', 'armor', 'relic'][Math.floor(Math.random() * 3)];
-    // a secret chest never holds junk
-    let it = makeItem(kind, g.levelIndex, 1.6);
-    for (let i = 0; i < 6 && it.rarity < 2; i++) it = makeItem(kind, g.levelIndex, 1.6);
-    giveItem(g, it, 'THE CHEST HOLDS SOMETHING GOOD');
-    return true;
-  }
-
-  // ------------------------------------------------------------- art
-  function drawDoor(g) {
-    const list = g.level.secretDoors || (g.level.secretDoor ? [g.level.secretDoor] : []);
-    const y = g.level.groundY;
-    for (const d of list) {
-      if (!d) continue;
-      const x = Math.round(d.x - g.cam.x);
-      if (x < -60 || x > W + 60) continue;
-      // a crack in the wall, easy to miss
-      rect(x - 14, y - 54, 28, 54, '#0c0d12');
-      rect(x - 12, y - 52, 24, 52, '#15161d');
-      rect(x - 2, y - 50, 2, 50, '#2a2c38');
-      rect(x - 8, y - 40, 2, 12, '#2a2c38');
-      rect(x + 5, y - 34, 2, 16, '#2a2c38');
-      // a room already visited still glows: it can be entered again
-      ctx.globalAlpha = 0.35 + Math.sin(g.time * 2.4 + d.x) * 0.15;
-      rect(x - 1, y - 46, 2, 40, '#e8bd63');
-      ctx.globalAlpha = 1;
-      rect(x - 16, y - 58, 32, 4, '#3a3d4a');
-      if (d.used) {
-        ctx.globalAlpha = 0.20;
-        rect(x - 14, y - 54, 28, 54, '#e8bd63');
-        ctx.globalAlpha = 1;
-      }
+  /* portrait: the game band is short, so keep the pad in proportion */
+  @media (orientation: portrait) {
+    :root {
+      --btn: clamp(44px, 11.5vw, 58px);
+      --gap: clamp(12px, 3.2vw, 18px);
     }
   }
 
-  // the way out of the room: a lit door in the left wall
-  function drawExit(g) {
-    const ex = (g.level.secretExit && g.level.secretExit.x) || 54;
-    const x = Math.round(ex - g.cam.x);
-    const y = g.level.groundY;
-    rect(x - 26, y - 74, 52, 74, '#2a2018');
-    rect(x - 22, y - 70, 44, 70, '#4a3520');
-    rect(x - 22, y - 70, 44, 5, '#6a4c2c');
-    rect(x - 1, y - 66, 2, 62, '#2a2018');
-    // a lit gap under the door
-    ctx.globalAlpha = 0.35 + Math.sin(g.time * 3) * 0.12;
-    rect(x - 20, y - 8, 40, 4, '#ffd76a');
-    ctx.globalAlpha = 1;
-    // the sign over it
-    rect(x - 30, y - 92, 60, 14, '#3a2c1c');
-    text('OUT', x, y - 88, 7, '#ffd76a', 'center');
+  .pad button, .hud-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid rgba(200, 215, 240, 0.22);
+    background: rgba(9, 12, 19, 0.55);
+    color: #dfe6f5;
+    font-family: inherit;
+    font-weight: bold;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    pointer-events: auto;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
   }
 
-  function drawRoomBg(g) {
-    const grd = ctx.createLinearGradient(0, 0, 0, H);
-    grd.addColorStop(0, '#241c14');
-    grd.addColorStop(0.6, '#2e241a');
-    grd.addColorStop(1, '#14100b');
-    ctx.fillStyle = grd;
-    ctx.fillRect(0, 0, W, H);
-
-    // stone blocks
-    for (let y = 40; y < 260; y += 26) {
-      for (let x = -20; x < W + 40; x += 52) {
-        const off = (y / 26) % 2 ? 26 : 0;
-        rect(x + off, y, 48, 22, '#3a2f24');
-        rect(x + off, y, 48, 2, '#4a3c2c');
-      }
-    }
-
-    // torches
-    for (const tx of [150, 610]) {
-      const x = Math.round(tx - g.cam.x * 0.9);
-      rect(x, 150, 4, 26, '#4a3c2c');
-      const f = 3 + Math.sin(g.time * 9 + tx) * 1.5;
-      ctx.globalAlpha = 0.9;
-      rect(x - 2, 140 - f, 8, 10 + f, '#ffb347');
-      rect(x, 142 - f, 4, 6 + f, '#ffe9a8');
-      ctx.globalAlpha = 0.10;
-      rect(x - 40, 120, 84, 90, '#ffb347');
-      ctx.globalAlpha = 1;
-    }
-
-    // rug
-    rect(220, g.level.groundY - 4, 320, 4, '#6a2a2a');
-    rect(230, g.level.groundY - 6, 300, 2, '#8a3a3a');
-
-    // shelf with jars
-    rect(660, 190, 70, 6, '#4a3c2c');
-    for (let i = 0; i < 4; i++) {
-      rect(666 + i * 16, 178, 10, 12, i % 2 ? '#5a7a4a' : '#7a5a3a');
-      rect(668 + i * 16, 174, 6, 4, '#8a9a6a');
-    }
+  .pad button {
+    width: var(--btn);
+    height: var(--btn);
+    font-size: calc(var(--btn) * 0.21);
+    letter-spacing: 0.5px;
+    line-height: 1;
+  }
+  .pad button.arrow { font-size: calc(var(--btn) * 0.4); }
+  .pad button.primary {
+    border-color: rgba(232, 189, 99, 0.45);
+    background: rgba(60, 44, 20, 0.55);
+    color: #ffe6b0;
+  }
+  .pad button.pressed,
+  .hud-btn.pressed {
+    background: rgba(232, 189, 99, 0.3);
+    border-color: rgba(232, 189, 99, 0.8);
+    transform: scale(0.94);
   }
 
-  function drawNpc(g) {
-    if (!npc) return;
-    const x = Math.round(npc.x - g.cam.x);
-    const y = g.level.groundY;
-    const bob = Math.round(Math.sin(g.time * 2.2) * 1);
-    if (npc.id === 'hermit') {
-      rect(x - 8, y - 34 + bob, 18, 34, '#4a3a2a');
-      rect(x - 10, y - 40 + bob, 22, 10, '#5a4632');
-      rect(x - 4, y - 32 + bob, 10, 8, '#1a1410');
-      rect(x - 2, y - 30 + bob, 2, 2, '#ffd76a');
-      rect(x + 2, y - 30 + bob, 2, 2, '#ffd76a');
-      rect(x + 12, y - 46 + bob, 3, 46, '#6a5236');
-      rect(x + 10, y - 50 + bob, 7, 6, '#8a6a3a');
-    } else if (npc.id === 'merchant') {
-      rect(x - 10, y - 30 + bob, 22, 30, '#2f5a3a');
-      rect(x - 12, y - 34 + bob, 26, 8, '#3f7a4a');
-      rect(x - 6, y - 44 + bob, 14, 12, '#e0b088');
-      rect(x - 10, y - 48 + bob, 22, 5, '#6a4a2a');
-      rect(x - 14, y - 26 + bob, 6, 22, '#5a3a1a');
-      rect(x + 10, y - 26 + bob, 6, 22, '#5a3a1a');
-      rect(x + 14, y - 20 + bob, 8, 12, '#8a6a3a');
-    } else if (npc.id === 'knight') {
-      rect(x - 8, y - 32 + bob, 18, 32, '#8a92a8');
-      rect(x - 10, y - 40 + bob, 22, 12, '#a8b0c4');
-      rect(x - 4, y - 36 + bob, 10, 4, '#1a1c22');
-      rect(x - 2, y - 34 + bob, 2, 2, '#9fe8c8');
-      rect(x + 2, y - 34 + bob, 2, 2, '#9fe8c8');
-      rect(x + 10, y - 30 + bob, 3, 30, '#c8d2e2');
-      rect(x - 12, y - 26 + bob, 4, 20, '#6a7288');
-    } else {
-      rect(x - 5, y - 20 + bob, 12, 20, '#c85a4a');
-      rect(x - 6, y - 30 + bob, 14, 12, '#e8c09a');
-      rect(x - 8, y - 34 + bob, 18, 5, '#d8a03a');
-      rect(x - 3, y - 26 + bob, 2, 2, '#1a1a22');
-      rect(x + 2, y - 26 + bob, 2, 2, '#1a1a22');
-    }
+  .hud-btn {
+    position: absolute;
+    top: var(--top);
+    height: 38px;
+    padding: 0 13px;
+    font-size: 11px;
+    display: none;
+    z-index: 14;
+    border-radius: 10px;
+  }
+  .hud-btn.pause { right: max(10px, env(safe-area-inset-right)); }
+  .hud-btn.menu { right: calc(max(10px, env(safe-area-inset-right)) + 62px); }
+  .hud-btn.spell { right: calc(max(10px, env(safe-area-inset-right)) + 142px); }
+
+  body.has-touch[data-mode="play"] .hud-btn.spell,
+  body.has-touch[data-mode="play"] .hud-btn.menu,
+  body.has-touch[data-mode="play"] .hud-btn.pause { display: flex; }
+  body.has-touch[data-mode="build"] .hud-btn.menu { display: flex; }
+  body.has-touch[data-mode="paused"] .hud-btn.pause { display: flex; }
+
+  /* sits in the empty band around the game, so it never covers a control */
+  #rotate {
+    position: fixed;
+    top: calc(env(safe-area-inset-top) + 10px);
+    left: 50%;
+    transform: translateX(-50%);
+    display: none;
+    padding: 6px 12px;
+    font-size: 11px;
+    letter-spacing: 1px;
+    color: #8b93a6;
+    background: rgba(8, 10, 16, 0.75);
+    border: 1px solid #232838;
+    border-radius: 999px;
+    z-index: 16;
+    pointer-events: none;
+  }
+  body.has-touch[data-mode="play"] #rotate { display: block; }
+  @media (orientation: landscape) {
+    #rotate { display: none !important; }
   }
 
-  function drawRoomChest(g) {
-    if (!chest) return;
-    const x = Math.round(chest.x - g.cam.x);
-    const y = g.level.groundY;
-    rect(x - 14, y - 18, 28, 18, '#6a4a22');
-    rect(x - 14, y - 22, 28, 6, chest.opened ? '#4a3418' : '#8a6420');
-    rect(x - 14, y - 22, 28, 2, '#c9971f');
-    rect(x - 2, y - 16, 4, 6, '#ffd76a');
-    if (!chest.opened) {
-      ctx.globalAlpha = 0.25 + Math.sin(g.time * 3) * 0.12;
-      rect(x - 16, y - 26, 32, 4, '#ffd76a');
-      ctx.globalAlpha = 1;
-    }
+  /* ---------- home screen app ---------- */
+  #install {
+    position: absolute;
+    top: var(--top);
+    left: var(--side);
+    z-index: 15;
+    height: 34px;
+    padding: 0 13px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    color: #ffe6b0;
+    background: rgba(60, 44, 20, 0.62);
+    border: 1px solid rgba(232, 189, 99, 0.55);
+    border-radius: 10px;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    touch-action: manipulation;
   }
+  #install.show { display: flex; }
+  #install:active { transform: scale(0.95); }
+  /* never sit on top of the health bar while playing */
+  body[data-mode="play"] #install { display: none !important; }
 
-  const baseDrawBackground = drawBackground;
-  drawBackground = function (g) {
-    if (inRoom) {
-      if (roomRef && roomRef.lunar && window.__lunar) {
-        window.__lunar.drawBackground(g);
-        return;
-      }
-      if (roomRef && roomRef.fnaf && window.__fnaf) {
-        window.__fnaf.drawBackground(g);
-        return;
-      }
-      if (roomRef && roomRef.concert && window.__concert) {
-        window.__concert.drawBg(g);
-        return;
-      }
-      if (roomRef && roomRef.poker && window.__poker) {
-        drawRoomBg(g);
-        window.__poker.drawRoom(g);
-        return;
-      }
-      if (roomRef && roomRef.dev && window.__devroom) {
-        window.__devroom.drawBg(g);
-        return;
-      }
-      if (roomRef && roomRef.aqua && window.__aquarium) {
-        window.__aquarium.drawBg(g);
-        return;
-      }
-      if (roomRef && roomRef.disco && window.__disco) {
-        window.__disco.drawBg(g);
-        return;
-      }
-      if (roomRef && roomRef.seer && window.__fortune) {
-        window.__fortune.drawBg(g);
-        return;
-      }
-      if (roomRef && roomRef.mirror && window.__mirror) {
-        window.__mirror.drawBg(g);
-        return;
-      }
-      if (roomRef && roomRef.ghost && window.__ghost) {
-        window.__ghost.drawBg(g);
-        return;
-      }
-      drawRoomBg(g);
-      drawNpc(g);
-      drawRoomChest(g);
-      return;
-    }
-    baseDrawBackground(g);
-    if (g && g.level && (g.level.secretDoor || g.level.secretDoors)) drawDoor(g);
-  };
-
-  // the exit lives in the room, above the floor and behind the knight
-  const baseDrawWorld = drawWorld;
-  drawWorld = function (g) {
-    baseDrawWorld(g);
-    if (!inRoom || !g || !g.level) return;
-    // the Moon draws its own foreground inside its drawWorld wrapper
-    if (roomRef && roomRef.lunar) return;
-    if (roomRef && roomRef.fnaf && window.__fnaf) {
-      window.__fnaf.drawFront(g);
-      return;
-    }
-    if (roomRef && roomRef.concert && window.__concert) {
-      window.__concert.drawFront(g);
-      return;
-    }
-    if (roomRef && roomRef.poker && window.__poker) window.__poker.drawFront(g);
-    if (roomRef && roomRef.dev && window.__devroom) window.__devroom.drawFront(g);
-    if (roomRef && roomRef.aqua && window.__aquarium) window.__aquarium.drawFront(g);
-    if (roomRef && roomRef.disco && window.__disco) window.__disco.drawFront(g);
-    if (roomRef && roomRef.seer && window.__fortune) window.__fortune.drawFront(g);
-    if (roomRef && roomRef.mirror && window.__mirror) window.__mirror.drawFront(g);
-    if (roomRef && roomRef.ghost && window.__ghost) window.__ghost.drawFront(g);
-    drawExit(g);
-  };
-
-  const baseRender = render;
-  render = function () {
-    baseRender();
-    const g = GAME;
-    if (!g || !g.player || g.mode !== 'play') return;
-    const touch = (typeof TOUCH_UI !== 'undefined' && TOUCH_UI);
-    const use = touch ? 'USE  ·  ' : 'E  ·  ';
-    if (inRoom) {
-      if (roomRef && roomRef.lunar && window.__lunar) {
-        const s = window.__lunar.prompt(g);
-        if (s) {
-          const w = textWidth(s, 7) + 12;
-          rect(8, H - 50, w, 18, 'rgba(14,12,6,0.84)');
-          rect(8, H - 50, 2, 18, '#ffd76a');
-          text(s, 14, H - 45, 7, '#ffe9b8');
-        }
-        return;
-      }
-      if (roomRef && roomRef.fnaf && window.__fnaf) {
-        const s = window.__fnaf.prompt(g);
-        if (s) text(s, 14, H - 12, 7, '#ffe6a8');
-        return;
-      }
-      if (roomRef && roomRef.concert && window.__concert) {
-        const s = window.__concert.prompt(g);
-        if (s) text(s, 14, H - 12, 7, '#ffb0c4');
-        return;
-      }
-      if (roomRef && roomRef.poker && window.__poker) {
-        // above the ability line, on its own dark strip
-        const s = window.__poker.prompt(g);
-        if (s) {
-          const w = textWidth(s, 7) + 12;
-          rect(8, H - 50, w, 18, 'rgba(6,8,14,0.82)');
-          rect(8, H - 50, 2, 18, '#e8bd63');
-          text(s, 14, H - 45, 7, '#ffe6a8');
-        }
-        return;
-      }
-      if (roomRef && roomRef.dev && window.__devroom) {
-        const s = window.__devroom.prompt(g);
-        if (s) {
-          const w = textWidth(s, 7) + 12;
-          rect(8, H - 50, w, 18, 'rgba(6,8,14,0.82)');
-          rect(8, H - 50, 2, 18, '#8fe8ff');
-          text(s, 14, H - 45, 7, '#d8faff');
-        }
-        return;
-      }
-      if (roomRef && roomRef.aqua && window.__aquarium) {
-        const s = window.__aquarium.prompt(g);
-        if (s) {
-          const w = textWidth(s, 7) + 12;
-          rect(8, H - 50, w, 18, 'rgba(4,20,28,0.84)');
-          rect(8, H - 50, 2, 18, '#7fe8ff');
-          text(s, 14, H - 45, 7, '#dff6ff');
-        }
-        return;
-      }
-      if (roomRef && roomRef.disco && window.__disco) {
-        const s = window.__disco.prompt(g);
-        if (s) {
-          const w = textWidth(s, 7) + 12;
-          rect(8, H - 50, w, 18, 'rgba(20,4,28,0.86)');
-          rect(8, H - 50, 2, 18, '#ff6ad5');
-          text(s, 14, H - 45, 7, '#ffe6ff');
-        }
-        return;
-      }
-      if (roomRef && roomRef.seer && window.__fortune) {
-        const s = window.__fortune.prompt(g);
-        if (s) {
-          const w = textWidth(s, 7) + 12;
-          rect(8, H - 50, w, 18, 'rgba(12,6,20,0.86)');
-          rect(8, H - 50, 2, 18, '#c9a0ff');
-          text(s, 14, H - 45, 7, '#efe4ff');
-        }
-        return;
-      }
-      if (roomRef && roomRef.mirror && window.__mirror) {
-        const s = window.__mirror.prompt(g);
-        if (s) {
-          const w = textWidth(s, 7) + 12;
-          rect(8, H - 50, w, 18, 'rgba(6,12,18,0.86)');
-          rect(8, H - 50, 2, 18, '#bfe8ff');
-          text(s, 14, H - 45, 7, '#e8f6ff');
-        }
-        return;
-      }
-      if (roomRef && roomRef.ghost && window.__ghost) {
-        const s = window.__ghost.prompt(g);
-        if (s) {
-          const w = textWidth(s, 7) + 12;
-          rect(8, H - 50, w, 18, 'rgba(18,12,8,0.86)');
-          rect(8, H - 50, 2, 18, '#cfe4ff');
-          text(s, 14, H - 45, 7, '#f2ead8');
-        }
-        return;
-      }
-      const p = g.player;
-      const px = p.x + p.w / 2;
-      const nearExit = px < 120;
-      const nearNpc = npc && Math.abs(npc.x - px) < 34;
-      const nearChest = chest && !chest.opened && Math.abs(chest.x - px) < 30;
-      let s = '';
-      if (nearExit) s = use + 'LEAVE';
-      else if (nearNpc) {
-        if (npc.role === 'shop') s = npc.sold ? use + 'TALK' : use + 'BUY ' + price + 'g';
-        else s = use + 'TALK';
-      } else if (nearChest) s = use + 'OPEN THE CHEST';
-      if (s) text(s, 14, H - 12, 7, '#ffe6a8');
-      return;
-    }
-    if (touch) return;
-    const d = doorAt(g);
-    if (d) text('E  ·  A CRACK IN THE WALL', 14, H - 12, 7, '#e8bd63');
-  };
-
-  // ------------------------------------------------------------- hooks
-  function applyCamFix() {
-    if (camFix !== null && GAME && GAME.player && GAME.mode === 'play') {
-      GAME.cam.x = camFix;
-      camFix = null;
-    }
+  #hint {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--edge) + 4px);
+    transform: translateX(-50%);
+    max-width: 88%;
+    padding: 7px 12px;
+    font-size: 11px;
+    line-height: 1.4;
+    letter-spacing: 0.5px;
+    text-align: center;
+    color: #cfd6e6;
+    background: rgba(8, 10, 16, 0.88);
+    border: 1px solid #232838;
+    border-radius: 10px;
+    z-index: 17;
+    display: none;
   }
+  #hint.show { display: block; }
 
-  const baseUpdate = update;
-  update = function (dt) {
-    const g = GAME;
-    if (hint > 0) hint -= dt;
+</style>
+</head>
+<body>
+  <div id="frame">
+    <canvas id="game" width="640" height="360" tabindex="0"></canvas>
 
-    if (g.mode === 'play' && g.player && g.level && typeof K !== 'undefined' && K.interact()) {
-      const p = g.player;
-      if (inRoom) {
-        if (p.x < 120) {
-          // the pizzeria and the Moon both keep their door shut until the boss falls
-          if (roomRef && roomRef.lunar && window.__lunar && !window.__lunar.canLeave()) {
-            window.__lunar.bump();
-            endFrameInput();
-            baseUpdate(dt);
-            applyCamFix();
-            return;
-          }
-          if (roomRef && roomRef.fnaf && window.__fnaf && !window.__fnaf.canLeave()) {
-            window.__fnaf.bump();
-            endFrameInput();
-            baseUpdate(dt);
-            applyCamFix();
-            return;
-          }
-          leaveSecret(g);
-          endFrameInput();
-          baseUpdate(dt);
-          applyCamFix();
-          return;
-        }
-        if (roomRef && roomRef.concert && window.__concert && window.__concert.interact(g)) {
-          endFrameInput();
-          baseUpdate(dt);
-          applyCamFix();
-          return;
-        }
-        if (roomRef && roomRef.poker && window.__poker && window.__poker.interact(g)) {
-          endFrameInput();
-          baseUpdate(dt);
-          applyCamFix();
-          return;
-        }
-        if (roomRef && roomRef.dev && window.__devroom && window.__devroom.interact(g)) {
-          endFrameInput();
-          baseUpdate(dt);
-          applyCamFix();
-          return;
-        }
-        if (roomRef && roomRef.aqua && window.__aquarium && window.__aquarium.interact(g)) {
-          endFrameInput();
-          baseUpdate(dt);
-          applyCamFix();
-          return;
-        }
-        if (roomRef && roomRef.disco && window.__disco && window.__disco.interact(g)) {
-          endFrameInput();
-          baseUpdate(dt);
-          applyCamFix();
-          return;
-        }
-        if (roomRef && roomRef.seer && window.__fortune && window.__fortune.interact(g)) {
-          endFrameInput();
-          baseUpdate(dt);
-          applyCamFix();
-          return;
-        }
-        if (roomRef && roomRef.mirror && window.__mirror && window.__mirror.interact(g)) {
-          endFrameInput();
-          baseUpdate(dt);
-          applyCamFix();
-          return;
-        }
-        if (roomRef && roomRef.ghost && window.__ghost && window.__ghost.interact(g)) {
-          endFrameInput();
-          baseUpdate(dt);
-          applyCamFix();
-          return;
-        }
-        if (npc && Math.abs(npc.x - (p.x + p.w / 2)) < 34) {
-          talk(g);
-          endFrameInput();
-          baseUpdate(dt);
-          applyCamFix();
-          return;
-        }
-        if (chest && !chest.opened && Math.abs(chest.x - (p.x + p.w / 2)) < 30) {
-          openRoomChest(g);
-          endFrameInput();
-          baseUpdate(dt);
-          applyCamFix();
-          return;
-        }
-      } else if (doorAt(g)) {
-        if (enterSecret(g)) {
-          endFrameInput();
-          baseUpdate(dt);
-          applyCamFix();
-          return;
+    <button class="hud-btn spell" id="btn-spell" aria-label="Cycle spell">SPELL</button>
+    <button class="hud-btn menu" id="btn-menu" aria-label="Armaments">MENU</button>
+    <button class="hud-btn pause" id="btn-pause" aria-label="Pause">II</button>
+
+    <div class="pad" aria-hidden="true">
+      <div class="cluster left">
+        <button class="arrow" id="btn-left" aria-label="Move left">&#9664;</button>
+        <button class="arrow" id="btn-right" aria-label="Move right">&#9654;</button>
+      </div>
+      <div class="cluster right">
+        <button id="btn-roll" aria-label="Dodge roll">ROLL</button>
+        <button id="btn-cast" aria-label="Cast spell or shoot">CAST</button>
+        <button id="btn-flask" aria-label="Drink flask">FLASK</button>
+        <button id="btn-jump" aria-label="Jump">JUMP</button>
+        <button class="primary" id="btn-attack" aria-label="Attack">ATTACK</button>
+        <button id="btn-use" aria-label="Interact">USE</button>
+      </div>
+    </div>
+
+    <button id="install" type="button" aria-label="Install Hollow Vigil">&#8681; INSTALL</button>
+    <div id="hint" role="button" tabindex="0">Install: tap Share, then &#8220;Add to Home Screen&#8221;</div>
+  </div>
+
+  <div id="rotate">&#8635; rotate to landscape</div>
+
+  <script src="js/core.js"></script>
+  <script src="js/items.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/entities.js"></script>
+  <script src="js/pit.js"></script>
+  <script src="js/main.js"></script>
+  <script src="js/terrain.js"></script>
+  <script src="js/art.js"></script>
+  <script src="js/art2.js"></script>
+  <script src="js/weaponskin.js"></script>
+  <script src="js/art3.js"></script>
+  <script src="js/itemart.js"></script>
+  <script src="js/packs.js"></script>
+  <script src="js/shop.js"></script>
+  <script src="js/bosshud.js"></script>
+  <script src="js/touch.js"></script>
+  <script src="js/keymap.js"></script>
+  <script src="js/menu.js"></script>
+  <script src="js/runs.js"></script>
+  <script src="js/theme.js"></script>
+  <script src="js/pc.js"></script>
+  <script src="js/gamepad.js"></script>
+  <script src="js/rift.js"></script>
+  <script src="js/past.js"></script>
+  <script src="js/firearms.js"></script>
+  <script src="js/terminator.js"></script>
+  <script src="js/backdrops.js"></script>
+  <script src="js/spells.js"></script>
+  <script src="js/heaven.js"></script>
+  <script src="js/valhalla.js"></script>
+  <script src="js/quips.js"></script>
+  <script src="js/helmets.js"></script>
+  <script src="js/name.js"></script>
+  <script src="js/save.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="js/coop.js"></script>
+  <script src="js/party4.js"></script>
+  <script src="js/hazards.js"></script>
+  <script src="js/summon.js"></script>
+  <script src="js/companionhp.js"></script>
+  <script src="js/devmenu.js"></script>
+  <script src="js/eventtest.js"></script>
+  <script src="js/padtype.js"></script>
+  <script>
+    // The event diagnostic must wrap every event module, and those modules are
+    // added after the page is parsed: it loads last, when the page is ready.
+    (function () {
+      function add() {
+        try {
+          if (document.querySelector('script[src="js/eventdiag.js"]')) return;
+          var s = document.createElement('script');
+          s.src = 'js/eventdiag.js';
+          document.body.appendChild(s);
+        } catch (e) { /* no page */ }
+      }
+      if (document.readyState === 'complete') add();
+      else window.addEventListener('load', add);
+    })();
+  </script>
+
+  <script>
+    // Home screen app: install button, iPhone hint, offline cache.
+    (function () {
+      var installBtn = document.getElementById('install');
+      var hint = document.getElementById('hint');
+      var installPrompt = null;
+
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        installPrompt = e;
+        if (installBtn) installBtn.classList.add('show');
+      });
+
+      window.addEventListener('appinstalled', function () {
+        installPrompt = null;
+        if (installBtn) installBtn.classList.remove('show');
+        if (hint) hint.classList.remove('show');
+      });
+
+      if (installBtn) {
+        installBtn.addEventListener('click', function () {
+          if (!installPrompt) return;
+          installPrompt.prompt();
+          installPrompt.userChoice.then(function () {
+            installPrompt = null;
+            installBtn.classList.remove('show');
+          }).catch(function () {});
+        });
+      }
+
+      function installed() {
+        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+          || window.navigator.standalone === true;
+      }
+
+      // iPhone and iPad have no install prompt: point at the Share sheet, once.
+      var ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
+      if (hint && ios && !installed()) {
+        var seen = true;
+        try { seen = localStorage.getItem('hv-install-hint') === '1'; } catch (err) {}
+        if (!seen) {
+          setTimeout(function () { hint.classList.add('show'); }, 2500);
+          setTimeout(function () { hint.classList.remove('show'); }, 16000);
+          hint.addEventListener('click', function () {
+            hint.classList.remove('show');
+            try { localStorage.setItem('hv-install-hint', '1'); } catch (err) {}
+          });
         }
       }
-    }
 
-    baseUpdate(dt);
-    // the venue keeps moving after the knight does: crowd, music, the pit
-    if (inRoom && roomRef && roomRef.concert && window.__concert) window.__concert.frame(g, dt);
-    // put the camera exactly where it was when the knight stepped in
-    applyCamFix();
-  };
-
-  const basePlayerDie = playerDie;
-  playerDie = function (g) {
-    const game = g || GAME;
-    if (inRoom) {
-      leaveSecret(game);
-      basePlayerDie(game);
-      return;
-    }
-    basePlayerDie(game);
-  };
-
-  // A room is exploration, not a level: the campaign transition must never
-  // fire while one is open, and never from anything that is not a campaign
-  // level. Every hidden room, now and later, goes through this door.
-  const baseNextLevel = nextLevel;
-  nextLevel = function (g) {
-    const game = g || GAME;
-    if (!game) return false;
-    if (inRoom) {
-      banner('A HIDDEN ROOM', 'THE WAY OUT IS THE DOOR BEHIND YOU', '#e8bd63');
-      return false;
-    }
-    return baseNextLevel(game);
-  };
-
-  const baseLoadLevel = loadLevel;
-  loadLevel = function (i, fresh) {
-    if (window.__lunar) window.__lunar.stop();
-    if (window.__fnaf) window.__fnaf.stop();
-    if (window.__concert) window.__concert.stop();
-    if (window.__poker) window.__poker.stop();
-    if (window.__devroom) window.__devroom.stop();
-    if (window.__aquarium) window.__aquarium.stop();
-    if (window.__disco) window.__disco.stop();
-    if (window.__fortune) window.__fortune.stop();
-    if (window.__mirror) window.__mirror.stop();
-    if (window.__ghost) window.__ghost.stop();
-    inRoom = false;
-    back = null;
-    roomRef = null;
-    npc = null;
-    chest = null;
-    stock = null;
-    baseLoadLevel(i, fresh);
-    const g = GAME;
-    if (!g || !g.level || !g.level.def) return;
-    if (window.__secret && window.__secret.disabled) return;
-    if (!isMainLevel(g.level)) return;
-    // the same level keeps the same doors and the same spent rooms
-    if (g.run && g.run.secretMap && g.run.secretMap[g.levelIndex]) {
-      attachDoors(g, g.run.secretMap[g.levelIndex]);
-      return;
-    }
-    // a level that was searched once is not searched again in the same run:
-    // a reload changes neither the cracks nor their odds
-    if (g.run && g.run.secretRolled && g.run.secretRolled[g.levelIndex]) return;
-    if (window.__rift && window.__rift.active) return;
-    if (window.__past && window.__past.active) return;
-    if (window.__hunter && window.__hunter.active) return;
-    if (window.__pirates && window.__pirates.active) return;
-    if (window.__hell && window.__hell.active) return;
-    if (window.__dragon && window.__dragon.active) return;
-    if (window.__ufo && window.__ufo.active) return;
-    if (window.__sea && window.__sea.active) return;
-    if (window.__gb && window.__gb.active) return;
-    if (window.__valhalla && window.__valhalla.stage) return;
-    if (g.run) {
-      if (!g.run.secretRolled) g.run.secretRolled = {};
-      g.run.secretRolled[g.levelIndex] = true;
-    }
-    if (Math.random() >= ngChance(CHANCE)) return;
-    const doors = placeDoors(g.level);
-    if (!doors.length) return;
-    if (g.run) {
-      if (!g.run.secretMap) g.run.secretMap = {};
-      g.run.secretMap[g.levelIndex] = doors;
-    }
-    attachDoors(g, doors);
-  };
-
-  window.__secret = {
-    get chance() { return CHANCE; },
-    get active() { return inRoom; },
-    get npc() { return npc ? { id: npc.id, name: npc.name, role: npc.role, sold: npc.sold } : null; },
-    get chest() { return chest ? { opened: chest.opened } : null; },
-    get price() { return price; },
-    get concert() { return !!(roomRef && roomRef.concert); },
-    get door() { return GAME.level && GAME.level.secretDoor ? GAME.level.secretDoor.x : null; },
-    get doors() {
-      const lv = GAME.level;
-      if (!lv) return [];
-      const list = lv.secretDoors || (lv.secretDoor ? [lv.secretDoor] : []);
-      return list.map(d => ({ x: d.x, used: !!d.used, made: !!(d.room && d.room.made) }));
-    },
-    get back() {
-      return back ? { index: back.index, x: back.x, y: back.y, cam: back.cam, level: back.level && back.level.def && back.level.def.name } : null;
-    },
-    get advice() { return advice; },
-    enter: (which) => enterSecret(GAME, which || doorList(GAME)[0] || null),
-    enterKind: (kind, opts) => enterKind(kind, opts),
-    leave: () => leaveSecret(GAME),
-    talk: () => talk(GAME),
-    open: () => openRoomChest(GAME),
-    addDoor: (x) => {
-      const g = GAME;
-      if (!g || !g.level || inRoom) return false;
-      const d = { x: x || (g.player.x - 10), y: g.level.groundY, used: false, room: null };
-      const list = g.level.secretDoors ? g.level.secretDoors.slice() : (g.level.secretDoor ? [g.level.secretDoor] : []);
-      list.push(d);
-      g.level.secretDoors = list;
-      if (!g.level.secretDoor) g.level.secretDoor = d;
-      if (g.run) {
-        if (!g.run.secretMap) g.run.secretMap = {};
-        g.run.secretMap[g.levelIndex] = list;
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('sw.js').catch(function () {});
+        });
       }
-      return true;
-    }
-  };
-})();
+    })();
+  </script>
+</body>
+</html>
