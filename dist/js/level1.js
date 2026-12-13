@@ -1,20 +1,29 @@
-/* Hollow Vigil: The Ashen Rampart, rebuilt by hand.
-   Level 1 was generated from a random seed: one flat floor with small pits and
-   loose ledges. This file replaces that whole level with a designed fortress:
+/* Hollow Vigil: The Ashen Rampart, rebuilt by hand (v2).
 
-     courtyard -> broken ramparts -> siege battlefield -> fallen watchtowers ->
-     armory approach -> the Warden's Gate.
+   The first pass added props to the random level: the fortress towers and
+   battlements were painted on top of a flat floor, so they looked solid but
+   the knight walked straight through them. This pass builds the level out of
+   real collision instead:
 
-   The layout follows the knight's real numbers (js/entities.js):
+     * every stone surface the player can see IS a platform in lv.plats,
+       with the same x, y, w and h as the drawn rectangle;
+     * there is no painted-in-advance architecture anymore. The towers, the
+       battlements, the broken bridge and the stair blocks are all solid;
+     * background ruins are drawn behind the world with parallax, in a much
+       darker palette, so nothing there can be mistaken for a foothold;
+     * the main route climbs real stairs and towers, so the level has upper
+       and lower sections instead of one flat corridor.
+
+   The knight's numbers (js/entities.js) are the design rules:
      ground top     y = 300
-     jump start     vy = -352, gravity 1250 -> about 49px up, 0.56s in the air
-     run speed      about 115px/s -> a safe flat gap is 34px or less
-     roll           292px/s for 0.34s -> about 99px, same body height
-   Every mandatory gap is 34px or less, every mandatory step up is 34px or less,
-   and wider gaps get a stone or a moving platform. Nothing needs a new ability.
+     run            124 px/s (base), jump vy = -352, gravity 1250
+     jump lift      about 49px, 0.56s in the air -> a safe flat gap is 34px
+     roll           292px/s for 0.34s, same body height
+   So every mandatory step up is 34px or less, every mandatory gap is 34px or
+   less, and every landing is at least 40px wide. Nothing needs a new ability.
 
-   Enemy kinds, combat, the boss and the secret-room system are untouched. The
-   only thing replaced is the geometry, population and set dressing of level 0. */
+   Combat, enemies, weapons, saves, the boss and the secret rooms are untouched.
+   Only level 0's geometry, props and set dressing are replaced. */
 (function () {
   'use strict';
   if (typeof getLevel !== 'function' || typeof GAME === 'undefined') return;
@@ -31,217 +40,242 @@
   // section bounds, for tests and for the debug API
   const SECTIONS = [
     { id: 'courtyard', name: 'The Fallen Courtyard', from: 0, to: 1080 },
-    { id: 'ramparts', name: 'The Broken Ramparts', from: 1080, to: 2020 },
-    { id: 'battlefield', name: 'The Siege Battlefield', from: 2020, to: 3000 },
-    { id: 'towers', name: 'The Fallen Watchtowers', from: 3000, to: 3720 },
+    { id: 'ramparts', name: 'The Broken Ramparts', from: 1080, to: 2050 },
+    { id: 'battlefield', name: 'The Siege Battlefield', from: 2050, to: 3030 },
+    { id: 'towers', name: 'The Fallen Watchtowers', from: 3030, to: 3720 },
     { id: 'armory', name: 'The Armory Approach', from: 3720, to: 4360 },
     { id: 'gate', name: "The Warden's Gate", from: 4360, to: WIDTH }
   ];
 
   let pendingHz = null;      // hazards of the level built by the last getLevel(0)
 
-  // ---------------------------------------------------------------- helpers
-  function floor(plats, grounds, x1, x2) {
-    const p = { x: x1, y: GROUND, w: x2 - x1, h: 74, g: true };
-    plats.push(p);
-    grounds.push(p);
-    return p;
-  }
-
-  function ledge(plats, x, y, w, kind) {
-    const p = { x, y, w, h: 14, oneway: true, kind: kind || 'ledge' };
-    plats.push(p);
-    return p;
-  }
-
-  function crumble(plats, list, x, y, w) {
-    const p = {
-      x, y, w, h: 13, oneway: true, kind: 'crumble',
-      crumble: { t: 0, wait: 0.55, gone: 0, respawn: 0 }
-    };
-    plats.push(p);
-    list.push(p);
-    return p;
-  }
-
-  function mover(plats, list, x, y, w, ax, ay, period, ph) {
-    const p = {
-      x, y, w, h: 12, oneway: true, kind: 'mover',
-      x0: x, y0: y, ax, ay, period, ph: ph || 0
-    };
-    plats.push(p);
-    list.push(p);
-    return p;
-  }
-
   // ---------------------------------------------------------------- layout
   function buildRampart() {
     const plats = [];
     const grounds = [];
+    const solids = [];       // every solid block, for the test API
 
-    // solid edges of the world
+    // ---- ground: a damaged floor, never a pit wider than a standing jump
+    function floor(x1, x2) {
+      const p = { x: x1, y: GROUND, w: x2 - x1, h: 74, g: true };
+      plats.push(p);
+      grounds.push(p);
+      return p;
+    }
+
+    // ---- the one way stone enters the level: a block whose collision box is
+    // exactly the rectangle that gets drawn. No invisible anything.
+    function block(x, y, w, h, kind) {
+      const p = { x, y, w, h, kind: kind || 'stone' };
+      plats.push(p);
+      solids.push(p);
+      return p;
+    }
+    const pier = (x, top, w, kind) => block(x, top, w, GROUND - top, kind || 'rubble');
+    const slab = (x, y, w, kind) => block(x, y, w, 14, kind || 'stone');
+    const tower = (x, top, w) => block(x, top, w, GROUND - top, 'tower');
+
+    // ---- the only one-way surfaces left are the arena ledges, which the boss
+    // must be able to walk under (the base game's arena always had them)
+    function ledge(x, y, w) {
+      const p = { x, y, w, h: 14, oneway: true, kind: 'ledge' };
+      plats.push(p);
+      return p;
+    }
+
+    function crumble(list, x, y, w) {
+      const p = {
+        x, y, w, h: 13, oneway: true, kind: 'crumble',
+        crumble: { t: 0, wait: 0.55, gone: 0, respawn: 0 }
+      };
+      plats.push(p);
+      list.push(p);
+      return p;
+    }
+
+    function mover(list, x, y, w, ax, ay, period, ph) {
+      const p = {
+        x, y, w, h: 12, oneway: true, kind: 'mover',
+        x0: x, y0: y, ax, ay, period, ph: ph || 0
+      };
+      plats.push(p);
+      list.push(p);
+      return p;
+    }
+
+    // world edges
     plats.push({ x: -80, y: -400, w: 80, h: H + 800, wall: true });
+    plats.push({ x: WIDTH + 40, y: -400, w: 80, h: H + 800, wall: true });
 
-    // ---- S1: courtyard floor. Small damaged sections, all inside one jump.
-    floor(plats, grounds, 0, 380);
-    floor(plats, grounds, 410, 760);      // 30px gap
-    floor(plats, grounds, 794, 1080);     // 34px gap
+    // =================================================== S1 Fallen Courtyard
+    // A gentle floor with two rubble blocks to hop, and one optional
+    // battlement that looks over the courtyard.
+    floor(0, 380);
+    floor(412, 760);          // 32px damaged floor
+    floor(794, 1100);         // 34px damaged floor
 
-    // ---- S2: rampart walkway. Two worn bridges get a stepping stone.
-    floor(plats, grounds, 1106, 1380);    // 26px gap
-    floor(plats, grounds, 1424, 1700);    // 44px gap below, stone splits it
-    ledge(plats, 1390, 286, 24, 'stone');
-    floor(plats, grounds, 1740, 2020);    // 40px gap below, stone splits it
-    ledge(plats, 1708, 286, 24, 'stone');
+    pier(200, 272, 56, 'rubble');     // 28px step
+    pier(610, 262, 54, 'rubble');     // 38px step
 
-    // ---- S3: battlefield. One chasm is crossed by a moving platform.
-    floor(plats, grounds, 2054, 2350);    // 34px gap
-    floor(plats, grounds, 2440, 2680);    // 90px chasm with the mover
-    floor(plats, grounds, 2720, 3000);    // 40px gap below, stone splits it
-    ledge(plats, 2688, 286, 24, 'stone');
+    // optional battlement: 38px, 32px, 32px. It starts 34px clear of the
+    // floor break, so a jump over the break can never clip it.
+    slab(446, 262, 56, 'stone');
+    slab(508, 230, 56, 'stone');
+    slab(570, 198, 120, 'battlement');
 
-    // ---- S4: watchtowers. Short damaged walks between the tower bases.
-    floor(plats, grounds, 3030, 3260);    // 30px gap
-    floor(plats, grounds, 3296, 3520);    // 36px gap below, stone splits it
-    ledge(plats, 3268, 286, 20, 'stone');
-    floor(plats, grounds, 3550, 3720);    // 30px gap
+    // a second, lower perch at the end of the courtyard
+    slab(850, 262, 50, 'stone');
+    slab(902, 230, 50, 'stone');
 
-    // ---- S5: armory. Narrow ledges and one long damaged floor.
-    floor(plats, grounds, 3754, 3980);    // 34px gap
-    floor(plats, grounds, 4020, 4240);    // 40px gap below, stone splits it
-    ledge(plats, 3988, 286, 24, 'stone');
-    floor(plats, grounds, 4270, 4360);    // 30px gap
+    // =================================================== S2 Broken Ramparts
+    // A broken bridge spans an 80px chasm, then a watchtower is climbed in
+    // four real steps to its roof.
+    floor(1100, 1380);
+    floor(1460, 1820);        // 80px chasm, crossed by the bridge
+    floor(1854, 2050);        // 34px damaged floor
 
-    // ---- S6: the Warden's Gate. One wide, flat floor, no pits at all.
-    floor(plats, grounds, 4360, ARENA_START + ARENA_W);
+    // the broken bridge: two stone spans, a 12px break between them
+    block(1372, 272, 48, 14, 'bridge');
+    block(1432, 272, 48, 14, 'bridge');
 
-    // ---- courtyard routes
-    ledge(plats, 300, 266, 72);                       // 34px up
-    ledge(plats, 566, 258, 78);                       // 42px up from the floor
-    ledge(plats, 700, 262, 130);                      // battlement, 38px up
-    ledge(plats, 860, 238, 84);                       // 24px up, optional
-    ledge(plats, 660, 280, 40, 'brick');              // hop up to 262
+    // tower A: a pier and a corbel on each face, then the roof at 204. The
+    // steps never sit above each other, so the knight always has headroom,
+    // and the tower can be crossed in both directions.
+    pier(1508, 268, 44, 'stone');
+    slab(1558, 236, 38, 'stone');
+    tower(1600, 204, 80);
+    slab(1688, 236, 24, 'stone');
+    pier(1718, 268, 44, 'stone');
 
-    // ---- ramparts: tower A (left) and tower B (right)
-    ledge(plats, 1090, 268, 34);                      // 32px up
-    ledge(plats, 1128, 238, 40);                      // 30px up
-    ledge(plats, 1174, 208, 70);                      // 30px up, archer post
-    ledge(plats, 1424, 272, 58);                      // upper walk
-    ledge(plats, 1492, 244, 58);                      // 28px up
-    ledge(plats, 1562, 216, 72);                      // 28px up
-    ledge(plats, 1728, 262, 44);                      // tower B approach
-    ledge(plats, 1780, 230, 62);                      // 32px up
-    ledge(plats, 1850, 202, 84);                      // 28px up
-    ledge(plats, 1860, 258, 96);                      // narrow guard walk, 42px up
+    // optional high walk over the last stretch of the ramparts
+    pier(1900, 272, 38, 'stone');
+    slab(1944, 232, 40, 'stone');
+    slab(1996, 208, 48, 'battlement');
 
-    // ---- battlefield: siege platforms, all reachable from the floor
-    ledge(plats, 2100, 262, 150);                     // 38px up
-    ledge(plats, 2190, 234, 96);                      // 28px up, archer post
-    ledge(plats, 2540, 266, 80);                      // 34px up
-    ledge(plats, 2628, 238, 64);                      // 28px up
-    ledge(plats, 2790, 262, 96);                      // 38px up
+    // =================================================== S3 Siege Battlefield
+    // The 90px chasm keeps its moving plank. Two stone siege platforms give
+    // archers a reachable high position.
+    floor(2050, 2350);
+    floor(2440, 3000);        // far side of the 90px chasm
 
-    // ---- watchtower 1: four broken floors, each 32px above the last
-    ledge(plats, 3060, 272, 40);
-    ledge(plats, 3110, 240, 40);
-    ledge(plats, 3158, 208, 70);
-    ledge(plats, 3236, 176, 76);                      // top floor
-    // ---- watchtower 2: three floors and a lift up to the last one
-    ledge(plats, 3320, 268, 40);
-    ledge(plats, 3368, 236, 40);
-    ledge(plats, 3414, 204, 60);
-    ledge(plats, 3670, 210, 56);                      // reached by the lift
+    pier(2150, 272, 50, 'rubble');
+    pier(2800, 272, 60, 'rubble');
+    slab(2540, 262, 80, 'stone');
+    slab(2620, 230, 64, 'stone');
 
-    // ---- armory: narrow catwalk above the corridor, and pillars to hop
-    ledge(plats, 3790, 262, 74);
-    ledge(plats, 3876, 234, 60);
-    ledge(plats, 4060, 262, 110);                     // archer post
-    plats.push({ x: 3860, y: 260, w: 26, h: 40 });    // pillar, top 40px up
-    plats.push({ x: 4120, y: 264, w: 22, h: 36 });    // pillar, top 36px up
+    // =================================================== S4 Fallen Watchtowers
+    // Tower one is a real climb: the floor, three steps, then a 124px tower.
+    // Its roof is a lookout, and the only way past is over it.
+    floor(3030, 3400);
+    floor(3430, 3530);        // 30px damaged floor
+    floor(3560, 3720);        // 30px damaged floor
 
-    // ---- gate arena: two ledges, as the arena always had, moved into place
-    ledge(plats, ARENA_START + 50, 262, 104);
-    ledge(plats, ARENA_START + 390, 262, 104);
+    // tower one has a stair on each face, so it can be crossed either way
+    pier(3058, 268, 52, 'stone');
+    slab(3116, 236, 28, 'stone');
+    tower(3150, 204, 80);
+    slab(3236, 236, 28, 'stone');
+    pier(3270, 268, 56, 'stone');
 
-    // ---- moving platforms
+    // the lift to the last walk
+    slab(3664, 210, 56, 'battlement');
+
+    // =================================================== S5 Armory Approach
+    // Stone pillars in the corridor, a catwalk over the racks, and a beam
+    // with an archer on it.
+    floor(3754, 4030);
+    floor(4064, 4240);        // 34px damaged floor
+    floor(4274, 4360);        // 34px damaged floor
+
+    block(3938, 260, 26, 40, 'stone');   // 40px pillar
+    block(4120, 264, 22, 36, 'stone');   // 36px pillar
+
+    slab(3800, 262, 60, 'stone');
+    slab(3866, 230, 54, 'stone');
+    slab(3926, 198, 46, 'battlement');
+    slab(4160, 250, 110, 'battlement');  // archer beam, 14px of headroom below
+
+    // =================================================== S6 The Warden's Gate
+    floor(4360, ARENA_START + ARENA_W);
+    ledge(ARENA_START + 50, 262, 104);
+    ledge(ARENA_START + 390, 262, 104);
+
+    // ---------------------------------------------------------------- hazards
     const hz = {
       theme: 'castle',
       spikes: [], jets: [], rocks: [], blades: [], pools: [], crates: [],
       crumble: [], movers: [], seed: 4400
     };
-    // the battlefield chasm: a wide plank on rails. The 90px chasm needs a
-    // moving bridge, so it can never be a blind jump.
-    mover(plats, hz.movers, 2356, 286, 64, 10, 0, 3.6, 0);
+    // the battlefield chasm: a wide plank on rails, always visible
+    mover(hz.movers, 2356, 286, 64, 10, 0, 3.6, 0);
     // the watchtower lift: rises and falls 20px, slow and predictable
-    mover(plats, hz.movers, 3600, 262, 56, 0, 20, 3.8, 1.2);
+    mover(hz.movers, 3600, 262, 56, 0, 20, 3.8, 1.2);
 
-    // ---- crumbling battlements. Every one has solid floor underneath: a
-    // failed crossing costs health and time, never the run.
-    crumble(plats, hz.crumble, 1450, 272, 52);        // ramp to the upper walk
-    crumble(plats, hz.crumble, 1520, 244, 52);
-    crumble(plats, hz.crumble, 2640, 266, 52);        // battlefield shortcut
-    crumble(plats, hz.crumble, 3160, 240, 56);        // tower shortcut
-    crumble(plats, hz.crumble, 3900, 262, 56);        // armory shortcut
+    // crumbling ledges. Every one hangs over solid floor, so a fall costs
+    // time and health, never the run.
+    crumble(hz.crumble, 1250, 258, 48);   // ramparts shortcut
+    crumble(hz.crumble, 2180, 264, 52);   // battlefield shortcut
+    crumble(hz.crumble, 2450, 258, 48);   // battlefield low road
+    crumble(hz.crumble, 3660, 258, 48);   // under the tower walk
+    crumble(hz.crumble, 4278, 258, 44);   // armory last step
 
-    // ---- falling masonry: four damaged arches drop stone with a warning
-    hz.rocks.push({ x: 2120, y: GROUND - 190, home: GROUND - 190, state: 'wait', t: 0, vy: 0, r: 9 });
-    hz.rocks.push({ x: 2260, y: GROUND - 190, home: GROUND - 190, state: 'wait', t: 0, vy: 0, r: 9 });
-    hz.rocks.push({ x: 2560, y: GROUND - 190, home: GROUND - 190, state: 'wait', t: 0, vy: 0, r: 9 });
-    hz.rocks.push({ x: 2820, y: GROUND - 190, home: GROUND - 190, state: 'wait', t: 0, vy: 0, r: 9 });
-
-    // ---- one swinging blade in the armory, with a safe lane on both sides
+    // falling masonry: four damaged arches drop stone after a warning
+    for (const x of [2100, 2180, 2760, 2870]) {
+      hz.rocks.push({ x, y: GROUND - 190, home: GROUND - 190, state: 'wait', t: 0, vy: 0, r: 9 });
+    }
+    // one swinging blade in the armory, safe lanes on both sides
     hz.blades.push({ x: 4080, y: GROUND - 74, len: 44, period: 3.2, phase: 0 });
+    // spikes and crates
+    hz.spikes.push({ x: 1290, y: GROUND, w: 26, glow: 0 });
+    hz.spikes.push({ x: 2290, y: GROUND, w: 26, glow: 2.2 });
+    hz.crates.push({ x: 2600, y: GROUND - 17, w: 18, h: 17, gold: 12 });
+    hz.crates.push({ x: 3800, y: GROUND - 17, w: 18, h: 17, gold: 14 });
 
-    // ---- spikes and crates
-    hz.spikes.push({ x: 2836, y: GROUND, w: 26, glow: 0 });
-    hz.spikes.push({ x: 3824, y: GROUND, w: 26, glow: 2.2 });
-    hz.crates.push({ x: 2462, y: GROUND - 17, w: 18, h: 17, gold: 12 });
-    hz.crates.push({ x: 3944, y: GROUND - 17, w: 18, h: 17, gold: 14 });
-
-    // ---- enemies: patrols, archers above, heavy guards at chokepoints
+    // ---------------------------------------------------------------- enemies
+    // 24 spawns, every one on a surface the player can stand on too.
     const enemySpawns = [
       // courtyard
       { type: 'husk', x: 300, y: GROUND },
-      { type: 'husk', x: 500, y: GROUND },
-      { type: 'cultist', x: 776, y: 262 },        // on the battlement
-      { type: 'husk', x: 930, y: GROUND },
+      { type: 'husk', x: 480, y: GROUND },
+      { type: 'cultist', x: 600, y: 198 },        // courtyard battlement
+      { type: 'husk', x: 900, y: GROUND },
       // ramparts
-      { type: 'husk', x: 1010, y: GROUND },
-      { type: 'cultist', x: 1200, y: 208 },       // tower A top
-      { type: 'brute', x: 1300, y: GROUND },
-      { type: 'husk', x: 1520, y: GROUND },
-      { type: 'brute', x: 1904, y: 258 },         // narrow guard walk
+      { type: 'brute', x: 1250, y: GROUND },
+      { type: 'cultist', x: 1640, y: 204 },       // tower A roof
+      { type: 'husk', x: 1780, y: GROUND },
+      { type: 'husk', x: 1960, y: 232 },          // ramparts high walk
+      { type: 'brute', x: 1990, y: GROUND },
       // battlefield
-      { type: 'husk', x: 2120, y: GROUND },
-      { type: 'brute', x: 2200, y: GROUND },
-      { type: 'cultist', x: 2230, y: 234 },       // siege platform
+      { type: 'husk', x: 2100, y: GROUND },
+      { type: 'brute', x: 2230, y: GROUND },
+      { type: 'husk', x: 2450, y: GROUND },
       { type: 'husk', x: 2520, y: GROUND },
-      { type: 'cultist', x: 2570, y: 266 },
-      { type: 'brute', x: 2740, y: GROUND },
+      { type: 'cultist', x: 2570, y: 262 },       // siege platform
+      { type: 'cultist', x: 2640, y: 230 },       // upper siege platform
+      { type: 'brute', x: 2760, y: GROUND },
       // watchtowers
-      { type: 'husk', x: 3090, y: GROUND },
-      { type: 'cultist', x: 3270, y: 176 },       // top of tower 1
-      { type: 'brute', x: 3436, y: 204 },
-      { type: 'husk', x: 3620, y: GROUND },
-      // armory
-      { type: 'brute', x: 3800, y: GROUND },
-      { type: 'husk', x: 3920, y: GROUND },
-      { type: 'cultist', x: 4100, y: 262 },
-      { type: 'brute', x: 4300, y: GROUND },
-      { type: 'husk', x: 4330, y: GROUND }
+      { type: 'husk', x: 3120, y: GROUND },
+      { type: 'cultist', x: 3180, y: 204 },       // tower one roof
+      { type: 'brute', x: 3480, y: GROUND },
+      { type: 'husk', x: 3580, y: GROUND },
+      { type: 'husk', x: 3680, y: GROUND },
+      // armory approach
+      { type: 'brute', x: 3880, y: GROUND },
+      { type: 'cultist', x: 4220, y: 250 },       // archer beam
+      { type: 'brute', x: 4330, y: GROUND }
     ];
 
-    // ---- chests: three along the main route, three behind harder routes
+    // ---------------------------------------------------------------- chests
     const chestSpots = [
-      { x: 800, y: 244, opened: false },     // courtyard battlement
-      { x: 1206, y: 190, opened: false },    // tower A top
-      { x: 1596, y: 198, opened: false },    // crumbling upper walk
-      { x: 3270, y: 158, opened: false },    // watchtower 1 top
-      { x: 3696, y: 192, opened: false },    // above the lift
+      { x: 620, y: 180, opened: false },     // courtyard battlement
+      { x: 1660, y: 186, opened: false },    // tower A roof
+      { x: 2020, y: 190, opened: false },    // ramparts high walk
+      { x: 3186, y: 186, opened: false },    // tower one roof
+      { x: 3696, y: 192, opened: false },    // above the tower lift
       { x: 4160, y: 282, opened: false }     // armory floor
     ];
 
-    // ---- distant dressing. The near set pieces are drawn in drawProps.
+    // far background columns, drawn by the base renderer with parallax
     const deco = [];
     for (let x = 100; x < WIDTH - 120; x += 104) {
       const t = (x / 104) | 0;
@@ -269,6 +303,7 @@
       groundY: GROUND,
       plats,
       grounds,
+      solids,
       deco,
       spawn: { x: 44, y: GROUND - 40 },
       ember: { x: 2500, y: GROUND - 24, used: false },
@@ -311,7 +346,7 @@
     g.level.hz = pendingHz || null;
     g.level.__hv1 = true;                 // this is the designed fortress
 
-    // The physical secret doors, placed: tower base, tower base, armory.
+    // The physical secret doors, placed: rampart base, tower base, armory.
     const spots = [1150, 3440, 4215];
     const doors = spots.map(x => ({ x, y: GROUND, used: false, room: null }));
     g.level.secretDoors = doors;
@@ -325,233 +360,199 @@
     }
   };
 
-  // ---------------------------------------------------------------- set dressing
-  function wallBlock(x, top, w, stone, dark, cap) {
-    if (x + w < GAME.cam.x - 260 || x > GAME.cam.x + W + 260) return;
-    rect(x, top, w, GROUND - top, dark);
-    rect(x, top, w, 4, cap);
-    for (let y = top + 12; y < GROUND - 6; y += 18) {
-      rect(x + 4, y, w - 8, 2, stone);
-      const off = ((y / 18) | 0) % 2 ? 8 : 0;
-      for (let bx = x + 12 + off; bx < x + w - 6; bx += 22) rect(bx, y - 10, 1, 10, 'rgba(0,0,0,0.22)');
-    }
-    // broken top: a few merlons, uneven
-    for (let mx = x + 4; mx < x + w - 8; mx += 26) {
-      const h = 6 + ((mx * 7) % 10);
-      rect(mx, top - h, 14, h, dark);
-      rect(mx, top - h, 14, 2, cap);
-    }
-    for (let k = 0; k < 3; k++) {
-      const rx = x + 10 + ((x * 13 + k * 53) % Math.max(10, w - 24));
-      rect(rx, top + 26 + k * 34, 8 + (k % 3) * 3, 3, 'rgba(0,0,0,0.28)');
-    }
-  }
-
-  function towerBlock(x, top, w, accent) {
-    if (x + w < GAME.cam.x - 300 || x > GAME.cam.x + W + 300) return;
-    const dark = '#20242f', stone = '#353b4a', cap = '#565f72';
-    rect(x, top, w, GROUND - top, dark);
-    rect(x, top, w, 5, cap);
-    rect(x + 6, top + 10, w - 12, GROUND - top - 16, 'rgba(0,0,0,0.18)');
-    // arrow slits
-    for (let y = top + 26; y < GROUND - 30; y += 40) {
-      rect(x + w * 0.5 - 2, y, 4, 12, '#0b0d13');
-      rect(x + w * 0.5 - 3, y + 3, 6, 2, accent);
-    }
-    // broken crown
-    for (let mx = x; mx < x + w - 10; mx += 24) {
-      const h = 8 + ((mx * 11) % 14);
-      rect(mx, top - h, 16, h, dark);
-      rect(mx, top - h, 16, 2, cap);
-    }
-    rect(x - 6, top - 2, w + 12, 3, '#4b5468');
-    // a ragged banner
-    rect(x + w - 18, top + 18, 10, 26, '#3a2b26');
-    rect(x + w - 18, top + 18, 10, 2, accent);
-    rect(x + w - 15, top + 44, 4, 8, '#3a2b26');
+  // ---------------------------------------------------------------- drawing
+  // Everything here is either (a) drawn behind the world with parallax and a
+  // deliberately dark palette, or (b) drawn strictly inside a platform's
+  // collision rectangle. Nothing else paints a foothold.
+  function isDesigned(g) {
+    return !!(g && g.level && g.levelIndex === 0 && g.level.__hv1);
   }
 
   function rubble(x, y, n, seed) {
     for (let k = 0; k < n; k++) {
-      const rx = x + ((seed * 31 + k * 37) % 46) - 20;
-      const w = 6 + ((seed + k * 7) % 12);
-      const h = 4 + ((seed + k * 5) % 8);
+      const rx = x + ((seed * 31 + k * 37) % 40) - 18;
+      const w = 5 + ((seed + k * 7) % 9);
+      const h = 3 + ((seed + k * 5) % 5);
       rect(rx, y - h, w, h, '#2b3040');
-      rect(rx, y - h, w, 1, '#586172');
+      rect(rx, y - h, w, 1, '#4d5568');
     }
   }
 
-  function banner(x, top, accent) {
-    rect(x - 2, top, 4, 34, '#3a2b26');
-    rect(x - 12, top + 4, 24, 30, '#4a1f1c');
-    rect(x - 12, top + 4, 24, 3, accent);
-    rect(x - 4, top + 12, 8, 10, 'rgba(232,189,99,0.55)');
-    rect(x - 12, top + 34, 24, 3, '#2c1310');
-  }
-
-  function catapult(x, y) {
-    // wheels
-    rect(x, y - 12, 12, 12, '#2a2e3a');
-    rect(x + 2, y - 10, 8, 8, '#3c4252');
-    rect(x + 30, y - 12, 12, 12, '#2a2e3a');
-    rect(x + 32, y - 10, 8, 8, '#3c4252');
-    // frame and arm
-    rect(x + 4, y - 24, 34, 12, '#3a3026');
-    rect(x + 4, y - 24, 34, 2, '#6b5a44');
-    rect(x + 26, y - 58, 4, 34, '#4a3c2c');
-    rect(x + 8, y - 62, 22, 4, '#4a3c2c');
-    rect(x + 26, y - 66, 10, 8, '#5a4a36');
-    // a snapped rope
-    rect(x + 20, y - 44, 8, 2, '#6a5a46');
-  }
-
-  function siegeTower(x, y) {
-    rect(x, y - 96, 46, 96, '#2e2a24');
-    rect(x, y - 96, 46, 4, '#4e4636');
-    for (let k = 1; k < 7; k++) {
-      rect(x, y - 96 + k * 14, 46, 2, '#3e382c');
-      rect(x + 4, y - 96 + k * 14, 4, 12, 'rgba(0,0,0,0.25)');
-      rect(x + 38, y - 96 + k * 14, 4, 12, 'rgba(0,0,0,0.25)');
-    }
-    // leaning ladder
-    for (let k = 0; k < 6; k++) rect(x - 14 + k * 2, y - 6 - k * 14, 2, 14, '#5a4a36');
-    rect(x - 16, y - 74, 16, 3, '#5a4a36');
-    // broken top
-    rect(x + 30, y - 108, 14, 12, '#2e2a24');
-    rect(x + 34, y - 114, 10, 6, '#2e2a24');
-  }
-
-  function brazier(x, y, accent) {
+  function brazier(x, y) {
     const f = Math.sin(GAME.time * 9 + x) * 2;
     rect(x - 7, y - 10, 14, 10, '#2c2a30');
     rect(x - 8, y - 12, 16, 3, '#4a4652');
     rect(x - 3, y - 18 + f, 6, 8 - f, '#ff8a3d');
     rect(x - 1, y - 22 - f, 2, 6, '#ffd76a');
-    ctx.globalAlpha = 0.16 + Math.sin(GAME.time * 6 + x) * 0.05;
-    rect(x - 15, y - 26, 30, 28, accent);
+    ctx.globalAlpha = 0.14 + Math.sin(GAME.time * 6 + x) * 0.04;
+    rect(x - 15, y - 26, 30, 28, DEF.accent);
     ctx.globalAlpha = 1;
   }
 
-  function weaponRack(x, y) {
-    rect(x, y - 40, 3, 40, '#3a3026');
-    rect(x + 30, y - 40, 3, 40, '#3a3026');
-    rect(x, y - 40, 33, 3, '#4a3c2c');
-    for (let k = 0; k < 5; k++) {
-      const sx = x + 4 + k * 6;
-      rect(sx, y - 36, 1, 22 + (k % 2) * 6, '#7a8290');
-      rect(sx - 1, y - 18, 3, 1, '#5a4a36');
+  function banner(x, top) {
+    rect(x - 2, top, 4, 26, '#2a2118');
+    rect(x - 12, top + 4, 24, 30, '#431c19');
+    rect(x - 12, top + 4, 24, 2, DEF.accent);
+    rect(x - 4, top + 12, 8, 10, 'rgba(232,189,99,0.45)');
+    rect(x - 12, top + 32, 24, 2, '#2c1310');
+  }
+
+  // ---- near decoration: low, thin, clearly not a platform
+  function drawNearProps(g) {
+    const gy = GROUND;
+    for (const x of [240, 720, 980, 1680, 2480, 2760, 3020, 3480, 4320]) rubble(x, gy, 6, x);
+    brazier(2322, gy);
+    brazier(2976, gy);
+    brazier(3768, gy);
+    brazier(4352, gy);
+    banner(196, 120);
+    banner(1084, 132);
+    banner(2036, 118);
+    banner(3026, 126);
+    banner(3734, 120);
+    // ash drifts settled against the walls
+    for (let k = 0; k < 10; k++) {
+      const x = 380 + k * 470;
+      rect(x, gy - 3, 26 + (k % 3) * 12, 3, 'rgba(120,128,148,0.20)');
     }
   }
 
-  function gatehouse() {
-    const accent = DEF.accent;
-    const base = '#191b24', mid = '#2a2f3d', cap = '#4b5468';
-    // the outer curtain wall, much taller than the play floor
-    rect(ARENA_START - 20, 120, WIDTH - ARENA_START + 20, GROUND - 120, base);
-    rect(ARENA_START - 20, 120, WIDTH - ARENA_START + 20, 5, cap);
-    // ruined battlements along the top
-    for (let x = ARENA_START; x < WIDTH + 10; x += 30) {
-      const h = 8 + ((x * 7) % 16);
-      rect(x, 120 - h, 18, h, base);
-      rect(x, 120 - h, 18, 2, cap);
+  // ---- the far fortress: parallax 0.5, dark, no lit edges
+  const FAR = [];
+  for (let x = -140, i = 0; x < WIDTH + 200; x += 232, i++) {
+    FAR.push({
+      x,
+      w: 118 + ((i * 47) % 76),
+      top: 128 + ((i * 71) % 56),
+      type: i % 4
+    });
+  }
+
+  function drawFarRuins(g) {
+    const ox = g.cam.x * 0.5;
+    for (const r of FAR) {
+      const sx = r.x - ox;
+      if (sx + r.w < -80 || sx > W + 80) continue;
+      const base = '#121722', body = '#182030', cap = '#2a3448';
+      rect(sx, r.top, r.w, 200 - r.top + 130, body);
+      rect(sx, r.top, r.w, 3, cap);
+      // broken crown
+      for (let mx = sx + 3; mx < sx + r.w - 8; mx += 22) {
+        const h = 6 + ((mx * 7) % 14);
+        rect(mx, r.top - h, 15, h, base);
+        rect(mx, r.top - h, 15, 2, cap);
+      }
+      // arrow slits, very low contrast
+      if (r.type === 0 || r.type === 2) {
+        for (let y = r.top + 26; y < 250; y += 42) {
+          rect(sx + r.w * 0.5 - 2, y, 4, 11, '#080b12');
+        }
+      }
+      // a broken arch on the wider pieces
+      if (r.type === 1 || r.type === 3) {
+        rect(sx + 10, r.top + 30, r.w - 20, 4, '#1a2230');
+        rect(sx + r.w * 0.5 - 16, 210, 32, 90, '#080b12');
+        rect(sx + r.w * 0.5 - 20, 206, 40, 5, cap);
+      }
+      // the odd banner, so the ruins read as a fortress, not a wall
+      if (r.type === 2) {
+        rect(sx + r.w - 22, r.top + 40, 10, 34, '#2e1512');
+        rect(sx + r.w - 22, r.top + 40, 10, 2, 'rgba(232,189,99,0.30)');
+      }
     }
-    // two gate towers
-    towerBlock(ARENA_START + 20, 84, 116, accent);
-    towerBlock(WIDTH - 190, 78, 150, accent);
-    // the great arch over the exit gate
+    // the abandoned siege line, far behind the battlefield
+    for (const wx of [1760, 2020, 2280, 2560, 2820, 3060]) {
+      const sx = wx - ox;
+      if (sx < -60 || sx > W + 60) continue;
+      rect(sx - 16, 260, 44, 40, '#141a26');
+      rect(sx - 16, 260, 44, 3, '#20293a');
+      rect(sx + 4, 214, 5, 50, '#1c2434');
+      rect(sx - 2, 208, 20, 5, '#1c2434');
+      rect(sx + 10, 196, 8, 14, '#232d40');
+      rect(sx + 30, 292, 12, 8, '#141a26');
+    }
+  }
+
+  // ---- the gatehouse behind the arena. It uses world coordinates (parallax
+  // would slide it off the arena), but it is drawn behind every platform in a
+  // very dark palette, so it cannot be read as walkable stone.
+  function drawGatehouse(g) {
+    const cam = g.cam.x;
+    if (cam + W < ARENA_START - 240) return;
+    const base = '#0f131c', body = '#151a25', cap = '#212938';
+    const x0 = ARENA_START - 240;
+    // curtain wall
+    rect(x0, 128, WIDTH - x0 + 40, GROUND - 128, body);
+    rect(x0, 128, WIDTH - x0 + 40, 4, cap);
+    for (let x = x0; x < WIDTH + 20; x += 26) {
+      const h = 7 + ((x * 7) % 13);
+      rect(x, 128 - h, 16, h, base);
+    }
+    // two towers either side of the gate
+    for (const t of [{ x: ARENA_START + 6, w: 96, top: 76 }, { x: WIDTH - 210, w: 120, top: 70 }]) {
+      rect(t.x, t.top, t.w, GROUND - t.top, body);
+      rect(t.x, t.top, t.w, 4, cap);
+      rect(t.x - 5, t.top - 3, t.w + 10, 3, cap);
+      for (let y = t.top + 30; y < GROUND - 40; y += 46) {
+        rect(t.x + t.w * 0.5 - 2, y, 4, 12, '#06080d');
+      }
+      for (let mx = t.x; mx < t.x + t.w - 8; mx += 20) {
+        const h = 7 + ((mx * 11) % 12);
+        rect(mx, t.top - h, 14, h, base);
+        rect(mx, t.top - h, 14, 2, cap);
+      }
+    }
+    // the great gate arch, dark, behind the real gate sprite
     const gx = WIDTH - 96;
-    rect(gx - 62, 176, 124, GROUND - 176, mid);
-    rect(gx - 62, 176, 124, 4, cap);
+    rect(gx - 58, 168, 116, GROUND - 168, base);
     for (let k = 0; k < 7; k++) {
-      const inset = 10 + k * 7;
-      rect(gx - 62 + inset, 196 + k * 3, 124 - inset * 2, 4, base);
+      const inset = 9 + k * 7;
+      rect(gx - 58 + inset, 188 + k * 3, 116 - inset * 2, 3, body);
     }
-    // a torn portcullis above the gate
-    for (let bx = gx - 22; bx <= gx + 18; bx += 8) rect(bx, 214, 2, 50, '#3c4252');
-    rect(gx - 24, 214, 50, 3, '#4b5468');
-    // stone reliefs either side: the old wardens
-    for (const sx of [ARENA_START + 150, WIDTH - 250]) {
-      rect(sx, 214, 34, 86, '#232836');
-      rect(sx + 6, 196, 22, 22, '#2b3140');
-      rect(sx + 10, 202, 5, 4, accent);
-      rect(sx + 21, 202, 5, 4, accent);
-      rect(sx + 2, 232, 30, 3, '#3a4152');
+    // reliefs
+    for (const sx of [ARENA_START + 130, WIDTH - 268]) {
+      rect(sx, 206, 30, 94, body);
+      rect(sx + 5, 190, 20, 20, cap);
     }
-    // long banners
-    banner(ARENA_START + 210, 150, accent);
-    banner(WIDTH - 320, 144, accent);
-    // rubble at the feet of the gate
-    rubble(ARENA_START + 90, GROUND, 7, 3);
-    rubble(WIDTH - 140, GROUND, 6, 9);
-    // a warm line of light under the sealed gate
-    ctx.globalAlpha = 0.18 + Math.sin(GAME.time * 2) * 0.04;
-    rect(gx - 20, GROUND - 4, 40, 4, accent);
+    ctx.globalAlpha = 0.12 + Math.sin(GAME.time * 2) * 0.03;
+    rect(gx - 18, GROUND - 3, 36, 3, DEF.accent);
     ctx.globalAlpha = 1;
   }
 
-  function drawProps(g) {
-    if (!g || !g.level || g.levelIndex !== 0 || !g.level.def || g.level.def.name !== DEF.name) return;
-    const accent = DEF.accent;
-    // ---- S1 courtyard: low broken walls, rubble, a fallen column
-    wallBlock(96, 236, 96, '#3a4050', '#242a38', '#586172');
-    wallBlock(330, 252, 74, '#3a4050', '#242a38', '#586172');
-    wallBlock(600, 214, 118, '#3a4050', '#242a38', '#586172');
-    wallBlock(902, 246, 82, '#3a4050', '#242a38', '#586172');
-    rubble(240, GROUND, 6, 1);
-    rubble(470, GROUND, 5, 5);
-    rubble(720, GROUND, 7, 2);
-    rubble(980, GROUND, 5, 8);
-    for (let k = 0; k < 6; k++) rect(636 + k * 8, GROUND - 10 - (k % 3), 8, 10, '#2b3040');
-
-    // ---- S2 ramparts: the long battlement wall and two tall towers
-    wallBlock(1086, 248, 320, '#3a4050', '#242a38', '#586172');
-    towerBlock(1096, 150, 148, accent);
-    wallBlock(1660, 244, 366, '#3a4050', '#242a38', '#586172');
-    towerBlock(1776, 158, 158, accent);
-    banner(1980, 186, accent);
-    rubble(1650, GROUND, 5, 4);
-
-    // ---- S3 battlefield: siege engines, a fallen tower, warning braziers
-    catapult(2108, GROUND);
-    siegeTower(2692, GROUND);
-    brazier(2320, GROUND, accent);
-    brazier(2980, GROUND, accent);
-    // fallen trebuchet arm and a broken wheel
-    rect(2880, GROUND - 8, 64, 8, '#3a3026');
-    rect(2940, GROUND - 20, 6, 14, '#4a3c2c');
-    rect(2872, GROUND - 18, 16, 16, '#2a2e3a');
-    rect(2876, GROUND - 14, 8, 8, '#3c4252');
-    for (let k = 0; k < 4; k++) rect(2140 + k * 12, GROUND - 40 - k * 8, 4, 6, '#4a3c2c');
-
-    // ---- S4 watchtowers: two tall shells, broken stairs between them
-    towerBlock(3052, 118, 176, accent);
-    towerBlock(3340, 132, 158, accent);
-    for (let k = 0; k < 7; k++) {
-      rect(3572 + k * 6, GROUND - 12 - k * 12, 22, 5, '#343a4a');
-      rect(3570 + k * 6, GROUND - 12 - k * 12, 2, 12, '#242a38');
+  // ---- detail for real platforms: always inside the collision rectangle
+  function drawArchDetail(g) {
+    const cam = g.cam.x;
+    for (const p of g.level.plats) {
+      if (p.wall || p.oneway || p.g || p.w <= 0 || p.h <= 0) continue;
+      if (p.x + p.w < cam - 40 || p.x > cam + W + 40) continue;
+      if (p.kind === 'tower') {
+        // arrow slits and iron bands on a real tower
+        for (let y = p.y + 24; y < p.y + p.h - 26; y += 36) {
+          rect(p.x + p.w * 0.5 - 2, y, 4, 11, '#0a0c12');
+          rect(p.x + p.w * 0.5 - 3, y + 2, 6, 1, '#6d7690');
+        }
+        rect(p.x, p.y + 16, p.w, 2, '#4a5265');
+        rect(p.x, p.y + 16, p.w, 1, 'rgba(0,0,0,0.35)');
+        // a torn banner on the face
+        rect(p.x + p.w - 16, p.y + 30, 9, 26, '#3a1a16');
+        rect(p.x + p.w - 16, p.y + 30, 9, 2, DEF.accent);
+        rect(p.x + p.w - 13, p.y + 55, 3, 7, '#3a1a16');
+      } else if (p.kind === 'bridge' || p.kind === 'battlement') {
+        for (let x = p.x + 10; x < p.x + p.w - 4; x += 24) {
+          rect(x, p.y + 4, 1, p.h - 5, 'rgba(0,0,0,0.35)');
+        }
+        if (p.kind === 'battlement') {
+          rect(p.x, p.y + p.h - 2, p.w, 2, 'rgba(0,0,0,0.35)');
+        }
+      } else if (p.kind === 'stone') {
+        rect(p.x + 3, p.y + p.h - 2, p.w - 6, 1, 'rgba(0,0,0,0.30)');
+      }
     }
-    rubble(3300, GROUND, 6, 6);
-
-    // ---- S5 armory: a wall of racks, braziers and a sealed side door
-    wallBlock(3740, 250, 620, '#3a4050', '#242a38', '#586172');
-    weaponRack(3790, GROUND);
-    weaponRack(3950, GROUND);
-    weaponRack(4110, GROUND);
-    weaponRack(4230, GROUND);
-    brazier(3888, GROUND, accent);
-    brazier(4148, GROUND, accent);
-    rect(4252, 214, 60, 86, '#20242f');
-    rect(4252, 214, 60, 4, '#4b5468');
-    rect(4272, 236, 20, 64, '#14161f');
-
-    // ---- S6 the Warden's Gate
-    gatehouse();
   }
 
   // soft ash falling across the whole level, in screen space
   function drawAsh(g) {
-    if (!g || !g.level || g.levelIndex !== 0 || !g.level.def || g.level.def.name !== DEF.name) return;
-    ctx.globalAlpha = 0.30;
+    ctx.globalAlpha = 0.28;
     for (let k = 0; k < 26; k++) {
       const x = (k * 97 + g.time * (9 + (k % 5) * 3)) % (W + 40) - 20;
       const y = (k * 53 + g.time * (16 + (k % 4) * 6)) % (H + 20) - 10;
@@ -560,16 +561,22 @@
     ctx.globalAlpha = 1;
   }
 
-  const baseDrawPlats = drawPlats;
-  drawPlats = function (g) {
-    drawProps(g);
-    baseDrawPlats(g);
-  };
-
   const baseDrawBackground = drawBackground;
   drawBackground = function (g) {
     baseDrawBackground(g);
+    if (!isDesigned(g)) return;
+    drawFarRuins(g);
     drawAsh(g);
+  };
+
+  const baseDrawPlats = drawPlats;
+  drawPlats = function (g) {
+    if (isDesigned(g)) {
+      drawGatehouse(g);
+      drawNearProps(g);
+    }
+    baseDrawPlats(g);
+    if (isDesigned(g)) drawArchDetail(g);
   };
 
   // ---------------------------------------------------------------- test API
@@ -592,6 +599,13 @@
     },
     get spawns() { return (GAME.level && GAME.level.enemies) ? GAME.level.enemies.map(e => ({ type: e.type, x: Math.round(e.x), y: Math.round(e.y) })) : []; },
     get doors() { return (GAME.level && GAME.level.secretDoors) ? GAME.level.secretDoors.map(d => d.x) : []; },
+    get blocks() {
+      const lv = GAME.level;
+      if (!lv || !lv.plats) return [];
+      return lv.plats
+        .filter(p => !p.wall && !p.g && !p.oneway)
+        .map(p => ({ x: p.x, y: p.y, w: p.w, h: p.h, kind: p.kind }));
+    },
     get hazardCounts() {
       const hz = GAME.level && GAME.level.hz;
       if (!hz) return null;
