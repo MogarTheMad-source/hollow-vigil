@@ -2,6 +2,11 @@
 
 // Touch controls. Buttons write into the same key state the game already
 // reads, so no game logic needs to know about touch at all.
+//
+// Each finger is tracked on its own (pointer capture plus a set of pointer ids
+// per button), so two thumbs never cancel each other, and a finger that slides
+// off a button keeps it held until it lifts. Buttons are only released by the
+// finger that pressed them.
 
 (function () {
   if (typeof document === 'undefined' || !document.body) return;
@@ -12,60 +17,140 @@
   }
   body.classList.add('has-touch');
 
-  function bind(el, down, up) {
-    if (!el || !el.addEventListener) return;
-    el.addEventListener('pointerdown', e => {
-      e.preventDefault();
-      el.classList.add('pressed');
-      down();
-    });
-    const release = e => {
-      if (e && e.cancelable) e.preventDefault();
-      el.classList.remove('pressed');
-      if (up) up();
-    };
-    el.addEventListener('pointerup', release);
-    el.addEventListener('pointercancel', release);
-    el.addEventListener('pointerleave', release);
-    el.addEventListener('contextmenu', e => e.preventDefault());
+  function byId(id) { return document.getElementById(id); }
+
+  // the key a game action is bound to right now, so remapping still works
+  function bindOf(action, fallback) {
+    const b = window.__keys && window.__keys.binds;
+    return (b && b[action]) || fallback;
   }
 
-  const byId = id => document.getElementById(id);
+  // one down step and one up step per button; the game reads keys/just
+  const ACTION = {
+    left: {
+      down: () => { keys[bindOf('left', 'KeyA')] = true; },
+      up: () => { keys[bindOf('left', 'KeyA')] = false; }
+    },
+    right: {
+      down: () => { keys[bindOf('right', 'KeyD')] = true; },
+      up: () => { keys[bindOf('right', 'KeyD')] = false; }
+    },
+    // jump keeps its held state, so a long press is still a high jump
+    jump: {
+      down: () => {
+        const k = bindOf('jump', 'Space');
+        keys[k] = true;
+        just[k] = true;
+      },
+      up: () => { keys[bindOf('jump', 'Space')] = false; }
+    },
+    attack: {
+      down: () => { just[bindOf('light', 'KeyJ')] = true; keys[bindOf('light', 'KeyJ')] = true; },
+      up: () => { keys[bindOf('light', 'KeyJ')] = false; }
+    },
+    roll: {
+      down: () => { just[bindOf('roll', 'ShiftLeft')] = true; keys[bindOf('roll', 'ShiftLeft')] = true; },
+      up: () => { keys[bindOf('roll', 'ShiftLeft')] = false; }
+    },
+    cast: {
+      down: () => { just[bindOf('cast', 'KeyC')] = true; keys[bindOf('cast', 'KeyC')] = true; },
+      up: () => { keys[bindOf('cast', 'KeyC')] = false; }
+    },
+    flask: {
+      down: () => { just[bindOf('flask', 'KeyX')] = true; keys[bindOf('flask', 'KeyX')] = true; },
+      up: () => { keys[bindOf('flask', 'KeyX')] = false; }
+    },
+    use: {
+      down: () => { just[bindOf('interact', 'KeyE')] = true; keys[bindOf('interact', 'KeyE')] = true; },
+      up: () => { keys[bindOf('interact', 'KeyE')] = false; }
+    },
+    menu: {
+      down: () => { just[bindOf('build', 'Tab')] = true; },
+      up: null
+    },
+    pause: {
+      down: () => { just[bindOf('pause', 'Escape')] = true; },
+      up: null
+    }
+  };
+
+  const bound = [];
+
+  function attach(el, name) {
+    const act = ACTION[name];
+    if (!el || !act || !el.addEventListener) return;
+    const fingers = new Set();
+
+    function press(e) {
+      if (e.pointerType === 'mouse' && e.button > 0) return;
+      if (e.cancelable) e.preventDefault();
+      try { el.setPointerCapture(e.pointerId); } catch (err) { /* old browser */ }
+      const first = fingers.size === 0;
+      fingers.add(e.pointerId);
+      if (!first) return;                 // another finger already holds it
+      el.classList.add('pressed');
+      act.down();
+      try { if (navigator.vibrate) navigator.vibrate(6); } catch (err) { /* no haptics */ }
+    }
+
+    function release(e) {
+      if (!fingers.delete(e.pointerId)) return;
+      if (fingers.size > 0) return;       // a second finger still holds it
+      el.classList.remove('pressed');
+      if (act.up) act.up();
+    }
+
+    el.addEventListener('pointerdown', press);
+    el.addEventListener('pointerup', release);
+    el.addEventListener('pointercancel', release);
+    el.addEventListener('lostpointercapture', release);
+    el.addEventListener('contextmenu', e => e.preventDefault());
+    el.addEventListener('dragstart', e => e.preventDefault());
+    bound.push({ el, fingers, act, name });
+  }
 
   // movement
-  bind(byId('btn-left'), () => { keys.KeyA = true; }, () => { keys.KeyA = false; });
-  bind(byId('btn-right'), () => { keys.KeyD = true; }, () => { keys.KeyD = false; });
+  attach(byId('btn-left'), 'left');
+  attach(byId('btn-right'), 'right');
 
-  // jump needs the held state for variable height plus the press edge
-  bind(byId('btn-jump'),
-    () => { keys.Space = true; just.Space = true; },
-    () => { keys.Space = false; });
-
-  // actions
-  bind(byId('btn-attack'), () => { just.KeyJ = true; });
-  bind(byId('btn-roll'), () => { just.ShiftLeft = true; });
-  // the screen buttons press whatever key that action is bound to
-  const press = id => {
-    const b = window.__keys && window.__keys.binds;
-    just[(b && b[id]) || (id === 'cast' ? 'KeyC' : 'KeyX')] = true;
-  };
-  bind(byId('btn-cast'), () => { press('cast'); });
-  bind(byId('btn-flask'), () => { press('flask'); });
-  bind(byId('btn-use'), () => { just.KeyE = true; });
+  // combat and actions
+  attach(byId('btn-cast'), 'cast');
+  attach(byId('btn-jump'), 'jump');
+  attach(byId('btn-flask'), 'flask');
+  attach(byId('btn-roll'), 'roll');
+  attach(byId('btn-attack'), 'attack');
+  attach(byId('btn-use'), 'use');
 
   // menus
-  bind(byId('btn-menu'), () => { just.Tab = true; });
-  bind(byId('btn-pause'), () => { just.Escape = true; });
-  bind(byId('btn-spell'), () => {
-    const p = GAME.player, run = GAME.run;
-    if (!p || !run) return;
-    p.spell = (p.spell + 1) % Math.max(1, run.spells);
-  });
+  attach(byId('btn-menu'), 'menu');
+  attach(byId('btn-pause'), 'pause');
 
-  // if the tab is hidden mid-press, drop held movement so the knight stops
-  document.addEventListener('visibilitychange', () => {
-    keys.KeyA = false;
-    keys.KeyD = false;
-    keys.Space = false;
-  });
+  const spellBtn = byId('btn-spell');
+  if (spellBtn && spellBtn.addEventListener) {
+    spellBtn.addEventListener('pointerdown', e => {
+      if (e.cancelable) e.preventDefault();
+      spellBtn.classList.add('pressed');
+      const p = GAME.player, run = GAME.run;
+      if (!p || !run) return;
+      p.spell = (p.spell + 1) % Math.max(1, run.spells);
+    });
+    const off = () => spellBtn.classList.remove('pressed');
+    spellBtn.addEventListener('pointerup', off);
+    spellBtn.addEventListener('pointercancel', off);
+    spellBtn.addEventListener('pointerleave', off);
+    spellBtn.addEventListener('contextmenu', e => e.preventDefault());
+  }
+
+  // every held button comes up if the page loses focus or the tab hides,
+  // so the knight never keeps walking on its own
+  function releaseAll() {
+    for (const b of bound) {
+      if (!b.fingers.size) continue;
+      b.fingers.clear();
+      b.el.classList.remove('pressed');
+      if (b.act.up) b.act.up();
+    }
+  }
+  document.addEventListener('visibilitychange', releaseAll);
+  window.addEventListener('blur', releaseAll);
 })();
