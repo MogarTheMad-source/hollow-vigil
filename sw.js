@@ -1,5 +1,5 @@
 /* Hollow Vigil service worker: makes the game installable and playable offline. */
-const VERSION = 'hv-v219';
+const VERSION = 'hv-v220';
 const CACHE = 'hollow-vigil-' + VERSION;
 
 const ASSETS = [
@@ -23,6 +23,7 @@ const ASSETS = [
   './js/bosshud.js',
   './js/touch.js',
   './js/touchsettings.js',
+  './js/touchhud.js',
   './js/keymap.js',
   './js/menu.js',
   './js/runs.js',
