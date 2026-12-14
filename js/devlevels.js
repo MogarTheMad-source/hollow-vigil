@@ -9,13 +9,16 @@
    marked as defeated, no reward, trophy or unlock is given, and the menu turns
    on GAME.devTest first, so every save goes to the separate test save.
 
+   It never makes a character: with no knight yet (from the title screen) the
+   screen only says START A RUN FIRST and loads nothing.
+
    It only opens from the developer menu (window.__dev). Player menus and the
    title screen never show it. */
 (function () {
   'use strict';
   if (typeof GAME === 'undefined' || typeof update !== 'function' || typeof render !== 'function') return;
   if (typeof rect !== 'function' || typeof text !== 'function') return;
-  if (typeof loadLevel !== 'function' || typeof startNewGame !== 'function') return;
+  if (typeof loadLevel !== 'function') return;
 
   const ROWS = 13;
   let open = false;
@@ -98,10 +101,12 @@
     const n = levelTotal();
     i = Math.max(0, Math.min(n - 1, i | 0));
     const d = dev();
-    // From the title there is no knight yet. The dev menu's own RUN action makes
-    // one in the same way; a knight that exists is never replaced.
-    if (!GAME.level || !GAME.player) startNewGame();
-    if (!GAME.level || !GAME.player) return false;
+    // A level needs the knight that is already in play. This screen never makes
+    // one and never replaces one: from the title it only asks for a run.
+    if (!GAME.level || !GAME.player) {
+      msg = 'START A RUN FIRST · NOTHING WAS LOADED';
+      return false;
+    }
     GAME.devTest = true;                  // every save goes to the test save
     let ok = true;
     try {
@@ -249,6 +254,7 @@
     text('LEVEL SELECT IS A TEST ACTION.', 328, 160, 6, '#ff9a6a');
     text('IT MARKS NO CLEAR AND UNLOCKS NOTHING.', 328, 170, 6, '#ff9a6a');
     if (now >= 0) text('YOU ARE IN LEVEL ' + (now + 1), 328, 190, 6, '#7fd2a0');
+    else text('NO KNIGHT YET · START A RUN FIRST', 328, 190, 6, '#ff9a6a');
     if (msg) text(msg, 328, 206, 6, '#ffd76a');
 
     text('UP/DOWN PICK · PAGE KEYS JUMP · ENTER LOAD · ESC BACK', W / 2, 334, 5, '#5f6879', 'center');
@@ -320,6 +326,7 @@
     Object.defineProperty(d, 'levelNow', {
       get: function () { return GAME.level ? GAME.levelIndex : -1; }
     });
+    Object.defineProperty(d, 'levelMsg', { get: function () { return msg; } });
   }
 
   if (typeof window !== 'undefined') {
