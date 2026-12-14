@@ -111,11 +111,12 @@
     row-gap: calc(var(--gap) * 0.9);
   }
 
-  /* portrait: the game band is short, so keep the pad in proportion */
+  /* portrait: the game band is short, so the pad is a little smaller and the
+     HUD moves under the top buttons (js/touchhud.js) */
   @media (orientation: portrait) {
     :root {
-      --btn: calc(clamp(46px, 12vw, 60px) * var(--btn-scale));
-      --gap: clamp(10px, 2.8vw, 16px);
+      --btn: calc(clamp(36px, 9.8vw, 52px) * var(--btn-scale));
+      --gap: clamp(8px, 2.4vw, 14px);
     }
   }
 
@@ -316,6 +317,7 @@
   <script src="js/shop.js"></script>
   <script src="js/bosshud.js"></script>
   <script src="js/touch.js"></script>
+  <script src="js/touchhud.js"></script>
   <script src="js/keymap.js"></script>
   <script src="js/menu.js"></script>
   <script src="js/touchsettings.js"></script>
