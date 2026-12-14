@@ -134,7 +134,11 @@
     const bw = Math.min(210, wmax + pad * 2);
     const bh = bubble.lines.length * lh + pad * 2 - 2;
     const bx = clamp(Math.round(p.x + p.w / 2 - bw / 2), 6, W - bw - 6);
-    const by = Math.max(6, Math.round(p.y - bh - 16));
+    let by = Math.max(6, Math.round(p.y - bh - 16));
+    // on a phone the bubble must stay above the thumb buttons
+    if (typeof window !== 'undefined' && window.__padTop > 0) {
+      by = Math.max(6, Math.min(by, window.__padTop - bh - 6));
+    }
 
     const fadeIn = Math.min(1, bubble.t / 0.18);
     const fadeOut = Math.min(1, (bubble.dur - bubble.t) / 0.3);
