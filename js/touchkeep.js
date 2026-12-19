@@ -219,9 +219,11 @@
       lastReturn = ret;
       if (top.return) top.return.classList.toggle('wanted', ret);
     }
-    requestAnimationFrame(apply);
   }
-  try { apply(); } catch (e) { /* no animation frame */ }
+  function loop() { apply(); requestAnimationFrame(loop); }
+  try { apply(); requestAnimationFrame(loop); } catch (e) { /* no animation frame */ }
+  // keeps the right buttons on screen even when the page is in the background
+  setInterval(apply, 150);
 
   window.__keeptouch = {
     get ui() { return lastUI || ''; },
