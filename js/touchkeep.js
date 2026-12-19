@@ -93,6 +93,7 @@
     '#keepmenu button[data-act="back"]{border-color:rgba(255,150,150,0.65);color:#ffc4c4}' +
     '#keepmenu button.pressed,#keeptop button.pressed{transform:scale(0.94);background:rgba(255,216,132,0.95);color:#12151c}' +
     '#keepmenu button[data-act="swap"],#keeptop button[data-act="return"]{display:none}' +
+    'body.has-touch[data-keepui="explore"] #keeptop button[data-act="leave"]{display:flex}' +
     // which buttons each state keeps
     'body.has-touch[data-keepui="talk"] #keepmenu button[data-act="up"],' +
     'body.has-touch[data-keepui="talk"] #keepmenu button[data-act="down"],' +
@@ -142,14 +143,15 @@
   ]);
   const top = makeBar('keeptop', [
     { act: 'name', label: 'NAME', aria: 'Change the knight name' },
-    { act: 'return', label: 'RETURN', aria: 'Return to the game' }
+    { act: 'return', label: 'RETURN', aria: 'Return to the game' },
+    { act: 'leave', label: 'LEAVE', aria: 'Leave the Keep' }
   ]);
 
   // one press is one key press: the same keys the keyboard sends. Inside the
   // name screen OK and BACK call the name screen's own confirm and cancel.
   function bindButton(el, act) {
     let held = false;
-    const code = { up: 'ArrowUp', down: 'ArrowDown', swap: 'Tab', ok: 'Enter', back: 'Escape', name: 'KeyN', return: 'KeyR' }[act];
+    const code = { up: 'ArrowUp', down: 'ArrowDown', swap: 'Tab', ok: 'Enter', back: 'Escape', name: 'KeyN', return: 'KeyR', leave: 'Escape' }[act];
     function down(e) {
       if (e.pointerType === 'mouse' && e.button > 0) return;
       if (e.cancelable) e.preventDefault();
@@ -180,7 +182,7 @@
   }
 
   for (const k of ['up', 'down', 'swap', 'ok', 'back']) bindButton(menu[k], k);
-  for (const k of ['name', 'return']) bindButton(top[k], k);
+  for (const k of ['name', 'return', 'leave']) bindButton(top[k], k);
 
   // ---------------------------------------------------------------- context
   // which Keep controls belong on screen right now
