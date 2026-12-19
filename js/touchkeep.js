@@ -89,6 +89,8 @@
       'font:bold 13px "Courier New",monospace;letter-spacing:1px;line-height:1;' +
       'display:flex;align-items:center;justify-content:center;' +
       'touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}' +
+    // the hall buttons are shorter, so they clear the health, level and gold text
+    '#keeptop button{height:38px;min-width:52px;padding:0 12px;font-size:12px}' +
     '#keepmenu button[data-act="ok"]{background:rgba(232,189,99,0.88);color:#12151c;border-color:#fff2c0}' +
     '#keepmenu button[data-act="back"]{border-color:rgba(255,150,150,0.65);color:#ffc4c4}' +
     '#keepmenu button.pressed,#keeptop button.pressed{transform:scale(0.94);background:rgba(255,216,132,0.95);color:#12151c}' +
