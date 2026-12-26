@@ -1,0 +1,31 @@
+name: apply-phone-patch
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: contains(github.event.head_commit.message, 'PATCH-READY')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply patch
+        run: |
+          for f in patch/*.patch; do git apply --whitespace=nowarn "$f"; done
+          node --check js/art.js
+          node --check js/ngrewards.js
+          node --check js/gatheringhall.js
+          node --check js/keep.js
+      - name: Commit and push
+        run: |
+          git config user.name "MogarTheMad-source"
+          git config user.email "MogarTheMad-source@users.noreply.github.com"
+          git add js/art.js js/ngrewards.js js/gatheringhall.js js/keep.js
+          git commit -m "Fit phone prompts and banners, clear pads at Keep doors, enlarge tap targets"
+          git rm -r -q patch
+          git rm -q .github/workflows/apply-phone-patch.yml
+          git commit -m "Remove temporary patch files"
+          git push
