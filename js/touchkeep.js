@@ -24,21 +24,46 @@
   // On touch the knight starts a little further in, on the same floor and
   // before the first foe. Physics, foes and the level itself are unchanged.
   const START_X = 190;
+  // On a small portrait phone the left pad is wider in game pixels than it
+  // is in landscape, so the start moves past the pad by just that much. If
+  // the pad is hidden while a level loads, its size still comes from CSS.
+  function startForPad() {
+    try {
+      const f = document.getElementById('frame');
+      if (!f) return START_X;
+      const fr = f.getBoundingClientRect();
+      if (!(fr.width > 0)) return START_X;
+      const scale = fr.width / 640;
+      let right = 0;
+      const c = document.querySelector('.cluster.left');
+      const cr = c && c.getBoundingClientRect ? c.getBoundingClientRect() : null;
+      if (cr && cr.width > 0) right = (cr.right - fr.left) / scale;
+      else {
+        const btn = probeBtn.offsetWidth || 0;
+        const gap = probeGap.offsetWidth || 0;
+        const safe = probeSide.offsetWidth || 0;
+        if (btn > 0) right = (Math.max(12, safe) + btn * 2 + gap) / scale;
+      }
+      if (right <= 0) return START_X;
+      return Math.max(START_X, Math.ceil(right) + 8);
+    } catch (e) { return START_X; }
+  }
   function clearOfPad() {
     try {
       const g = (typeof GAME !== 'undefined') ? GAME : null;
       const p = g && g.player, lv = g && g.level;
       if (!p || !lv || !lv.grounds || !lv.grounds.length) return;
-      if (p.x >= START_X - 1) return;
+      const startX = startForPad();
+      if (p.x >= startX - 1) return;
       const w = p.w || 14;
       const gy = lv.groundY;
       const under = lv.grounds.some(gr =>
-        gr.y === gy && START_X >= gr.x + 6 && START_X + w <= gr.x + gr.w - 6);
+        gr.y === gy && startX >= gr.x + 6 && startX + w <= gr.x + gr.w - 6);
       if (!under) return;
-      const blocked = (lv.plats || []).some(pl => pl.wall && START_X + w > pl.x && START_X < pl.x + pl.w);
+      const blocked = (lv.plats || []).some(pl => pl.wall && startX + w > pl.x && startX < pl.x + pl.w);
       if (blocked) return;
-      p.x = START_X;
-      if (typeof p.safeX === 'number') p.safeX = START_X;
+      p.x = startX;
+      if (typeof p.safeX === 'number') p.safeX = startX;
     } catch (e) { /* never block a level load */ }
   }
   if (typeof window.loadLevel === 'function') {
@@ -76,7 +101,8 @@
     // the menu bar: fixed, so it sits over the game in landscape and in the
     // free band above the game in portrait
     '#keepmenu,#keeptop{position:fixed;z-index:22;display:none;gap:8px;align-items:center;' +
-      'justify-content:center;pointer-events:none;font-family:"Courier New",monospace}' +
+      'justify-content:center;flex-wrap:wrap;width:max-content;max-width:calc(100vw - 16px);' +
+      'pointer-events:none;font-family:"Courier New",monospace}' +
     'body.has-touch[data-keepui="panel"] #keepmenu,' +
     'body.has-touch[data-keepui="talk"] #keepmenu,' +
     'body.has-touch[data-keepui="gatherpanel"] #keepmenu,' +
@@ -89,8 +115,8 @@
       'font:bold 13px "Courier New",monospace;letter-spacing:1px;line-height:1;' +
       'display:flex;align-items:center;justify-content:center;' +
       'touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}' +
-    // the hall buttons are shorter, so they clear the health, level and gold text
-    '#keeptop button{height:38px;min-width:52px;padding:0 12px;font-size:12px}' +
+    // the hall buttons are a little shorter; the HUD below them moves down
+    '#keeptop button{height:44px;min-width:56px;padding:0 14px;font-size:13px}' +
     '#keepmenu button[data-act="ok"]{background:rgba(232,189,99,0.88);color:#12151c;border-color:#fff2c0}' +
     '#keepmenu button[data-act="back"]{border-color:rgba(255,150,150,0.65);color:#ffc4c4}' +
     '#keepmenu button.pressed,#keeptop button.pressed{transform:scale(0.94);background:rgba(255,216,132,0.95);color:#12151c}' +
@@ -112,7 +138,17 @@
     '@media (orientation:portrait){' +
       '#keepmenu,#keeptop{left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 14px)}}' +
     '@media (orientation:landscape){' +
-      '#keepmenu,#keeptop{right:max(10px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top))}}';
+      '#keepmenu,#keeptop{right:max(10px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top))}}' +
+    // the five-button bar still fits one row on the narrowest phone
+    '@media (max-width:340px){' +
+      '#keepmenu button,#keeptop button{min-width:52px;padding:0 10px}}' +
+    '#keepprobe{position:fixed;top:0;left:0;width:0;height:env(safe-area-inset-top);' +
+      'pointer-events:none;visibility:hidden}' +
+    '#keepbtnprobe,#keepgapprobe,#keepsafeprobe{position:fixed;top:0;left:0;height:0;' +
+      'pointer-events:none;visibility:hidden}' +
+    '#keepbtnprobe{width:var(--btn)}' +
+    '#keepgapprobe{width:calc(var(--gap) * 1.15)}' +
+    '#keepsafeprobe{width:env(safe-area-inset-left)}';
 
   const style = document.createElement('style');
   style.textContent = css;
@@ -207,6 +243,41 @@
     return '';
   }
 
+  // measures the top notch inset and the pad sizes without guessing them
+  const probe = document.createElement('div');
+  probe.id = 'keepprobe';
+  body.appendChild(probe);
+  function makeProbe(id) {
+    const d = document.createElement('div');
+    d.id = id;
+    body.appendChild(d);
+    return d;
+  }
+  const probeBtn = makeProbe('keepbtnprobe');
+  const probeGap = makeProbe('keepgapprobe');
+  const probeSide = makeProbe('keepsafeprobe');
+  const menuBar = document.getElementById('keepmenu');
+  const topBar = document.getElementById('keeptop');
+
+  // In portrait the game is a short band in the middle of the screen, so the
+  // bar sits right above that band instead of at the very top of the phone.
+  function placeBar() {
+    menuBar.style.top = '';
+    topBar.style.top = '';
+    const ui = lastUI || '';
+    if (!ui) return;
+    if (window.innerWidth > window.innerHeight) return;
+    const bar = ui === 'explore' ? topBar : menuBar;
+    const f = document.getElementById('frame');
+    const fr = f && f.getBoundingClientRect ? f.getBoundingClientRect() : null;
+    if (!fr || !fr.width) return;
+    const safe = probe.offsetHeight || 0;
+    const y = Math.max(safe + 8, fr.top - bar.offsetHeight - 10);
+    bar.style.top = Math.round(y) + 'px';
+  }
+  window.addEventListener('resize', placeBar);
+  window.addEventListener('orientationchange', placeBar);
+
   let lastUI = null;
   let lastReturn = null;
   function apply() {
@@ -216,6 +287,7 @@
       lastUI = ui;
       if (ui) body.dataset.keepui = ui;
       else body.removeAttribute('data-keepui');
+      placeBar();
     }
     // the RETURN button only shows while a paused run waits behind the hall
     const ret = !!(window.__keep && window.__keep.returning);
