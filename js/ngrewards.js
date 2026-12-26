@@ -21,6 +21,9 @@
   const FLOOR_Y = 300;
   const BASE_ROOM_W = 4200;      // the room is vast before it holds anything
   const ENTRY_X = 88;
+  // on touch the camera can look a little left of the wall, so the door and
+  // the knight at it stay clear of the left thumb pad
+  const CAM_SHIFT = (typeof TOUCH_UI !== 'undefined' && TOUCH_UI) ? 160 : 0;
   const REACH = 62;
 
   const TROPHY_NAMES = [
@@ -345,7 +348,7 @@
     p.face = 1;
     p.safeX = p.x;
     p.safeY = p.y;
-    g.cam.x = 0;
+    g.cam.x = -CAM_SHIFT;
     g.banner = {
       text: 'THE TROPHY ROOM',
       sub: roomLayout.state.trophies.length
@@ -424,7 +427,7 @@
     const p = g.player;
     if (p) {
       updatePlayer(g, dt);
-      const target = clamp(p.x + p.w / 2 - W * 0.45, 0, Math.max(0, g.level.width - W));
+      const target = clamp(p.x + p.w / 2 - W * 0.45, -CAM_SHIFT, Math.max(0, g.level.width - W));
       g.cam.x = lerp(g.cam.x, target, 1 - Math.pow(0.0016, dt));
     }
     try { updateParticles(g, dt); } catch (e) { /* no particles */ }
@@ -442,7 +445,7 @@
 
   function stoneWall(lay) {
     const cam = GAME.cam ? GAME.cam.x : 0;
-    const x0 = Math.max(-40, Math.floor(cam / 48) * 48 - 48);
+    const x0 = Math.max(-240, Math.floor(cam / 48) * 48 - 48);
     const x1 = Math.min(lay.width + 40, cam + W + 48);
     rect(x0, 0, x1 - x0, FLOOR_Y, '#1a1f2d');
     rect(x0, 0, x1 - x0, 34, '#0a0c12');
@@ -457,7 +460,7 @@
       }
     }
     // giant ribs and columns
-    for (let cx = 120; cx < lay.width; cx += 252) {
+    for (let cx = (CAM_SHIFT ? -132 : 120); cx < lay.width; cx += 252) {
       if (!inView(cx, 150)) continue;
       rect(cx - 20, 34, 40, FLOOR_Y - 34, '#171b26');
       rect(cx - 16, 40, 32, FLOOR_Y - 40, '#1d2230');
@@ -491,18 +494,19 @@
   }
 
   function drawFloor(lay) {
-    rect(0, FLOOR_Y, lay.width, H - FLOOR_Y, '#10121a');
-    rect(0, FLOOR_Y, lay.width, 3, '#2d3340');
-    rect(0, FLOOR_Y + 3, lay.width, 1, 'rgba(180,190,210,0.18)');
-    // marble tiles
     const cam = GAME.cam ? GAME.cam.x : 0;
+    const fx = Math.min(0, Math.floor(cam / 64) * 64 - 64);
+    rect(fx, FLOOR_Y, lay.width - fx, H - FLOOR_Y, '#10121a');
+    rect(fx, FLOOR_Y, lay.width - fx, 3, '#2d3340');
+    rect(fx, FLOOR_Y + 3, lay.width - fx, 1, 'rgba(180,190,210,0.18)');
+    // marble tiles
     const x0 = Math.floor(cam / 64) * 64 - 64;
     for (let x = x0; x < cam + W + 64; x += 64) {
       const k = Math.floor(x / 64) % 2 ? 0.022 : 0.008;
       rect(x, FLOOR_Y + 4, 62, 14, 'rgba(255,255,255,' + k + ')');
     }
     for (let y = FLOOR_Y + 18; y < H; y += 20) {
-      rect(0, y, lay.width, 1, 'rgba(255,255,255,0.018)');
+      rect(fx, y, lay.width - fx, 1, 'rgba(255,255,255,0.018)');
     }
     // the long runner is a cosmetic that changes the whole room
     if (lay.state.cosmetics.some(c => c.kind === 'carpet')) {
@@ -778,26 +782,30 @@
 
   function drawUI(lay) {
     const s = lay.state;
+    const touch = (typeof TOUCH_UI !== 'undefined' && TOUCH_UI);
     rect(0, 0, W, 30, 'rgba(6,8,12,0.82)');
     rect(0, 30, W, 1, 'rgba(232,189,99,0.35)');
     text('THE TROPHY ROOM', 12, 6, 12, '#f0cd7c');
     text('THE KEEP REMEMBERS EVERY ROAD', 13, 20, 5, '#8b93a6');
     const right = 'NG+' + (s.completed || 0) + '  \u00b7  ' + s.trophies.length + ' TROPHIES  \u00b7  ' + s.weapons.length + ' ARMS';
-    text(right, W - 12, 8, 6, '#e8bd63', 'right');
-    text('COSMETICS ' + s.cosmetics.length, W - 12, 18, 5, '#7fd2a0', 'right');
+    // on touch the Keep's BACK button sits at the top right, so the counts
+    // stop short of it
+    const sx = touch ? W - 100 : W - 12;
+    text(right, sx, 8, 6, '#e8bd63', 'right');
+    text('COSMETICS ' + s.cosmetics.length, sx, 18, 5, '#7fd2a0', 'right');
 
-    const touch = (typeof TOUCH_UI !== 'undefined' && TOUCH_UI);
     if (atDoor()) {
       const prompt = (touch ? 'TAP USE' : 'E') + '  \u00b7  RETURN TO THE HOLLOW KEEP';
       const w = (typeof textWidth === 'function' ? textWidth(prompt, 7) : 190) + 16;
-      rect(8, H - 50, w, 18, 'rgba(6,8,12,0.86)');
-      rect(8, H - 50, 2, 18, '#e8bd63');
-      text(prompt, 14, H - 45, 7, '#ffe6a8');
+      const py = (touch && window.__hudShift && window.__hudShift.promptY) ? window.__hudShift.promptY : H - 50;
+      rect(8, py, w, 18, 'rgba(6,8,12,0.86)');
+      rect(8, py, 2, 18, '#e8bd63');
+      text(prompt, 14, py + 5, 7, '#ffe6a8');
     }
-    rect(0, H - 20, W, 20, 'rgba(6,8,12,0.55)');
-    text(touch ? 'WALK WITH THE PADS  \u00b7  USE RETURNS TO THE HALL'
-      : 'A / D WALK   E AT THE DOOR RETURNS   ESC BACK TO THE HALL',
-      10, H - 14, 5, '#8b93a6');
+    if (!touch) {
+      rect(0, H - 20, W, 20, 'rgba(6,8,12,0.55)');
+      text('A / D WALK   E AT THE DOOR RETURNS   ESC BACK TO THE HALL', 10, H - 14, 5, '#8b93a6');
+    }
     if (noticeT > 0 && notice) {
       const w = (typeof textWidth === 'function' ? textWidth(notice, 7) : 160) + 20;
       rect(W / 2 - w / 2, H - 78, w, 15, 'rgba(6,8,12,0.92)');

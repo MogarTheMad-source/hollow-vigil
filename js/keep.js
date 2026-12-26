@@ -55,6 +55,9 @@
   const ARCH = { w: 96, h: 176, y: 104 };
   const EXIT_X = 2886;          // the door out, and the way back to the road
   const REACH = 54;             // how near a keeper the knight must stand
+  // On touch the camera can look a little past the last arch, so the door
+  // out and the knight stay left of the thumb pad.
+  const CAM_PAN = (typeof TOUCH_UI !== 'undefined' && TOUCH_UI) ? 180 : 0;
 
   // panel layout
   const P = { x: 72, y: 36, w: 496, h: 292 };
@@ -317,7 +320,7 @@
     p.safeX = p.x;
     p.safeY = p.y;
     GAME.banner = null;
-    GAME.cam.x = clamp(p.x - W * 0.45, 0, HALL_W - W);
+    GAME.cam.x = clamp(p.x - W * 0.45, 0, HALL_W + CAM_PAN - W);
 
     // every successful entry is a return: the smith turns over his stock here
     // and nowhere else. Saving, loading or walking inside the hall never rolls.
@@ -1086,7 +1089,7 @@
     const p = g.player;
     if (p) {
       updatePlayer(g, dt);
-      const target = clamp(p.x + p.w / 2 - W * 0.45, 0, Math.max(0, g.level.width - W));
+      const target = clamp(p.x + p.w / 2 - W * 0.45, 0, Math.max(0, g.level.width - W + CAM_PAN));
       g.cam.x = lerp(g.cam.x, target, 1 - Math.pow(0.0016, dt));
     }
     updateParticles(g, dt);
@@ -1123,9 +1126,29 @@
     }
     rect(x0, 40, x1 - x0, 6, 'rgba(0,0,0,0.5)');
     rect(x0, 96, x1 - x0, 2, 'rgba(60,66,84,0.7)');
-    // the long carpet from the gate to the door out
+  // the long carpet from the gate to the door out
     rect(140, FLOOR_Y - 3, EXIT_X - 140, 3, 'rgba(120,32,32,0.30)');
     rect(140, FLOOR_Y - 3, EXIT_X - 140, 1, 'rgba(200,80,80,0.35)');
+  }
+
+  // the solid wall past the door out, so the hall still ends in stone when
+  // the camera pans past the last arch
+  function endWall() {
+    const x0 = EXIT_X + 40;
+    const x1 = x0 + 640;
+    rect(x0, 0, x1 - x0, H, '#0a0c12');
+    for (let y = 46; y < FLOOR_Y; y += 22) {
+      const off = (Math.floor(y / 22) % 2) * 24;
+      for (let x = x0 + off; x < x1; x += 48) {
+        rect(x, y, 46, 20, 'rgba(255,255,255,0.018)');
+        rect(x, y + 20, 46, 1, 'rgba(0,0,0,0.30)');
+        rect(x + 46, y, 2, 21, 'rgba(0,0,0,0.22)');
+      }
+    }
+    rect(x0, 0, 7, H, '#151824');
+    rect(x0, 0, 1, H, '#2a2e3c');
+    rect(x0 + 7, 96, x1 - x0 - 7, 2, 'rgba(60,66,84,0.6)');
+    rect(x0, FLOOR_Y - 3, x1 - x0, 3, '#14161e');
   }
 
   function torch(x, y) {
@@ -1345,6 +1368,7 @@
     ctx.translate(Math.round(-cam + sx), 0);
 
     hallWall();
+    endWall();
     for (let i = 0; i < 9; i++) torch(120 + i * 300, 150);
     drawPlats(g);
     const near = stationNear();
@@ -1583,9 +1607,10 @@
     else if (near) prompt = use + '  ·  TALK TO ' + FOLK[near.id].name;
     if (prompt) {
       const w = (typeof textWidth === 'function' ? textWidth(prompt, 7) : 160) + 16;
-      rect(8, H - 50, w, 18, 'rgba(6,8,12,0.86)');
-      rect(8, H - 50, 2, 18, '#e8bd63');
-      text(prompt, 14, H - 45, 7, '#ffe6a8');
+      const py = (touch && window.__hudShift && window.__hudShift.promptY) ? window.__hudShift.promptY : H - 50;
+      rect(8, py, w, 18, 'rgba(6,8,12,0.86)');
+      rect(8, py, 2, 18, '#e8bd63');
+      text(prompt, 14, py + 5, 7, '#ffe6a8');
     }
 
     // the knight's own name, over the hall, so the Keep knows who it holds
@@ -1595,26 +1620,27 @@
     rect(W / 2 - whoW / 2, 44, whoW, 1, 'rgba(143,216,255,0.55)');
     text(who, W / 2, 47, 7, '#cfe4ff', 'center');
 
-    rect(18, H - 22, W - 36, 1, 'rgba(120,132,156,0.2)');
-    const hint = returnState
-      ? ('ESC RETURNS TO LEVEL ' + ((g.levelIndex | 0) + 1) + '  ·  THE DOOR OUT IS AT THE FAR END')
-      : (touch ? 'WALK WITH THE PADS  ·  TAP USE AT A KEEPER'
+    if (!touch) {
+      rect(18, H - 22, W - 36, 1, 'rgba(120,132,156,0.2)');
+      const hint = returnState
+        ? ('ESC RETURNS TO LEVEL ' + ((g.levelIndex | 0) + 1) + '  ·  THE DOOR OUT IS AT THE FAR END')
         : (window.__input && window.__input.pad && window.__input.pad())
-          ? 'D-PAD WALK   LB TALK   Y RENAME   B LEAVE'
-          : 'A / D WALK   E TALK   ESC LEAVE');
-    text(hint, 18, H - 15, 6, returnState ? '#ffd76a' : '#6f7a90');
+            ? 'D-PAD WALK   LB TALK   Y RENAME   B LEAVE'
+            : 'A / D WALK   E TALK   ESC LEAVE';
+      text(hint, 18, H - 15, 6, returnState ? '#ffd76a' : '#6f7a90');
 
-    rect(NAME_BTN.x, NAME_BTN.y, NAME_BTN.w, NAME_BTN.h, 'rgba(143,216,255,0.10)');
-    rect(NAME_BTN.x, NAME_BTN.y, NAME_BTN.w, 1, 'rgba(143,216,255,0.5)');
-    text((window.__input && window.__input.pad && window.__input.pad()) ? 'NAME  Y' : 'NAME  N', NAME_BTN.x + NAME_BTN.w / 2, NAME_BTN.y + 5, 6, '#8fd8ff', 'center');
-    if (returnState) {
-      rect(RETURN_BTN.x, RETURN_BTN.y, RETURN_BTN.w, RETURN_BTN.h, 'rgba(159,232,106,0.16)');
-      rect(RETURN_BTN.x, RETURN_BTN.y, RETURN_BTN.w, 1, 'rgba(159,232,106,0.75)');
-      text('RETURN TO GAME', RETURN_BTN.x + RETURN_BTN.w / 2, RETURN_BTN.y + 5, 6, '#b6ff9a', 'center');
-    } else {
-      rect(RETURN_BTN.x, RETURN_BTN.y, RETURN_BTN.w, RETURN_BTN.h, 'rgba(232,189,99,0.12)');
-      rect(RETURN_BTN.x, RETURN_BTN.y, RETURN_BTN.w, 1, 'rgba(232,189,99,0.5)');
-      text('LEAVE THE KEEP  ' + hvKey('back'), RETURN_BTN.x + RETURN_BTN.w / 2, RETURN_BTN.y + 5, 6, '#e8bd63', 'center');
+      rect(NAME_BTN.x, NAME_BTN.y, NAME_BTN.w, NAME_BTN.h, 'rgba(143,216,255,0.10)');
+      rect(NAME_BTN.x, NAME_BTN.y, NAME_BTN.w, 1, 'rgba(143,216,255,0.5)');
+      text((window.__input && window.__input.pad && window.__input.pad()) ? 'NAME  Y' : 'NAME  N', NAME_BTN.x + NAME_BTN.w / 2, NAME_BTN.y + 5, 6, '#8fd8ff', 'center');
+      if (returnState) {
+        rect(RETURN_BTN.x, RETURN_BTN.y, RETURN_BTN.w, RETURN_BTN.h, 'rgba(159,232,106,0.16)');
+        rect(RETURN_BTN.x, RETURN_BTN.y, RETURN_BTN.w, 1, 'rgba(159,232,106,0.75)');
+        text('RETURN TO GAME', RETURN_BTN.x + RETURN_BTN.w / 2, RETURN_BTN.y + 5, 6, '#b6ff9a', 'center');
+      } else {
+        rect(RETURN_BTN.x, RETURN_BTN.y, RETURN_BTN.w, RETURN_BTN.h, 'rgba(232,189,99,0.12)');
+        rect(RETURN_BTN.x, RETURN_BTN.y, RETURN_BTN.w, 1, 'rgba(232,189,99,0.5)');
+        text('LEAVE THE KEEP  ' + hvKey('back'), RETURN_BTN.x + RETURN_BTN.w / 2, RETURN_BTN.y + 5, 6, '#e8bd63', 'center');
+      }
     }
 
     if (noticeT > 0 && notice) {
@@ -1953,7 +1979,7 @@
     panelHead("WAYFARER'S WARES", 'THE KEEPER TRADES IN THE HALL TONIGHT');
     const stock = shopStock();
     const gold = GAME.run.gold | 0;
-    text(gold + ' GOLD', P.x + P.w - 18, P.y + 10, 10, '#e8bd63', 'right');
+    text(gold + ' GOLD', P.x + P.w - 18, P.y + 30, 8, '#e8bd63', 'right');
     if (!stock.length) { text('THE STALL IS EMPTY', P.x + 18, P.y + 70, 8, '#8b93a6'); return; }
     if (shopIdx >= stock.length) shopIdx = 0;
     for (let i = 0; i < stock.length; i++) {
@@ -1980,7 +2006,7 @@
   }
 
   function vaultKeys() {
-    const x = P.x + 318, y = P.y + 116, w = 48, h = 21, gap = 3;
+    const x = P.x + 314, y = P.y + 112, w = 52, h = 30, gap = 4;
     const defs = [
       ['1', 1], ['2', 2], ['3', 3],
       ['4', 4], ['5', 5], ['6', 6],
@@ -1996,13 +2022,13 @@
   function vaultLayout() {
     const x = P.x + 18;
     return {
-      wallet: { x, y: P.y + 62, w: 138, h: 40 },
-      stored: { x: x + 146, y: P.y + 62, w: 146, h: 40 },
-      deposit: { x, y: P.y + 110, w: 138, h: 18 },
-      withdraw: { x: x + 146, y: P.y + 110, w: 146, h: 18 },
-      amount: { x, y: P.y + 134, w: 292, h: 28 },
-      all: { x, y: P.y + 168, w: 70, h: 18 },
-      confirm: { x: P.x + 318, y: P.y + 212, w: 150, h: 20 },
+      wallet: { x, y: P.y + 62, w: 138, h: 42 },
+      stored: { x: x + 146, y: P.y + 62, w: 146, h: 42 },
+      deposit: { x, y: P.y + 112, w: 138, h: 28 },
+      withdraw: { x: x + 146, y: P.y + 112, w: 146, h: 28 },
+      amount: { x, y: P.y + 142, w: 292, h: 32 },
+      all: { x, y: P.y + 178, w: 70, h: 28 },
+      confirm: { x: P.x + 314, y: P.y + 248, w: 164, h: 24 },
       tabs: []
     };
   }
@@ -2022,10 +2048,10 @@
       for (let i = 0; i < list.length; i++) {
         const k = list[i];
         const tx = P.x + 18 + i * 70;
-        L.tabs.push({ who: k.who, x: tx, y: P.y + 44, w: 66, h: 14 });
+        L.tabs.push({ who: k.who, x: tx, y: P.y + 42, w: 66, h: 18 });
         const on = k.who === vaultWho;
-        rect(tx, P.y + 44, 66, 14, on ? 'rgba(232,189,99,0.22)' : 'rgba(255,255,255,0.04)');
-        if (on) rect(tx, P.y + 44, 2, 14, '#e8bd63');
+        rect(tx, P.y + 42, 66, 18, on ? 'rgba(232,189,99,0.22)' : 'rgba(255,255,255,0.04)');
+        if (on) rect(tx, P.y + 42, 2, 18, '#e8bd63');
         text(k.name.toUpperCase().slice(0, 10), tx + 33, P.y + 48, 6, on ? '#ffe6a8' : '#8b93a6', 'center');
       }
     }
@@ -2047,8 +2073,8 @@
     rect(L.withdraw.x, L.withdraw.y, L.withdraw.w, L.withdraw.h, !dep ? 'rgba(232,189,99,0.18)' : 'rgba(255,255,255,0.03)');
     if (dep) rect(L.deposit.x, L.deposit.y + L.deposit.h - 2, L.deposit.w, 2, '#7fd2a0');
     else rect(L.withdraw.x, L.withdraw.y + L.withdraw.h - 2, L.withdraw.w, 2, '#e8bd63');
-    text('D  ·  DEPOSIT', L.deposit.x + L.deposit.w / 2, L.deposit.y + 5, 6, dep ? '#b6ff9a' : '#6f7a90', 'center');
-    text('W  ·  WITHDRAW', L.withdraw.x + L.withdraw.w / 2, L.withdraw.y + 5, 6, !dep ? '#ffe6a8' : '#6f7a90', 'center');
+    text('D  ·  DEPOSIT', L.deposit.x + L.deposit.w / 2, L.deposit.y + 10, 6, dep ? '#b6ff9a' : '#6f7a90', 'center');
+    text('W  ·  WITHDRAW', L.withdraw.x + L.withdraw.w / 2, L.withdraw.y + 10, 6, !dep ? '#ffe6a8' : '#6f7a90', 'center');
 
     // amount entry
     rect(L.amount.x, L.amount.y, L.amount.w, L.amount.h, 'rgba(0,0,0,0.45)');
@@ -2060,24 +2086,25 @@
     text('MAX ' + max, L.amount.x + L.amount.w - 8, L.amount.y + 6, 6, '#8b93a6', 'right');
 
     rect(L.all.x, L.all.y, L.all.w, L.all.h, 'rgba(255,255,255,0.05)');
-    text('A  ·  ALL ' + max, L.all.x + L.all.w / 2, L.all.y + 5, 6, max > 0 ? '#e8bd63' : '#4a5266', 'center');
-    text('\u00b7  ' + (dep ? 'THE PURSE KEEPS WHAT YOU DO NOT STORE.' : 'THE VAULT KEEPS WHAT YOU DO NOT TAKE.'),
-      L.all.x + 92, L.all.y + 5, 6, '#5f6879');
+    text('A  ·  ALL ' + max, L.all.x + L.all.w / 2, L.all.y + 10, 6, max > 0 ? '#e8bd63' : '#4a5266', 'center');
+    text('\u00b7  ' + (dep ? 'THE REST STAYS IN THE PURSE.' : 'THE REST STAYS IN THE VAULT.'),
+      L.all.x + 92, L.all.y + 10, 6, '#5f6879');
 
     // the keypad is the whole input on a phone: no keyboard needed
     for (const k of vaultKeys()) {
       rect(k.x, k.y, k.w, k.h, k.value === 'all' ? 'rgba(255,215,106,0.10)' : 'rgba(255,255,255,0.045)');
-      text(k.label, k.x + k.w / 2, k.y + 6, 6, k.value === 'all' ? '#ffd76a' : '#c8d0e0', 'center');
+      text(k.label, k.x + k.w / 2, k.y + 7, 6, k.value === 'all' ? '#ffd76a' : '#c8d0e0', 'center');
     }
     rect(L.confirm.x, L.confirm.y, L.confirm.w, L.confirm.h, 'rgba(232,189,99,0.16)');
     rect(L.confirm.x, L.confirm.y, L.confirm.w, 1, 'rgba(232,189,99,0.55)');
     text((dep ? 'DEPOSIT ' : 'WITHDRAW ') + (vaultNumber() || 'GOLD'), L.confirm.x + L.confirm.w / 2, L.confirm.y + 6, 7, '#ffe6a8', 'center');
 
-    if (vaultMsgT > 0 && vaultMsg) text(vaultMsg, P.x + P.w / 2, P.y + 240, 7, '#ffd76a', 'center');
-    else text('TYPE A NUMBER, THEN CONFIRM. NOTHING LEAVES WITHOUT YOUR WORD.', P.x + 18, P.y + 240, 6, '#5f6879');
+    // the notes stay in the left column, clear of the taller keys and button
+    if (vaultMsgT > 0 && vaultMsg) text(vaultMsg, P.x + 18, P.y + 240, 7, '#ffd76a');
+    else text('TYPE A NUMBER, THEN CONFIRM.', P.x + 18, P.y + 240, 6, '#5f6879');
     const padOn = !!(window.__input && window.__input.pad && window.__input.pad());
-    text(padOn ? 'A CONFIRM · Y MODE · X ALL · D-PAD AMOUNT · LB/RB 100'
-      : 'ENTER  ·  CONFIRM     D / W  ·  MODE     [ ]  ·  KNIGHT', P.x + 18, P.y + 254, 6, '#8b93a6');
+    text(padOn ? 'A CONFIRM · Y MODE · X ALL · LB/RB 100'
+      : 'ENTER CONFIRM · D/W MODE · [ ] KNIGHT', P.x + 18, P.y + 254, 6, '#8b93a6');
     text('GOLD IN THE VAULT IS NEVER LOST TO DEATH OR NG+.', P.x + 18, P.y + 266, 6, '#7fd2a0');
   }
 
@@ -2200,7 +2227,7 @@
       p.vx = 0;
       p.vy = 0;
       p.state = 'idle';
-      GAME.cam.x = clamp(p.x - W * 0.45, 0, HALL_W - W);
+      GAME.cam.x = clamp(p.x - W * 0.45, 0, HALL_W + CAM_PAN - W);
     },
     get hall() { return { width: HALL_W, floor: FLOOR_Y, exit: EXIT_X, reach: REACH }; },
     get x() { return GAME.player ? GAME.player.x : 0; },
