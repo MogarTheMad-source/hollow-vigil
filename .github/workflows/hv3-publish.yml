@@ -16,6 +16,8 @@ jobs:
       - name: Assemble files from staged parts
         run: |
           set -e
+          sed -i 's/8$/4/' .hv3_parts/l3_0.b64
+          tail -c 4 .hv3_parts/l3_0.b64; echo
           mkdir -p js tools
           cat .hv3_parts/l3_0.b64 .hv3_parts/l3_1.b64 .hv3_parts/l3_2.b64 | base64 -d | gunzip > js/level3.js
           cat .hv3_parts/t3_0.b64 .hv3_parts/t3_1.b64 | base64 -d | gunzip > tools/level3test.js
