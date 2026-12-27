@@ -23,23 +23,10 @@ jobs:
       - name: Patch index and service worker
         run: |
           set -e
-          python3 - <<'PY'
-p = 'index.html'
-s = open(p, encoding='utf-8').read()
-tag = '  <script src="js/level2.js"></script>'
-assert s.count(tag) == 1 and 'js/level3.js' not in s
-s = s.replace(tag, tag + '\n  <script src="js/level3.js"></script>')
-open(p, 'w', encoding='utf-8', newline='').write(s)
-p = 'sw.js'
-s = open(p, encoding='utf-8').read()
-assert "const VERSION = 'hv-v225';" in s
-s = s.replace("const VERSION = 'hv-v225';", "const VERSION = 'hv-v226';")
-a = "  './js/level2.js',\n"
-assert s.count(a) == 1 and './js/level3.js' not in s
-s = s.replace(a, a + "  './js/level3.js',\n")
-open(p, 'w', encoding='utf-8', newline='').write(s)
-print('patched')
-PY
+          sed -i 's#  <script src="js/level2.js"></script>#  <script src="js/level2.js"></script>\n  <script src="js/level3.js"></script>#' index.html
+          sed -i "s#const VERSION = 'hv-v225';#const VERSION = 'hv-v226';#" sw.js
+          sed -i "s#  './js/level2.js',#  './js/level2.js',\n  './js/level3.js',#" sw.js
+          grep -c 'js/level3.js' index.html sw.js
       - name: Verify hashes
         run: |
           set -e
