@@ -1,0 +1,65 @@
+name: hv3-publish
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Assemble files from staged parts
+        run: |
+          set -e
+          mkdir -p js tools
+          cat .hv3_parts/l3_0.b64 .hv3_parts/l3_1.b64 .hv3_parts/l3_2.b64 | base64 -d | gunzip > js/level3.js
+          cat .hv3_parts/t3_0.b64 .hv3_parts/t3_1.b64 | base64 -d | gunzip > tools/level3test.js
+          wc -c js/level3.js tools/level3test.js
+      - name: Patch index and service worker
+        run: |
+          set -e
+          python3 - <<'PY'
+p = 'index.html'
+s = open(p, encoding='utf-8').read()
+tag = '  <script src="js/level2.js"></script>'
+assert s.count(tag) == 1 and 'js/level3.js' not in s
+s = s.replace(tag, tag + '\n  <script src="js/level3.js"></script>')
+open(p, 'w', encoding='utf-8', newline='').write(s)
+p = 'sw.js'
+s = open(p, encoding='utf-8').read()
+assert "const VERSION = 'hv-v225';" in s
+s = s.replace("const VERSION = 'hv-v225';", "const VERSION = 'hv-v226';")
+a = "  './js/level2.js',\n"
+assert s.count(a) == 1 and './js/level3.js' not in s
+s = s.replace(a, a + "  './js/level3.js',\n")
+open(p, 'w', encoding='utf-8', newline='').write(s)
+print('patched')
+PY
+      - name: Verify hashes
+        run: |
+          set -e
+          echo "2f622e75e5896c030cd529cc4d450db5d0c2973b66d140d9132e2fc9eb3fb507  js/level3.js" | sha256sum -c -
+          echo "03ae7f3523a93144b6fb358eed0baad422f4eca97642bb468876be84aa669f2d  tools/level3test.js" | sha256sum -c -
+          echo "50c9551702dc056d15686e5c55637adf967305a6c644b71b8833bd257f65c3d8  index.html" | sha256sum -c -
+          echo "1b29923d8375cb20ea380bf5d9b97e3aa2ef599c6514871fe76b8be980cb7899  sw.js" | sha256sum -c -
+      - name: Syntax check and level 3 test
+        run: |
+          set -e
+          node --check js/level3.js
+          node tools/level3test.js | tail -1
+      - name: Commit and push
+        run: |
+          set -e
+          git config user.name "Hollow Vigil Builder"
+          git config user.email "actions@users.noreply.github.com"
+          git add js/level3.js tools/level3test.js index.html sw.js
+          git commit -m "Rebuild Level 3 as the Emberfall Foundry (hv-v226)"
+          git push origin HEAD:main
+      - name: Clean up helper files
+        run: |
+          set -e
+          git rm -r -q .hv3_parts
+          git rm -q .github/workflows/hv3-publish.yml
+          git commit -m "Remove temporary publish helper"
+          git push origin HEAD:main
