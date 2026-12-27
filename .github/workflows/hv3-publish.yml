@@ -1,5 +1,9 @@
 name: hv3-publish
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.hv3_parts/**'
 permissions:
   contents: write
 jobs:
