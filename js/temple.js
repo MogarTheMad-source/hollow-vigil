@@ -257,11 +257,6 @@
     if (game.mode !== 'play') return false;
     if (window.__temple && window.__temple.disabled) return false;
     if (busy(game)) return false;
-    if (partySize(game) > 1) {
-      // the corridor is cut for one knight: no stacking four bodies in a chase
-      banner('THE TEMPLE WILL NOT OPEN', 'THE DOOR KNOWS A PARTY', '#8b93a6');
-      return false;
-    }
     if (!opts || !opts.force) {
       const plan = game.run.templePlan;
       if (plan && plan.used) return false;

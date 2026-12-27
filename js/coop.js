@@ -757,8 +757,37 @@
     };
   }
 
+  // the room the host is in when it is not a campaign level: the guest's
+  // screen draws the same room, so an event is never played blind
+  let shellRef = null, shellJson = null, shellId = 0, shellHold = 0, stateN = 0;
+  function shellOf(level) {
+    try {
+      const stack = [];
+      const s = JSON.stringify(level, function (k, v) {
+        if (typeof v === 'function') return undefined;
+        if (k && k.charAt(0) === '_') return undefined;
+        if (v && typeof v === 'object') {
+          while (stack.length && stack[stack.length - 1] !== this) stack.pop();
+          if (stack.indexOf(v) >= 0) return undefined;     // a true cycle only
+          stack.push(v);
+        }
+        return v;
+      });
+      return (s && s.length < 60000) ? s : null;
+    } catch (e) { return null; }
+  }
+
   function sendState(g) {
     if (!conn || !conn.open) return;
+    stateN++;
+    let sh = null, sid = 0;
+    if (g.level && g.level.__hvEvent) {
+      if (g.level !== shellRef) { shellRef = g.level; shellJson = shellOf(g.level); shellId++; shellHold = 4; }
+      sid = shellId;
+      if (shellJson && (shellHold > 0 || stateN % 25 === 0)) { sh = shellJson; shellHold--; }
+    } else {
+      shellRef = null; shellJson = null; shellId = 0;
+    }
     const en = [];
     for (const e of g.enemies) {
       if (e.dead) continue;
@@ -797,7 +826,7 @@
       bn: g.banner ? { text: g.banner.text, sub: g.banner.sub, t: +(g.banner.t || 0).toFixed(2), color: g.banner.color } : null,
       ch: (g.level && Array.isArray(g.level.chests)) ? g.level.chests.map(c => (c.opened ? 1 : 0)) : [],
       em: (g.level && g.level.ember && g.level.ember.used) ? 1 : 0,
-      mode: g.mode
+      mode: g.mode, sid: sid, sh: sh
     });
   }
 
@@ -925,13 +954,44 @@
     p.odinBuff = !!s.ob;          // the guest's own screen shows its own +70%
   }
 
+  function buildShell(g, sh, sid) {
+    let lv = null;
+    try { lv = JSON.parse(sh); } catch (e) { lv = null; }
+    if (!lv || !lv.def) return false;
+    lv.__remote = true;
+    lv.plats = lv.plats || [];
+    lv.grounds = lv.grounds || [];
+    lv.deco = lv.deco || [];
+    lv.chests = lv.chests || [];
+    lv.spawn = lv.spawn || { x: 54 };
+    lv.ember = lv.ember || { x: -999, y: -999 };
+    lv.gate = lv.gate || { x: -999 };
+    lv.width = lv.width || 1280;
+    lv.groundY = lv.groundY || 300;
+    g.level = lv;
+    g.__shellId = sid;
+    g.corpses = [];
+    g.boss = null;
+    return true;
+  }
+
   function applyState(s) {
     const g = GAME;
     if (!g.run) return;
     // an event may set levelIndex to -1 or a hall number: only a real campaign
     // level is loaded on this screen
     const lv = (typeof s.lv === 'number' && s.lv >= 0 && s.lv < LEVEL_TOTAL) ? s.lv : null;
-    if (lv !== null && (!g.level || lv !== g.levelIndex)) loadLevel(lv, false);
+    // an event room from the host replaces the guest's own level for the stay
+    const sid = s.sid | 0;
+    if (sid > 0) {
+      if (s.sh && (g.__shellId !== sid || !g.level || !g.level.__remote)) buildShell(g, s.sh, sid);
+    } else if (g.level && g.level.__remote) {
+      g.__shellId = 0;
+      g.level = null;
+      const back = lv !== null ? lv : (typeof g.levelIndex === 'number' && g.levelIndex >= 0 ? g.levelIndex : 0);
+      loadLevel(back, false);
+    }
+    if (lv !== null && !(g.level && g.level.__remote) && (!g.level || lv !== g.levelIndex)) loadLevel(lv, false);
     const hostMode = s.mode || 'play';
     g.mode = hostMode === 'dead' ? 'dead' : 'play';
     g.banner = s.bn ? { text: s.bn.text, sub: s.bn.sub, t: s.bn.t, color: s.bn.color } : null;
@@ -982,8 +1042,11 @@
       return e;
     });
 
-    if (s.b) {
-      if (!g.boss) g.boss = createBoss(g.level.boss, g.levelIndex);
+    if (s.b && g.level && g.level.boss) {
+      // an event boss can be a body built by its own module: the mirrored room
+      // carries its data, not its code, so a guest only draws what it can build
+      if (!g.boss) { try { g.boss = createBoss(g.level.boss, g.levelIndex); } catch (e) { g.boss = null; } }
+      if (!g.boss) return guestFrame(g, s.pr);
       const b = g.boss;
       b.x = s.b.x;
       b.y = s.b.y;
@@ -1011,6 +1074,11 @@
       kind: p.k, team: 'enemy', life: 1, dead: false
     }));
 
+    guestFrame(g, s.pr);
+  }
+
+  function guestFrame(g, pr) {
+    g.projectiles = (pr || []).map(p => ({ x: p.x, y: p.y, vx: p.vx, vy: p.vy, r: p.r, color: p.c, kind: p.k, team: 'enemy', life: 1, dead: false }));
     // the guest's camera follows the guest's own knight
     const target = clamp(g.player.x + g.player.w / 2 - W * 0.45, 0, Math.max(0, g.level.width - W));
     g.cam.x = lerp(g.cam.x, target, 0.25);

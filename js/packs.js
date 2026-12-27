@@ -175,7 +175,8 @@
   const baseUpdate = update;
   update = function (dt) {
     if (GAME && !GAME.buildTab) GAME.buildTab = 'weapon';
-    if (GAME && GAME.mode !== 'build' && GAME.buildKeyConfirm) GAME.buildKeyConfirm = 0;
+    // a co-op armaments panel keeps its own confirmation while the world plays
+    if (GAME && GAME.mode !== 'build' && GAME.buildKeyConfirm && !GAME.__coopMenu) GAME.buildKeyConfirm = 0;
     baseUpdate(dt);
   };
 

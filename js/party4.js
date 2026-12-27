@@ -60,12 +60,19 @@
   // ---------------------------------------------------------------- players
   function slot(who) { return SLOT[who] || null; }
 
+  // Player 1's seat, as the game sees it this frame. js/cooprepair.js lends
+  // the seat to another knight for one frame when that knight presses
+  // interact; the real Player 1 is kept in game.__p1 for that frame.
+  function seat(game, w) {
+    return (w === 1 && game.__p1) ? game.__p1 : game[slot(w)];
+  }
+
   function all(g) {
     const game = g || GAME;
     const out = [];
     for (const w of [1, 2, 3, 4]) {
-      const p = game[slot(w)];
-      if (p) out.push(p);
+      const p = seat(game, w);
+      if (p && out.indexOf(p) < 0) out.push(p);
     }
     return out;
   }
@@ -78,25 +85,29 @@
 
   function playerOf(g, who) {
     const game = g || GAME;
-    return game[slot(who)] || null;
+    return seat(game, who) || null;
   }
 
   function whoOf(g, p) {
     const game = g || GAME;
-    for (const w of [1, 2, 3, 4]) if (game[slot(w)] === p) return w;
+    for (const w of [1, 2, 3, 4]) if (seat(game, w) === p) return w;
     return 0;
   }
 
   // Player 1's pack is the run itself. Every other knight carries its own.
   function runOf(g, p) {
     const game = g || GAME;
-    if (!p || p === game.player) return game.run;
+    if (!p) return game.run;
+    if (game.__p1 && p === game.__p1) return game.run;
+    if (p === game.player && !game.__act) return game.run;
     return p.run || game.run;
   }
 
   function statsOf(g, p) {
     const game = g || GAME;
-    if (!p || p === game.player) return game.stats;
+    if (!p) return game.stats;
+    if (game.__p1 && p === game.__p1) return game.stats;
+    if (p === game.player && !game.__act) return game.stats;
     return p.stats || game.stats;
   }
 
@@ -648,9 +659,11 @@
 
   // ---------------------------------------------------------------- the frame
   function partyUpdatePlay(g, dt) {
+    // every living knight is in an armaments menu: the world waits for them
+    if (g.__hold) return;
     const lvIndex = g.levelIndex;
     const players = all(g);
-    for (const p of players) if (!p.dead) updatePlayer(g, dt, p);
+    for (const p of players) if (!p.dead && !p.menu) updatePlayer(g, dt, p);
     for (const e of g.enemies) updateEnemy(g, e, dt);
     if (g.enemies.some(e => e.dead)) g.enemies = g.enemies.filter(e => !e.dead);
     if (g.boss) updateBoss(g, g.boss, dt);
@@ -665,7 +678,7 @@
       if (c.level !== g.levelIndex) continue;
       const owner = c.owner || 1;
       for (const p of players) {
-        if (p.dead) continue;
+        if (p.dead || p.menu) continue;
         if (owner !== whoOf(g, p)) continue;
         if (Math.abs(c.x - p.x) < 26 && Math.abs(c.y - p.y) < 42) { reclaimCorpse(g, i, owner); break; }
       }
@@ -674,6 +687,8 @@
     // every knight acts on the world: chests, embers and the gate
     for (const p of players) {
       if (g.levelIndex !== lvIndex) return;
+      if (p.menu) continue;
+      if (g.__p1 && p === g.__p1) continue;   // acting-knight frame: Player 1's own press is not the press
       tryInteract(g, p);
     }
     if (g.levelIndex !== lvIndex) return;
@@ -820,6 +835,13 @@
     if (window.__coop && window.__coop.role === 'guest') return;
     isTouch = (typeof TOUCH_UI !== 'undefined' && TOUCH_UI);
 
+    // a hosted knight belongs to the guest's machine, so only a local knight
+    // uses this machine's pads for menus. The co-op layer owns armaments when
+    // it is loaded; the pause screen and the join stay here.
+    const net = !!(window.__coop && (window.__coop.role === 'host' || window.__coop.role === 'guest'));
+    const cm = window.__coopMenus;
+    const coMenu = !!(cm && cm.active && cm.active(g));
+
     // join: a pad with no knight joins that slot with A
     for (const w of [3, 4]) {
       if (!pads[w]) continue;
@@ -828,19 +850,18 @@
         continue;
       }
       if (g.mode === 'play') {
-        if (edgeFor(w, 'build')) openMenu(g, w, 'build');
+        if (edgeFor(w, 'build')) { if (!coMenu) openMenu(g, w, 'build'); }
         else if (edgeFor(w, 'pause')) openMenu(g, w, 'paused');
-        else if (edgeFor(w, 'left') || edgeFor(w, 'right')) cycleWeapon(g, g[slot(w)]);
+        else if (!(g[slot(w)] && g[slot(w)].menu) && (edgeFor(w, 'left') || edgeFor(w, 'right'))) cycleWeapon(g, g[slot(w)]);
       }
     }
 
     // Player 2's pad: join, menus and a quick weapon change
-    const net = !!(window.__coop && window.__coop.role);
     if (pads[2] && !g.p2 && !net && g.mode === 'play' && edgeP2('jump')) add(g, 2);
     if (pads[2] && g.p2 && g.mode === 'play') {
-      if (!net && edgeP2('build')) openMenu(g, 2, 'build');
+      if (!net && edgeP2('build')) { if (!coMenu) openMenu(g, 2, 'build'); }
       else if (!net && edgeP2('pause')) openMenu(g, 2, 'paused');
-      else if (edgeP2('left') || edgeP2('right')) cycleWeapon(g, g.p2);
+      else if (!(g.p2 && g.p2.menu) && (edgeP2('left') || edgeP2('right'))) cycleWeapon(g, g.p2);
     }
 
     // summons for Players 3 and 4: D-pad up opens their panel
@@ -1029,6 +1050,7 @@
     names: () => Object.assign({}, names),
     setName: (w, v) => { if (w < 2 || w > 4) return false; names[w] = String(v || '').trim().slice(0, 18) || ('PLAYER ' + w); saveNames(); const p = playerOf(GAME, w); if (p) p.name = names[w]; return true; },
     get menuWho() { return menuWho; },
+    setMenuWho: (w) => { menuWho = (w >= 2 && w <= 4) ? w : 0; if (GAME) GAME.menuWho = menuWho; return menuWho; },
     openMenu: (w, mode) => openMenu(GAME, w, mode),
     closeMenu: () => closeMenu(GAME),
     menuPlayer: () => menuPlayer(GAME),

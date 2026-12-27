@@ -103,7 +103,6 @@
     if (g.fogActive) return 'boss arena sealed';
     if (g.boss && !g.boss.dead) return 'boss fight';
     if (g.level.gateOpen) return 'level already won';
-    if (partySize(g) > 1) return 'co-op';
     const b = busy();
     if (b) return b + ' is open';
     return '';
@@ -136,12 +135,6 @@
       const plan = planOf(id);
       if (plan) { plan.at = game.levelIndex + 1; plan.armed = false; }
       note(NAMES[id] + ' — deferred, ' + busy() + ' is open');
-      return true;
-    }
-    if (partySize(game) > 1) {
-      const plan = planOf(id);
-      if (plan) { plan.at = game.levelIndex + 1; plan.armed = false; }
-      note(NAMES[id] + ' — skipped for co-op, offered on a later level');
       return true;
     }
     pending = {
