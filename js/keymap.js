@@ -102,7 +102,11 @@
   // them. Outside co-op they keep working for the single knight.
   function twoKnights() {
     const c = window.__coop;
-    return !!(c && (c.local || c.p2));
+    if (c && (c.local || c.p2)) return true;
+    if (c && c.role === 'guest') return false;
+    // PLAY HERE adds Player 2 through js/party4.js without opening a co-op
+    // room, so the second knight is the sign that the arrows are theirs.
+    return !!(typeof GAME !== 'undefined' && GAME && GAME.p2);
   }
 
   K.left = () => held(BINDS.left) || (!twoKnights() && held('ArrowLeft'));

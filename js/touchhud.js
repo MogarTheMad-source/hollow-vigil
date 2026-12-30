@@ -65,8 +65,30 @@
     if (rc) {
       rightTop = Math.round((rc.top - fr.top) / scale);
       gapRight = Math.round((rc.left - fr.left) / scale);
-      window.__padTop = rightTop;
     }
+    // Player 2's pad stacks above Player 1's pads in landscape co-op: prompts
+    // must clear it as well. In portrait it sits below the frame and is left
+    // out, so the prompts there still measure against Player 1's pads.
+    if (shown(document.getElementById('p2pad'))) {
+      const pl = shown(document.querySelector('#p2pad .p2left'));
+      if (pl) {
+        const top = Math.round((pl.top - fr.top) / scale);
+        if (top >= 0 && top < SCREEN_H) {
+          leftTop = leftTop > 0 ? Math.min(leftTop, top) : top;
+          gapLeft = Math.max(gapLeft, Math.round((pl.right - fr.left) / scale));
+        }
+      }
+      const pr = shown(document.querySelector('#p2pad .p2right'));
+      if (pr) {
+        const top = Math.round((pr.top - fr.top) / scale);
+        if (top >= 0 && top < SCREEN_H) {
+          rightTop = rightTop > 0 ? Math.min(rightTop, top) : top;
+          const gl = Math.round((pr.left - fr.left) / scale);
+          gapRight = gapRight > 0 ? Math.min(gapRight, gl) : gl;
+        }
+      }
+    }
+    window.__padTop = rightTop;
   }
 
   measure();

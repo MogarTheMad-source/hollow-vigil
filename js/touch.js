@@ -76,8 +76,8 @@
 
   const bound = [];
 
-  function attach(el, name) {
-    const act = ACTION[name];
+  function attach(el, name, table) {
+    const act = (table || ACTION)[name];
     if (!el || !act || !el.addEventListener) return;
     const fingers = new Set();
 
@@ -124,6 +124,65 @@
   // menus
   attach(byId('btn-menu'), 'menu');
   attach(byId('btn-pause'), 'pause');
+
+  // ---- Player 2 on the same phone: move, jump and attack
+  // These write Player 2's own key bindings (js/keymap.js), so the co-op
+  // input readers take them just like a second keyboard.
+  function bindOf2(action, fallback) {
+    const b = window.__keys && window.__keys.binds2;
+    return (b && b[action]) || fallback;
+  }
+  const ACTION2 = {
+    left: {
+      down: () => { keys[bindOf2('left', 'ArrowLeft')] = true; },
+      up: () => { keys[bindOf2('left', 'ArrowLeft')] = false; }
+    },
+    right: {
+      down: () => { keys[bindOf2('right', 'ArrowRight')] = true; },
+      up: () => { keys[bindOf2('right', 'ArrowRight')] = false; }
+    },
+    jump: {
+      down: () => {
+        const k = bindOf2('jump', 'ArrowUp');
+        keys[k] = true;
+        just[k] = true;
+      },
+      up: () => { keys[bindOf2('jump', 'ArrowUp')] = false; }
+    },
+    attack: {
+      down: () => {
+        const k = bindOf2('light', 'Period');
+        just[k] = true;
+        keys[k] = true;
+      },
+      up: () => { keys[bindOf2('light', 'Period')] = false; }
+    }
+  };
+  attach(byId('btn-p2-left'), 'left', ACTION2);
+  attach(byId('btn-p2-right'), 'right', ACTION2);
+  attach(byId('btn-p2-jump'), 'jump', ACTION2);
+  attach(byId('btn-p2-attack'), 'attack', ACTION2);
+
+  // Player 2's buttons show only in same-phone co-op during play
+  function p2SamePhone() {
+    const g = (typeof GAME !== 'undefined') ? GAME : null;
+    if (!g || !g.p2 || g.mode !== 'play') return false;
+    const c = window.__coop;
+    if (c && (c.role === 'host' || c.role === 'guest')) return false;
+    if (window.__pad2 && window.__pad2.connected) return false;
+    return true;
+  }
+  function syncP2Pad() {
+    const on = p2SamePhone();
+    if (body.classList.contains('hv-p2on') === on) return;
+    if (on) body.classList.add('hv-p2on');
+    else body.classList.remove('hv-p2on');
+  }
+  const baseUpdateTouch = update;
+  update = function (dt) {
+    syncP2Pad();
+    return baseUpdateTouch(dt);
+  };
 
   const spellBtn = byId('btn-spell');
   if (spellBtn && spellBtn.addEventListener) {

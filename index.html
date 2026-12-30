@@ -179,6 +179,94 @@
   }
   .pad button.primary.pressed { background: rgba(255, 216, 132, 0.9); }
 
+  /* ---------- Player 2 thumb pad: same-phone co-op ---------- */
+  /* One row of four buttons in Player 2's blue. In landscape it stacks above
+     Player 1's pads; in portrait it sits in the empty band under the game,
+     so it never covers Player 1's controls or the middle of the action. */
+  #p2pad {
+    position: fixed;
+    inset: auto;
+    z-index: 13;
+    display: none;
+    --p2btn: clamp(48px, 14vmin, 64px);
+  }
+  body.has-touch[data-mode="play"].hv-p2on #p2pad { display: block; }
+  body.hv-arm-open #p2pad { display: none !important; }
+  #p2pad .p2cluster {
+    position: absolute;
+    display: grid;
+    grid-auto-flow: column;
+    gap: calc(var(--gap) * 0.9);
+    align-items: end;
+    pointer-events: none;
+    touch-action: none;
+  }
+  #p2pad .p2cluster::before {
+    content: 'P2';
+    position: absolute;
+    left: 0;
+    top: -15px;
+    font-size: 10px;
+    font-weight: bold;
+    letter-spacing: 1px;
+    color: rgba(168, 236, 255, 0.78);
+    pointer-events: none;
+  }
+  #p2pad button {
+    width: var(--p2btn);
+    height: var(--p2btn);
+    font-size: calc(var(--p2btn) * 0.2);
+    border-color: rgba(168, 236, 255, 0.42);
+    background: rgba(8, 22, 30, var(--pad-alpha));
+    color: #d8f5ff;
+  }
+  #p2pad button.arrow { font-size: calc(var(--p2btn) * 0.38); }
+  #p2pad button.primary {
+    border-color: rgba(168, 236, 255, 0.85);
+    background: rgba(18, 48, 62, var(--pad-alpha));
+    color: #e6fbff;
+    font-size: calc(var(--p2btn) * 0.22);
+  }
+  #p2pad button.pressed {
+    background: rgba(168, 236, 255, 0.62);
+    border-color: rgba(230, 251, 255, 0.95);
+    color: #0a161c;
+  }
+  #p2pad button.primary.pressed { background: rgba(200, 246, 255, 0.9); }
+
+  @media (orientation: landscape) {
+    #p2pad {
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: min(100vw, calc(100dvh * 16 / 9));
+      height: min(100dvh, calc(100vw * 9 / 16));
+    }
+    #p2pad .p2cluster {
+      bottom: calc(var(--edge) + var(--pad-lift) + var(--btn) * 2 + var(--gap) * 0.9 + 8px);
+    }
+    #p2pad .p2left { left: max(12px, env(safe-area-inset-left)); }
+    #p2pad .p2right { right: max(12px, env(safe-area-inset-right)); }
+  }
+  @media (orientation: portrait) {
+    #p2pad {
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding: 0 max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+      --p2btn: clamp(54px, 15vw, 76px);
+    }
+    body.has-touch[data-mode="play"].hv-p2on #p2pad {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+    }
+    #p2pad .p2cluster {
+      position: relative;
+      gap: calc(var(--gap) * 1.15);
+    }
+  }
+
   .hud-btn {
     position: absolute;
     top: var(--top);
@@ -298,6 +386,17 @@
 
     <button id="install" type="button" aria-label="Install Hollow Vigil">&#8681; INSTALL</button>
     <div id="hint" role="button" tabindex="0">Install: tap Share, then &#8220;Add to Home Screen&#8221;</div>
+  </div>
+
+  <div class="pad" id="p2pad" aria-hidden="true">
+    <div class="p2cluster p2left">
+      <button class="arrow" id="btn-p2-left" aria-label="Player 2 move left">&#9664;</button>
+      <button class="arrow" id="btn-p2-right" aria-label="Player 2 move right">&#9654;</button>
+    </div>
+    <div class="p2cluster p2right">
+      <button id="btn-p2-jump" aria-label="Player 2 jump">JUMP</button>
+      <button class="primary" id="btn-p2-attack" aria-label="Player 2 attack">ATTACK</button>
+    </div>
   </div>
 
   <div id="rotate">&#8635; rotate to landscape</div>

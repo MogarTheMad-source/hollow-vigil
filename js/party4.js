@@ -360,7 +360,9 @@
     game[slot(who)] = p;
     // the difficulty of a party is set once for the party, never once per knight
     scaleForParty(game, who);
-    banner(p.name + ' JOINS', 'THEIR OWN PACK  ·  THEIR OWN HEALTH  ·  THEIR OWN MENU', COLORS[who]);
+    banner(p.name + ' JOINS', (typeof TOUCH_UI !== 'undefined' && TOUCH_UI && who === 2)
+      ? 'BLUE P2 BUTTONS: MOVE \u00b7 JUMP \u00b7 ATTACK \u00b7 THEIR OWN PACK'
+      : 'THEIR OWN PACK  \u00b7  THEIR OWN HEALTH  \u00b7  THEIR OWN MENU', COLORS[who]);
     say('level');
     applyStats(game, p);
     p.hp = p.maxHp;

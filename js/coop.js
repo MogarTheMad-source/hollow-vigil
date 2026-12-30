@@ -230,7 +230,10 @@
     panel.innerHTML =
       '<div id="coop-box">' +
       '<h2>CO-OP</h2>' +
-      '<p>Two players, one adventure. On this computer: one player on the keyboard, one on a second Xbox pad, or two key sets. Over the internet: type the same password on both devices.</p>' +
+      '<p>Two players, one adventure. ' + ((typeof TOUCH_UI !== 'undefined' && TOUCH_UI)
+        ? 'On this phone: Player 1 uses the first pad of buttons and Player 2 gets their own blue P2 buttons.'
+        : 'On this computer: one player on the keyboard, one on a second Xbox pad, or two key sets.') +
+      ' Over the internet: type the same password on both devices.</p>' +
       '<input id="coop-name" type="text" maxlength="18" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="player 2 knight name" />' +
       '<input id="coop-pass" type="text" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="password (internet play)" />' +
       '<div id="coop-row">' +
@@ -555,7 +558,9 @@
     setWorld(worldNg());
     if (!p2) makeP2(GAME, GAME.player.x + 24, GAME.player.y);
     GAME.mode = 'play';
-    banner('PLAYER 2 JOINS', 'PAD 2 OR ARROWS + , . / ; \'  ·  FRIENDS ARE NEVER HIT', '#a8ecff');
+    banner('PLAYER 2 JOINS', (typeof TOUCH_UI !== 'undefined' && TOUCH_UI)
+      ? 'BLUE P2 BUTTONS: MOVE \u00b7 JUMP \u00b7 ATTACK \u00b7 FRIENDS ARE NEVER HIT'
+      : 'PAD 2 OR ARROWS + , . / ; \'  \u00b7  FRIENDS ARE NEVER HIT', '#a8ecff');
     say('level');
   }
 
