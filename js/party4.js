@@ -988,7 +988,8 @@
     for (const w of [2, 3, 4]) if (g[slot(w)]) extras.push(w);
     if (!extras.length) return;
     const bossOn = !!(g.boss && !g.boss.dead && g.boss.state !== 'intro');
-    let y = (TOUCH_UI ? 76 : 72) + (bossOn ? 54 : 0);
+    // on a touch screen the HUD row shifts Player 1's vitals down (touchhud.js)
+    let y = (TOUCH_UI ? 34 + (window.__hudShift ? window.__hudShift.extra : 0) + 76 : 76) + (bossOn ? 54 : 0);
     for (const w of extras) {
       const p = g[slot(w)];
       rect(8, y, 210, 28, 'rgba(8,10,14,0.76)');

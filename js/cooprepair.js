@@ -24,6 +24,14 @@
   const TAB_LABEL = { weapon: 'WEAPONS', armor: 'ARMOR', relic: 'RELICS', key: 'KEYS' };
   const COLOR = { 1: '#e8bd63', 2: '#a8ecff', 3: '#8fe0a8', 4: '#ff9a6a' };
   const ROWS = 10;
+  // the armaments panel drawn on the canvas: one geometry shared by the
+  // drawing and the click hit test, so a click always lands on what is shown
+  const PANEL_W = 310, PANEL_H = 232;
+  const PANEL_PAD_X = 8, TAB_Y = 30, TAB_W = 70, TAB_STEP = 74, TAB_H = 16;
+  const ROWS_Y = 70, ROW_H = 15, HIT_ROWS_Y = 68;
+  function panelBox(w) {
+    return { x: (w === 2 || w === 4) ? W - PANEL_W - 6 : 6, y: (w <= 2) ? 112 : 124, w: PANEL_W, h: PANEL_H };
+  }
 
   const errs = [];
   function fail(where, e) {
@@ -396,9 +404,13 @@
       let kind = m.tab;
       if (inp.click) {
         const c = inp.click;
-        if (c.y >= 52 && c.y <= 74 && c.x >= 316) {
-          const ti = Math.floor((c.x - 316) / 74);
-          if (ti >= 0 && ti < TABS.length) { m.tab = TABS[ti]; m.idx = 0; m.keyConfirm = 0; g.buildTab = m.tab; }
+        const box = panelBox(w);
+        const tx = c.x - (box.x + PANEL_PAD_X), ty = c.y - (box.y + TAB_Y);
+        if (ty >= 0 && ty <= TAB_H && tx >= 0) {
+          const ti = Math.floor(tx / TAB_STEP);
+          if (ti >= 0 && ti < TABS.length && (tx - ti * TAB_STEP) <= TAB_W) {
+            m.tab = TABS[ti]; m.idx = 0; m.keyConfirm = 0; g.buildTab = m.tab;
+          }
         }
       }
       kind = m.tab;
@@ -414,8 +426,10 @@
       g.buildScroll = m.scroll;
       if (inp.click) {
         const c = inp.click;
-        if (c.x >= 312 && c.x <= 612 && c.y >= 74 && c.y <= 274) {
-          const r = Math.floor((c.y - 74) / 20);
+        const box = panelBox(w);
+        const rx = c.x - (box.x + 4), ry = c.y - (box.y + HIT_ROWS_Y);
+        if (rx >= 0 && rx <= box.w - 8 && ry >= 0 && ry <= ROWS * ROW_H) {
+          const r = Math.floor(ry / ROW_H);
           const it = full[off + r];
           if (it) { m.idx = off + r; applyRow(g, q, kind, it); }
         }
@@ -504,7 +518,7 @@
     const m = q.ui || (q.ui = { tab: 'weapon', scroll: {}, keySel: 0, keyConfirm: 0, idx: 0 });
     const run = runOf(g, q) || {};
     const col = COLOR[w] || '#e8bd63';
-    const pw = 302, ph = 212;
+    const pw = PANEL_W, ph = PANEL_H;
     const kind = m.tab;
     const full = packList(g, q, kind);
     const idx = clamp(m.idx | 0, 0, Math.max(0, full.length - 1));
@@ -512,23 +526,24 @@
     rect(x, y, pw, ph, 'rgba(8,10,16,0.94)');
     rect(x, y, pw, 1, col);
     rect(x, y + ph - 1, pw, 1, 'rgba(0,0,0,0.7)');
-    text(String(q.name || ('PLAYER ' + w)).toUpperCase().slice(0, 16) + '  ·  ARMAMENTS', x + 8, y + 6, 7, col);
+    // name on its own line, current gear on the next: they never overlap
+    text(String(q.name || ('PLAYER ' + w)).toUpperCase().slice(0, 18) + '  ·  ARMAMENTS', x + PANEL_PAD_X, y + 6, 7, col);
     const eq = run.equipped || {};
     const sum = ((eq.weapon && eq.weapon.name) || 'NO WEAPON') + ' · ' + ((eq.armor && eq.armor.name) || 'NO ARMOR');
-    text(String(sum).toUpperCase().slice(0, 30), x + pw - 8, y + 7, 5, '#8b93a6', 'right');
+    text(String(sum).toUpperCase().slice(0, 46), x + PANEL_PAD_X, y + 17, 5, '#8b93a6');
     for (let i = 0; i < TABS.length; i++) {
       const k = TABS[i];
-      const tx = x + 8 + i * 72, ty = y + 20, tw = 68, th = 14;
+      const tx = x + PANEL_PAD_X + i * TAB_STEP, ty = y + TAB_Y, tw = TAB_W, th = TAB_H;
       const on = k === kind;
       rect(tx, ty, tw, th, on ? 'rgba(232,189,99,0.22)' : 'rgba(255,255,255,0.04)');
       if (on) rect(tx, ty + th - 1, tw, 1, col);
-      text(TAB_LABEL[k], tx + tw / 2, ty + 5, 5, on ? col : '#7c8598', 'center');
+      text(TAB_LABEL[k], tx + tw / 2, ty + 5, 6, on ? col : '#7c8598', 'center');
     }
-    if (!full.length) text('NOTHING IN THIS TAB', x + pw / 2, y + 86, 6, '#5f6879', 'center');
+    if (!full.length) text('NOTHING IN THIS TAB', x + pw / 2, y + 116, 6, '#5f6879', 'center');
     for (let r = 0; r < ROWS; r++) {
       const it = full[off + r];
       if (!it) break;
-      const ry = y + 40 + r * 15;
+      const ry = y + ROWS_Y + r * ROW_H;
       const here = (off + r) === idx;
       if (here) {
         rect(x + 6, ry - 2, pw - 12, 14, 'rgba(232,189,99,0.14)');
@@ -536,12 +551,13 @@
       }
       const equipped = isEquipped(run, it);
       text(String(off + r + 1), x + 12, ry, 5, '#5f6879');
-      text(String(it.name || it.shortName || '?').toUpperCase().slice(0, 28), x + 24, ry, 6, equipped ? col : '#c3cad8');
+      text(String(it.name || it.shortName || '?').toUpperCase().slice(0, 30), x + 24, ry, 6, equipped ? col : '#c3cad8');
       if (equipped) text('EQUIPPED', x + pw - 10, ry, 5, col, 'right');
     }
-    const hint = w === 1 ? 'TAB / ESC CLOSE · LEFT / RIGHT TAB · UP / DOWN ROW · ENTER EQUIP'
-      : w === 2 ? 'NUMPAD0 CLOSE · LEFT / RIGHT TAB · PERIOD / SLASH ROW · BACKSLASH EQUIP'
-        : 'VIEW CLOSE · D-PAD ROW · A EQUIP';
+    // the bitmap font is 6 px a letter: keep each hint inside the 310 px panel
+    const hint = w === 1 ? 'CLICK A ROW · ENTER EQUIP · TAB / ESC CLOSE'
+      : w === 2 ? 'NUMPAD0 CLOSE · BACKSLASH EQUIP'
+        : 'VIEW CLOSE · A EQUIP';
     text(hint, x + pw / 2, y + ph - 13, 5, '#5f6879', 'center');
   }
 
@@ -552,9 +568,221 @@
     if (ks.length >= live.length) rect(0, 0, W, H, 'rgba(4,5,9,0.72)');
     for (const q of ks) {
       const w = whoOf(g, q);
-      const x = (w === 2 || w === 4) ? W - 308 : 6;
-      const y = (w <= 2) ? 120 : 132;
-      drawPanel(g, q, w, x, y);
+      const box = panelBox(w);
+      drawPanel(g, q, w, box.x, box.y);
+    }
+  }
+
+  // ================================================================ touch menus
+  // On a phone the canvas panel is tiny and the thumb pad sits on top of it.
+  // There the armaments menu is a real page panel over the whole screen: big
+  // tabs, big rows, a scrollable list and its own CLOSE button. The thumb pad
+  // and the HUD buttons hide while it is open. Each open knight gets a panel
+  // of its own, and a tap on a panel changes only that knight's pack.
+  const TOUCH = (typeof TOUCH_UI !== 'undefined' && TOUCH_UI);
+  let armRoot = null;
+  let armShown = false;
+  const armState = {};
+
+  function armEsc(s) {
+    return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  }
+
+  function armBuild() {
+    if (armRoot || typeof document === 'undefined' || !document.body) return;
+    const style = document.createElement('style');
+    style.textContent =
+      '#hv-arm{position:fixed;inset:0;z-index:40;display:none;flex-direction:column;gap:8px;' +
+      'padding:max(8px,env(safe-area-inset-top)) 8px max(8px,env(safe-area-inset-bottom));' +
+      'background:rgba(4,6,10,0.96);overflow:hidden;box-sizing:border-box;' +
+      'font-family:"Courier New",monospace;color:#c3cad8}' +
+      '#hv-arm.show{display:flex}' +
+      'body.hv-arm-open .pad,body.hv-arm-open .hud-btn{display:none !important}' +
+      '#hv-arm-panels{display:flex;flex-direction:column;gap:8px;flex:1 1 auto;min-height:0;' +
+      'align-items:stretch;justify-content:flex-start;width:100%;overflow-y:auto;' +
+      '-webkit-overflow-scrolling:touch;touch-action:pan-y}' +
+      '@media (min-width:700px){#hv-arm-panels{flex-direction:row;align-items:stretch;justify-content:center}}' +
+      '.hv-arm{display:flex;flex-direction:column;flex:0 1 auto;min-height:0;width:100%;max-width:520px;' +
+      'margin:0 auto;background:#0b0f16;border:1px solid #2a3446;border-radius:12px;padding:10px;box-sizing:border-box}' +
+      '@media (min-width:700px){.hv-arm{flex:1 1 0;max-width:520px;margin:0;width:auto}}' +
+      '.hv-arm-top{display:flex;align-items:center;gap:8px;flex:0 0 auto}' +
+      '.hv-arm-name{flex:1 1 auto;min-width:0;font-size:15px;font-weight:bold;letter-spacing:1px;' +
+      'overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+      '.hv-arm-close{flex:0 0 auto;min-height:44px;min-width:76px;padding:0 12px;border-radius:10px;' +
+      'border:1px solid #3a465c;background:#151b26;color:#dfe6f5;font:bold 13px "Courier New",monospace;' +
+      'letter-spacing:1px;cursor:pointer;touch-action:manipulation}' +
+      '.hv-arm-close:active{transform:scale(0.96)}' +
+      '.hv-arm-sum{margin:4px 0 8px;font-size:12px;color:#8b93a6;overflow:hidden;text-overflow:ellipsis;' +
+      'white-space:nowrap;flex:0 0 auto}' +
+      '.hv-arm-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:8px;flex:0 0 auto}' +
+      '.hv-arm-tab{min-height:44px;padding:0 2px;border-radius:9px;border:1px solid #2a3446;background:#151b26;' +
+      'color:#9aa3b2;font:bold 12px "Courier New",monospace;cursor:pointer;touch-action:manipulation}' +
+      '.hv-arm-row{display:flex;align-items:center;gap:8px;flex:0 0 auto;width:100%;min-height:48px;' +
+      'padding:6px 10px;border-radius:9px;border:1px solid #1f2836;background:#10151f;color:#dfe6f5;' +
+      'font:bold 14px "Courier New",monospace;text-align:left;cursor:pointer;touch-action:manipulation}' +
+      '.hv-arm-row.on{background:rgba(232,189,99,0.14)}' +
+      '.hv-arm-row .num{color:#6f7a90;font-size:12px;min-width:18px}' +
+      '.hv-arm-row .nm{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+      '.hv-arm-row .eq{flex:0 0 auto;font-size:11px;color:#e8bd63}' +
+      '.hv-arm-list{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;' +
+      'touch-action:pan-y;display:flex;flex-direction:column;gap:5px;padding-right:2px}' +
+      '.hv-arm-empty{padding:16px 0;text-align:center;font-size:13px;color:#7c8598}' +
+      '.hv-arm-hint{flex:0 0 auto;margin-top:8px;text-align:center;font-size:11px;line-height:1.35;color:#7b8497}';
+    document.head.appendChild(style);
+    armRoot = document.createElement('div');
+    armRoot.id = 'hv-arm';
+    armRoot.innerHTML = '<div id="hv-arm-panels"></div>';
+    document.body.appendChild(armRoot);
+    // A tap on the MENU button opens this panel under the same finger. The
+    // release must not press whatever the panel draws there (CLOSE sits right
+    // under MENU on a landscape phone), so a click only counts after a press
+    // that started on the panel itself.
+    armRoot.addEventListener('pointerdown', () => { armArmed = true; }, true);
+    armRoot.addEventListener('pointercancel', () => { armArmed = false; }, true);
+    armRoot.addEventListener('click', armClick);
+  }
+
+  function armHtml(w, tab, full, idx, run, col) {
+    const q = GAME && GAME[SLOT[w]];
+    const title = String((q && q.name) || ('PLAYER ' + w)).toUpperCase().slice(0, 18) + ' · ARMAMENTS';
+    const eq = run.equipped || {};
+    const sum = ((eq.weapon && eq.weapon.name) || 'NO WEAPON') + ' · ' + ((eq.armor && eq.armor.name) || 'NO ARMOR');
+    let h = '<div class="hv-arm-top">' +
+      '<div class="hv-arm-name" style="color:' + col + '">' + armEsc(title) + '</div>' +
+      '<button type="button" class="hv-arm-close" data-hv="close" data-who="' + w + '">CLOSE</button></div>' +
+      '<div class="hv-arm-sum">' + armEsc(sum) + '</div>' +
+      '<div class="hv-arm-tabs">';
+    for (const k of TABS) {
+      const on = k === tab;
+      h += '<button type="button" class="hv-arm-tab' + (on ? ' on' : '') + '" data-hv="tab" data-tab="' + k +
+        '" data-who="' + w + '"' + (on ? ' style="color:' + col + ';border-color:' + col + '"' : '') +
+        '>' + TAB_LABEL[k] + '</button>';
+    }
+    h += '</div><div class="hv-arm-list" data-tab="' + tab + '">';
+    if (!full.length) h += '<div class="hv-arm-empty">NOTHING IN THIS TAB</div>';
+    for (let r = 0; r < full.length; r++) {
+      const it = full[r];
+      const on = r === idx;
+      const worn = isEquipped(run, it);
+      h += '<button type="button" class="hv-arm-row' + (on ? ' on' : '') + '" data-hv="row" data-row="' + r +
+        '" data-who="' + w + '"' + (on ? ' style="border-color:' + col + '"' : '') + '>' +
+        '<span class="num">' + (r + 1) + '</span>' +
+        '<span class="nm"' + (worn ? ' style="color:' + col + '"' : '') + '>' +
+        armEsc(String(it.name || it.shortName || '?').toUpperCase()) + '</span>' +
+        (worn ? '<span class="eq">EQUIPPED</span>' : '') + '</button>';
+    }
+    const hint = 'TAP A ROW TO EQUIP' + (full.length > 5 ? '  ·  SCROLL FOR MORE' : '') + '  ·  TAP CLOSE WHEN DONE';
+    h += '</div><div class="hv-arm-hint">' + hint + '</div>';
+    return h;
+  }
+
+  function armShow(g, q, w) {
+    const m = q.ui || (q.ui = { tab: 'weapon', scroll: {}, keySel: 0, keyConfirm: 0, idx: 0 });
+    const tab = TABS.indexOf(m.tab) >= 0 ? m.tab : 'weapon';
+    const run = runOf(g, q) || {};
+    const col = COLOR[w] || '#e8bd63';
+    const full = packList(g, q, tab);
+    const idx = clamp(m.idx | 0, 0, Math.max(0, full.length - 1));
+    const st = armState[w] || (armState[w] = { sig: '', el: null });
+    const panels = document.getElementById('hv-arm-panels');
+    if (!panels) return;
+    if (!st.el) { st.el = document.createElement('div'); st.el.className = 'hv-arm'; st.el.dataset.who = String(w); st.sig = ''; }
+    if (st.el.parentNode !== panels) panels.appendChild(st.el);
+    let sig = w + '|' + tab + '|' + idx + '|' + String(q.name || '') + '|' + full.length;
+    for (const it of full) sig += '|' + (it.uid || it.name || '') + (isEquipped(run, it) ? '1' : '0');
+    const eq = run.equipped || {};
+    sig += '|' + ((eq.weapon && eq.weapon.name) || '') + '|' + ((eq.armor && eq.armor.name) || '');
+    if (sig === st.sig) return;
+    let keep = 0;
+    const old = st.el.querySelector ? st.el.querySelector('.hv-arm-list') : null;
+    if (old && old.getAttribute && old.getAttribute('data-tab') === tab) keep = old.scrollTop || 0;
+    st.el.innerHTML = armHtml(w, tab, full, idx, run, col);
+    const nl = st.el.querySelector ? st.el.querySelector('.hv-arm-list') : null;
+    if (nl) nl.scrollTop = keep;
+    st.sig = sig;
+  }
+
+  let armArmed = false;
+  function armClick(e) {
+    if (!armArmed) return;
+    armArmed = false;
+    const g = GAME;
+    if (!g) return;
+    const t = e && e.target;
+    const hit = t && t.closest ? t.closest('[data-hv]') : null;
+    if (!hit) return;
+    if (e.cancelable) e.preventDefault();
+    const w = parseInt(hit.getAttribute('data-who'), 10) || 0;
+    const act = hit.getAttribute('data-hv');
+    const q = w ? g[SLOT[w]] : null;
+    if (!q || !q.menu) return;
+    const m = q.ui || (q.ui = { tab: 'weapon', scroll: {}, keySel: 0, keyConfirm: 0, idx: 0 });
+    const P = Party();
+    const prevWho = P ? P.menuWho : 0;
+    if (P && P.setMenuWho) P.setMenuWho(w);
+    const gb = g.buildTab, gs = g.buildScroll, gk = g.buildKeySel, gc = g.buildKeyConfirm;
+    try {
+      if (act === 'close') { closeMenuOf(g, q); say('miss'); return; }
+      if (act === 'tab') {
+        const k = hit.getAttribute('data-tab');
+        if (TABS.indexOf(k) >= 0 && m.tab !== k) { m.tab = k; m.idx = 0; m.keyConfirm = 0; g.buildKeyConfirm = 0; say('swing'); }
+        return;
+      }
+      if (act === 'row') {
+        const r = parseInt(hit.getAttribute('data-row'), 10) || 0;
+        const kind = TABS.indexOf(m.tab) >= 0 ? m.tab : 'weapon';
+        const full = packList(g, q, kind);
+        const it = full[r];
+        if (!it) return;
+        m.idx = r;
+        g.buildTab = kind; g.buildKeySel = m.keySel || 0; g.buildKeyConfirm = m.keyConfirm || 0;
+        applyRow(g, q, kind, it);
+        m.keySel = g.buildKeySel || m.keySel;
+        m.keyConfirm = g.buildKeyConfirm || 0;
+      }
+    } catch (err) { fail('touchMenu', err); }
+    finally {
+      g.buildTab = gb; g.buildScroll = gs; g.buildKeySel = gk; g.buildKeyConfirm = gc;
+      if (P && P.setMenuWho) P.setMenuWho(prevWho);
+    }
+  }
+
+  function armHide() {
+    if (!armShown) return;
+    armShown = false;
+    try { if (armRoot) armRoot.classList.remove('show'); } catch (_) {}
+    try { document.body.classList.remove('hv-arm-open'); } catch (_) {}
+    for (const w of [1, 2, 3, 4]) {
+      const st = armState[w];
+      if (!st) continue;
+      if (st.el && st.el.parentNode) st.el.parentNode.removeChild(st.el);
+      st.el = null; st.sig = '';
+    }
+  }
+
+  function touchArm(g) {
+    if (!g || !g.level || !g.player || g.mode !== 'play' || isGuest() || !coop(g)) { armHide(); return; }
+    const ks = knights(g).filter(q => q && q.menu && !q.dead);
+    if (!ks.length) { armHide(); return; }
+    armBuild();
+    if (!armRoot) return;
+    const seen = {};
+    for (const q of ks) {
+      const w = whoOf(g, q);
+      if (!w || w > 4) continue;
+      seen[w] = true;
+      armShow(g, q, w);
+    }
+    for (const w of [1, 2, 3, 4]) {
+      const st = armState[w];
+      if (st && st.el && !seen[w]) {
+        if (st.el.parentNode) st.el.parentNode.removeChild(st.el);
+        st.el = null; st.sig = '';
+      }
+    }
+    if (!armShown) {
+      armShown = true;
+      try { armRoot.classList.add('show'); document.body.classList.add('hv-arm-open'); } catch (_) {}
     }
   }
 
@@ -703,8 +931,11 @@
     baseRender();
     try {
       const g = GAME;
+      if (TOUCH) touchArm(g);
       if (!g || !g.level || !g.player) return;
-      if (g.mode === 'play' && !isGuest() && coop(g) && anyMenu(g)) drawMenus(g);
+      if (g.mode === 'play' && !isGuest() && coop(g) && anyMenu(g)) {
+        if (!TOUCH) drawMenus(g);
+      }
       if (g.mode === 'dead' && !isGuest() && knights(g).length > 1) {
         text('ANY KNIGHT: ENTER / PAD A TO RISE', W / 2, 330, 6, '#8b93a6', 'center');
       }

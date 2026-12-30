@@ -162,42 +162,60 @@
 
     const style = document.createElement('style');
     style.textContent =
-      '#coop-btn{position:absolute;z-index:20;top:10px;right:10px;height:30px;padding:0 12px;' +
-      'font:bold 11px "Courier New",monospace;letter-spacing:1px;color:#a8ecff;' +
-      'background:rgba(10,26,40,0.82);border:1px solid rgba(168,236,255,0.5);border-radius:9px;' +
+      '#coop-btn{position:absolute;z-index:20;top:8px;right:8px;min-height:38px;padding:0 14px;' +
+      'font:bold 12px "Courier New",monospace;letter-spacing:1px;color:#a8ecff;' +
+      'background:rgba(10,26,40,0.86);border:1px solid rgba(168,236,255,0.6);border-radius:10px;' +
       'display:none;cursor:pointer;touch-action:manipulation}' +
       'body[data-mode="title"] #coop-btn{display:block}' +
       '#coop-btn:active{transform:scale(0.96)}' +
-      '#coop-panel{position:absolute;inset:0;z-index:30;display:none;align-items:center;' +
-      'justify-content:center;background:rgba(4,6,10,0.88)}' +
+      // The panel covers the whole screen, not the short game frame, so it
+      // fits a phone held upright as well as one on its side.
+      '#coop-panel{position:fixed;inset:0;z-index:60;display:none;align-items:center;' +
+      'justify-content:center;padding:10px;box-sizing:border-box;background:rgba(4,6,10,0.9);' +
+      'overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}' +
       '#coop-panel.show{display:flex}' +
-      '#coop-box{width:min(430px,88%);padding:18px;background:#0b0f16;border:1px solid #2a3446;' +
-      'border-radius:12px;font:bold 12px "Courier New",monospace;color:#c3cad8}' +
-      '#coop-box h2{margin:0 0 6px;font-size:18px;color:#a8ecff;letter-spacing:2px}' +
-      '#coop-box p{margin:0 0 10px;font-size:11px;line-height:1.5;color:#8b93a6}' +
-      '#coop-pass{width:100%;box-sizing:border-box;padding:10px;margin-bottom:10px;' +
-      'font:bold 14px "Courier New",monospace;color:#e8edf7;background:#060a10;' +
-      'border:1px solid #2a3446;border-radius:8px;letter-spacing:2px}' +
+      '#coop-box{width:min(430px,100%);max-height:100%;overflow-y:auto;-webkit-overflow-scrolling:touch;' +
+      'box-sizing:border-box;padding:14px 16px;background:#0b0f16;border:1px solid #2a3446;' +
+      'border-radius:12px;font:bold 13px "Courier New",monospace;color:#c3cad8}' +
+      '#coop-box h2{margin:0 0 6px;font-size:19px;color:#a8ecff;letter-spacing:2px}' +
+      '#coop-box p{margin:0 0 10px;font-size:12px;line-height:1.45;color:#9aa3b6}' +
+      '#coop-name,#coop-pass{width:100%;box-sizing:border-box;min-height:46px;padding:10px 12px;' +
+      'margin-bottom:8px;font:bold 16px "Courier New",monospace;color:#e8edf7;background:#060a10;' +
+      'border:1px solid #2a3446;border-radius:8px;letter-spacing:1px}' +
+      '#coop-name::placeholder,#coop-pass::placeholder{color:#6f7a90;font-size:13px;letter-spacing:0}' +
       '#coop-row{display:flex;gap:8px;flex-wrap:wrap}' +
-      '#coop-row button{flex:1;padding:10px 0;font:bold 12px "Courier New",monospace;' +
-      'letter-spacing:1px;border-radius:8px;cursor:pointer;touch-action:manipulation}' +
+      '#coop-row button{flex:1 1 44%;min-height:48px;padding:8px 4px;font:bold 14px "Courier New",monospace;' +
+      'letter-spacing:1px;border-radius:10px;cursor:pointer;touch-action:manipulation}' +
       '#coop-local{color:#0a1a12;background:#e8bd63;border:1px solid #e8bd63}' +
       '#coop-host{color:#0a1a12;background:#7fd2a0;border:1px solid #7fd2a0}' +
       '#coop-join{color:#0a1620;background:#a8ecff;border:1px solid #a8ecff}' +
       '#coop-close{color:#c3cad8;background:#151b26;border:1px solid #2a3446}' +
-      '#coop-status{margin-top:12px;min-height:16px;font-size:11px;color:#e8bd63;line-height:1.4}' +
+      '#coop-status{margin-top:10px;min-height:16px;font-size:12px;color:#e8bd63;line-height:1.4}' +
       '#coop-pads{display:flex;gap:8px;margin-top:8px}' +
-      '#coop-pads button{flex:1;padding:8px 0;font:bold 10px "Courier New",monospace;' +
-      'border-radius:8px;cursor:pointer;color:#c3cad8;background:#151b26;border:1px solid #2a3446}' +
+      '#coop-pads button{flex:1;min-height:46px;padding:8px 0;font:bold 12px "Courier New",monospace;' +
+      'letter-spacing:1px;border-radius:10px;cursor:pointer;color:#c3cad8;background:#151b26;' +
+      'border:1px solid #2a3446;touch-action:manipulation}' +
       '#coop-toast{position:absolute;z-index:26;left:50%;top:6px;transform:translateX(-50%);' +
-      'max-width:84%;padding:6px 12px;display:none;text-align:center;font:bold 10px "Courier New",monospace;' +
+      'max-width:88%;padding:8px 12px;display:none;text-align:center;font:bold 11px "Courier New",monospace;' +
       'letter-spacing:1px;line-height:1.35;color:#a8ecff;background:rgba(6,10,16,0.92);' +
       'border:1px solid rgba(168,236,255,0.45);border-radius:8px;pointer-events:none}' +
       '#coop-toast.show{display:block}' +
       '#coop-toast.bad{color:#ff9a6a;border-color:rgba(255,154,106,0.55)}' +
       '#coop-box button.focus{outline:2px solid #e8bd63;outline-offset:1px}' +
       '#coop-box input:focus{outline:2px solid #a8ecff;outline-offset:1px}' +
-      '#coop-box button:focus{outline:2px solid #e8bd63;outline-offset:1px}';
+      '#coop-box button:focus{outline:2px solid #e8bd63;outline-offset:1px}' +
+      // a phone on its side is short: the same controls, a little closer
+      // together, so the whole panel fits without scrolling
+      '@media (max-height:520px){' +
+      '#coop-box{padding:10px 14px}' +
+      '#coop-box h2{margin:0 0 4px;font-size:17px}' +
+      '#coop-box p{margin:0 0 6px;font-size:11px;line-height:1.35}' +
+      '#coop-name,#coop-pass{min-height:44px;padding:8px 10px;margin-bottom:6px}' +
+      '#coop-row button{min-height:44px;font-size:13px}' +
+      '#coop-pads{margin-top:6px}' +
+      '#coop-pads button{min-height:42px;padding:6px 0}' +
+      '#coop-status{margin-top:6px}' +
+      '}';
     document.head.appendChild(style);
 
     const btn = document.createElement('button');
@@ -1352,7 +1370,9 @@
     if (role === 'guest') {
       if (!other) return;
       const bossOn = !!(g.boss && !g.boss.dead && g.boss.state !== 'intro');
-      const gy = (TOUCH_UI ? 76 : 72) + (bossOn ? 54 : 0);
+      // on a touch screen the HUD row shifts the vitals down (js/touchhud.js):
+      // the second plate starts right under them, never on top of them
+      const gy = (TOUCH_UI ? 34 + (window.__hudShift ? window.__hudShift.extra : 0) + 76 : 72) + (bossOn ? 54 : 0);
       rect(8, gy, 240, 34, 'rgba(8,10,14,0.78)');
       rect(8, gy, 240, 1, 'rgba(232,189,99,0.45)');
       text(String(other.name || 'PLAYER 1').toUpperCase(), 16, gy + 5, 6, '#e8bd63');
@@ -1367,7 +1387,7 @@
     if (!p2 || (role !== 'local' && role !== 'host')) return;
     // the arcade boss plate owns the band under the vitals: step below it
     const bossOn = !!(g.boss && !g.boss.dead && g.boss.state !== 'intro');
-    const y = (TOUCH_UI ? 76 : 72) + (bossOn ? 54 : 0);
+    const y = (TOUCH_UI ? 34 + (window.__hudShift ? window.__hudShift.extra : 0) + 76 : 72) + (bossOn ? 54 : 0);
     rect(8, y, 240, 34, 'rgba(8,10,14,0.78)');
     rect(8, y, 240, 1, 'rgba(168,236,255,0.45)');
     text('PLAYER 2', 16, y + 5, 6, '#a8ecff');

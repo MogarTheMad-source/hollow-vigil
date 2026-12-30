@@ -41,6 +41,7 @@
   }
 
   function measure() {
+    leftTop = 0; rightTop = 0;
     const fr = frameBox();
     if (!fr || !fr.width) return;
     const scale = fr.width / W;                       // screen pixels per game pixel
@@ -104,6 +105,14 @@
     get promptY() {
       const top = leftTop > 0 ? leftTop : rightTop;
       return top > 0 ? Math.max(120, top - 26) : SCREEN_H - 50;
+    },
+    // a wide prompt must clear both thumb pads: it sits above the higher one
+    get promptTop() {
+      const tops = [];
+      if (leftTop > 0) tops.push(leftTop);
+      if (rightTop > 0) tops.push(rightTop);
+      if (!tops.length) return SCREEN_H - 50;
+      return Math.max(110, Math.min.apply(null, tops) - 40);
     }
   };
 })();

@@ -760,122 +760,150 @@
     drawExit(g);
   };
 
+  // ---- the room prompt ------------------------------------------------------
+  // In co-op either knight can stand at the exit, a table or a chest, so the
+  // prompt is read for each living knight and an action prompt (one that names
+  // the key) wins over an idle line. On a phone the prompt becomes a large
+  // pill above the thumb buttons, and the keyboard's "E" says USE instead.
+  function promptAction(s) {
+    return /(^|\s|\u00b7)E(\s|\u00b7|$)/.test(String(s || ''));
+  }
+  function forKnight(g, q, fn) {
+    const real = g.player;
+    g.player = q;
+    try { return String(fn(g) || ''); } catch (e) { return ''; }
+    finally { g.player = real; }
+  }
+  function roomKnights(g) {
+    const P = window.__party;
+    if (P && P.all) {
+      try {
+        const list = P.all(g).filter(q => q && !q.dead);
+        if (list.length) return list;
+      } catch (e) { /* no party */ }
+    }
+    return g.player ? [g.player] : [];
+  }
+  function promptFor(g, fn) {
+    let first = '';
+    const list = roomKnights(g);
+    for (const q of list) {
+      const s = forKnight(g, q, fn);
+      if (!s) continue;
+      if (q === g.player || !first) first = s;
+      if (promptAction(s)) return s;
+    }
+    return first;
+  }
+  function roomPrompt(s, col, bar, bg, plain) {
+    const touch = (typeof TOUCH_UI !== 'undefined' && TOUCH_UI);
+    if (!touch) {
+      if (plain) { text(s, 14, H - 12, 7, col); return; }
+      const w = textWidth(s, 7) + 12;
+      rect(8, H - 50, w, 18, bg);
+      rect(8, H - 50, 2, 18, bar);
+      text(s, 14, H - 45, 7, col);
+      return;
+    }
+    let t = String(s);
+    if (promptAction(t)) t = t.replace(/(^|\s|\u00b7)E(\s|\u00b7|$)/, '$1USE$2');
+    const hs = window.__hudShift;
+    const baseY = (hs && hs.promptTop) ? hs.promptTop : H - 50;
+    // the game's font grows in whole steps: 14 = 2x, 21 = 3x
+    const fits = n => (t.length * 6 - 1) * n <= W - 32;
+    const sc = fits(3) ? 3 : fits(2) ? 2 : 1;
+    const size = sc * 7;
+    const tw = textWidth(t, size);
+    const ph = size + 12;
+    const pw = Math.round(tw + 24);
+    const px = Math.round((W - pw) / 2);
+    rect(px, baseY, pw, ph, 'rgba(6,8,14,0.92)');
+    rect(px, baseY, 3, ph, bar);
+    rect(px, baseY, pw, 1, bar);
+    rect(px, baseY + ph - 1, pw, 1, 'rgba(0,0,0,0.7)');
+    text(t, W / 2, baseY + 6, size, col, 'center');
+  }
+
   const baseRender = render;
   render = function () {
     baseRender();
     const g = GAME;
     if (!g || !g.player || g.mode !== 'play') return;
     const touch = (typeof TOUCH_UI !== 'undefined' && TOUCH_UI);
-    const use = touch ? 'USE  ·  ' : 'E  ·  ';
+    const use = touch ? 'USE  \u00b7  ' : 'E  \u00b7  ';
     if (inRoom) {
       if (roomRef && roomRef.lunar && window.__lunar) {
-        const s = window.__lunar.prompt(g);
-        if (s) {
-          const w = textWidth(s, 7) + 12;
-          rect(8, H - 50, w, 18, 'rgba(14,12,6,0.84)');
-          rect(8, H - 50, 2, 18, '#ffd76a');
-          text(s, 14, H - 45, 7, '#ffe9b8');
-        }
+        const s = promptFor(g, window.__lunar.prompt);
+        if (s) roomPrompt(s, '#ffe9b8', '#ffd76a', 'rgba(14,12,6,0.84)');
         return;
       }
       if (roomRef && roomRef.fnaf && window.__fnaf) {
-        const s = window.__fnaf.prompt(g);
-        if (s) text(s, 14, H - 12, 7, '#ffe6a8');
+        const s = promptFor(g, window.__fnaf.prompt);
+        if (s) roomPrompt(s, '#ffe6a8', '#e8bd63', 'rgba(6,8,14,0.86)', true);
         return;
       }
       if (roomRef && roomRef.concert && window.__concert) {
-        const s = window.__concert.prompt(g);
-        if (s) text(s, 14, H - 12, 7, '#ffb0c4');
+        const s = promptFor(g, window.__concert.prompt);
+        if (s) roomPrompt(s, '#ffb0c4', '#ff6a8a', 'rgba(20,6,12,0.86)', true);
         return;
       }
       if (roomRef && roomRef.poker && window.__poker) {
         // above the ability line, on its own dark strip
-        const s = window.__poker.prompt(g);
-        if (s) {
-          const w = textWidth(s, 7) + 12;
-          rect(8, H - 50, w, 18, 'rgba(6,8,14,0.82)');
-          rect(8, H - 50, 2, 18, '#e8bd63');
-          text(s, 14, H - 45, 7, '#ffe6a8');
-        }
+        const s = promptFor(g, window.__poker.prompt);
+        if (s) roomPrompt(s, '#ffe6a8', '#e8bd63', 'rgba(6,8,14,0.82)');
         return;
       }
       if (roomRef && roomRef.dev && window.__devroom) {
-        const s = window.__devroom.prompt(g);
-        if (s) {
-          const w = textWidth(s, 7) + 12;
-          rect(8, H - 50, w, 18, 'rgba(6,8,14,0.82)');
-          rect(8, H - 50, 2, 18, '#8fe8ff');
-          text(s, 14, H - 45, 7, '#d8faff');
-        }
+        const s = promptFor(g, window.__devroom.prompt);
+        if (s) roomPrompt(s, '#d8faff', '#8fe8ff', 'rgba(6,8,14,0.82)');
         return;
       }
       if (roomRef && roomRef.aqua && window.__aquarium) {
-        const s = window.__aquarium.prompt(g);
-        if (s) {
-          const w = textWidth(s, 7) + 12;
-          rect(8, H - 50, w, 18, 'rgba(4,20,28,0.84)');
-          rect(8, H - 50, 2, 18, '#7fe8ff');
-          text(s, 14, H - 45, 7, '#dff6ff');
-        }
+        const s = promptFor(g, window.__aquarium.prompt);
+        if (s) roomPrompt(s, '#dff6ff', '#7fe8ff', 'rgba(4,20,28,0.84)');
         return;
       }
       if (roomRef && roomRef.disco && window.__disco) {
-        const s = window.__disco.prompt(g);
-        if (s) {
-          const w = textWidth(s, 7) + 12;
-          rect(8, H - 50, w, 18, 'rgba(20,4,28,0.86)');
-          rect(8, H - 50, 2, 18, '#ff6ad5');
-          text(s, 14, H - 45, 7, '#ffe6ff');
-        }
+        const s = promptFor(g, window.__disco.prompt);
+        if (s) roomPrompt(s, '#ffe6ff', '#ff6ad5', 'rgba(20,4,28,0.86)');
         return;
       }
       if (roomRef && roomRef.seer && window.__fortune) {
-        const s = window.__fortune.prompt(g);
-        if (s) {
-          const w = textWidth(s, 7) + 12;
-          rect(8, H - 50, w, 18, 'rgba(12,6,20,0.86)');
-          rect(8, H - 50, 2, 18, '#c9a0ff');
-          text(s, 14, H - 45, 7, '#efe4ff');
-        }
+        const s = promptFor(g, window.__fortune.prompt);
+        if (s) roomPrompt(s, '#efe4ff', '#c9a0ff', 'rgba(12,6,20,0.86)');
         return;
       }
       if (roomRef && roomRef.mirror && window.__mirror) {
-        const s = window.__mirror.prompt(g);
-        if (s) {
-          const w = textWidth(s, 7) + 12;
-          rect(8, H - 50, w, 18, 'rgba(6,12,18,0.86)');
-          rect(8, H - 50, 2, 18, '#bfe8ff');
-          text(s, 14, H - 45, 7, '#e8f6ff');
-        }
+        const s = promptFor(g, window.__mirror.prompt);
+        if (s) roomPrompt(s, '#e8f6ff', '#bfe8ff', 'rgba(6,12,18,0.86)');
         return;
       }
       if (roomRef && roomRef.ghost && window.__ghost) {
-        const s = window.__ghost.prompt(g);
-        if (s) {
-          const w = textWidth(s, 7) + 12;
-          rect(8, H - 50, w, 18, 'rgba(18,12,8,0.86)');
-          rect(8, H - 50, 2, 18, '#cfe4ff');
-          text(s, 14, H - 45, 7, '#f2ead8');
-        }
+        const s = promptFor(g, window.__ghost.prompt);
+        if (s) roomPrompt(s, '#f2ead8', '#cfe4ff', 'rgba(18,12,8,0.86)');
         return;
       }
-      const p = g.player;
-      const px = p.x + p.w / 2;
-      const nearExit = px < 120;
-      const nearNpc = npc && Math.abs(npc.x - px) < 34;
-      const nearChest = chest && !chest.opened && Math.abs(chest.x - px) < 30;
-      let s = '';
-      if (nearExit) s = use + 'LEAVE';
-      else if (nearNpc) {
-        if (npc.role === 'shop') s = npc.sold ? use + 'TALK' : use + 'BUY ' + price + 'g';
-        else s = use + 'TALK';
-      } else if (nearChest) s = use + 'OPEN THE CHEST';
-      if (s) text(s, 14, H - 12, 7, '#ffe6a8');
+      const s = promptFor(g, gg => {
+        const who = gg.player;
+        if (!who) return '';
+        const px = who.x + who.w / 2;
+        const nearExit = px < 120;
+        const nearNpc = npc && Math.abs(npc.x - px) < 34;
+        const nearChest = chest && !chest.opened && Math.abs(chest.x - px) < 30;
+        if (nearExit) return use + 'LEAVE';
+        if (nearNpc) {
+          if (npc.role === 'shop') return npc.sold ? use + 'TALK' : use + 'BUY ' + price + 'g';
+          return use + 'TALK';
+        }
+        if (nearChest) return use + 'OPEN THE CHEST';
+        return '';
+      });
+      if (s) roomPrompt(s, '#ffe6a8', '#ffd76a', 'rgba(6,8,14,0.86)', true);
       return;
     }
     if (touch) return;
     const d = doorAt(g);
-    if (d) text('E  ·  A CRACK IN THE WALL', 14, H - 12, 7, '#e8bd63');
+    if (d) text('E  \u00b7  A CRACK IN THE WALL', 14, H - 12, 7, '#e8bd63');
   };
 
   // ------------------------------------------------------------- hooks
@@ -886,6 +914,22 @@
     }
   }
 
+  // the door behind the knight: locked rooms bump, the rest go back out
+  function doorInteract(g, p) {
+    if (p.x >= 120) return false;
+    // the pizzeria and the Moon both keep their door shut until the boss falls
+    if (roomRef && roomRef.lunar && window.__lunar && !window.__lunar.canLeave()) {
+      window.__lunar.bump();
+      return true;
+    }
+    if (roomRef && roomRef.fnaf && window.__fnaf && !window.__fnaf.canLeave()) {
+      window.__fnaf.bump();
+      return true;
+    }
+    leaveSecret(g);
+    return true;
+  }
+
   const baseUpdate = update;
   update = function (dt) {
     const g = GAME;
@@ -893,6 +937,27 @@
 
     if (g.mode === 'play' && g.player && g.level && typeof K !== 'undefined' && K.interact()) {
       const p = g.player;
+      if (inRoom && p.x >= 120) {
+        // a friend at the room door can leave it when Player 1 taps USE:
+        // the press is lent to that knight for this frame
+        let mate = null;
+        for (const q of roomKnights(g)) {
+          if (q && q !== p && (q.x + q.w / 2) < 120) { mate = q; break; }
+        }
+        if (mate) {
+          const real = g.player;
+          let done = false;
+          g.player = mate;
+          try { done = doorInteract(g, mate); }
+          finally { g.player = real; }
+          if (done) {
+            endFrameInput();
+            baseUpdate(dt);
+            applyCamFix();
+            return;
+          }
+        }
+      }
       if (inRoom) {
         if (p.x < 120) {
           // the pizzeria and the Moon both keep their door shut until the boss falls

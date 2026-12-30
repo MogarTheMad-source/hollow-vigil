@@ -115,8 +115,8 @@
      HUD moves under the top buttons (js/touchhud.js) */
   @media (orientation: portrait) {
     :root {
-      --btn: calc(clamp(38px, 10.5vw, 52px) * var(--btn-scale));
-      --gap: clamp(8px, 2.4vw, 14px);
+      --btn: calc(clamp(44px, 11.5vw, 52px) * var(--btn-scale));
+      --gap: clamp(10px, 2.6vw, 14px);
     }
   }
 
@@ -160,8 +160,8 @@
   .pad button::after {
     content: '';
     position: absolute;
-    inset: -7px;
-    border-radius: 20px;
+    inset: -4px;
+    border-radius: 18px;
   }
   .pad button.arrow { font-size: calc(var(--btn) * 0.38); }
   .pad button.primary {
@@ -182,16 +182,17 @@
   .hud-btn {
     position: absolute;
     top: var(--top);
-    height: 44px;
-    padding: 0 13px;
-    font-size: 11px;
+    height: 46px;
+    min-width: 46px;
+    padding: 0 12px;
+    font-size: 12px;
     display: none;
     z-index: 14;
     border-radius: 10px;
   }
   .hud-btn.pause { right: max(10px, env(safe-area-inset-right)); }
-  .hud-btn.menu { right: calc(max(10px, env(safe-area-inset-right)) + 62px); }
-  .hud-btn.spell { right: calc(max(10px, env(safe-area-inset-right)) + 142px); }
+  .hud-btn.menu { right: calc(max(10px, env(safe-area-inset-right)) + 64px); }
+  .hud-btn.spell { right: calc(max(10px, env(safe-area-inset-right)) + 126px); }
 
   body.has-touch[data-mode="play"] .hud-btn.spell,
   body.has-touch[data-mode="play"] .hud-btn.menu,
