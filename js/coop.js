@@ -208,14 +208,15 @@
       // a phone on its side is short: the same controls, a little closer
       // together, so the whole panel fits without scrolling
       '@media (max-height:520px){' +
-      '#coop-box{padding:10px 14px}' +
-      '#coop-box h2{margin:0 0 4px;font-size:17px}' +
-      '#coop-box p{margin:0 0 6px;font-size:11px;line-height:1.35}' +
-      '#coop-name,#coop-pass{min-height:44px;padding:8px 10px;margin-bottom:6px}' +
-      '#coop-row button{min-height:44px;font-size:13px}' +
-      '#coop-pads{margin-top:6px}' +
-      '#coop-pads button{min-height:42px;padding:6px 0}' +
-      '#coop-status{margin-top:6px}' +
+      '#coop-box{padding:8px 12px}' +
+      '#coop-box h2{margin:0 0 2px;font-size:16px}' +
+      '#coop-box p{margin:0 0 5px;font-size:10.5px;line-height:1.3}' +
+      '#coop-name,#coop-pass{min-height:42px;padding:7px 9px;margin-bottom:5px}' +
+      '#coop-row{gap:6px;flex-wrap:nowrap}' +
+      '#coop-row button{flex:1 1 0;min-width:0;min-height:42px;padding:6px 2px;font-size:11px;letter-spacing:0}' +
+      '#coop-pads{margin-top:5px}' +
+      '#coop-pads button{min-height:38px;padding:5px 0}' +
+      '#coop-status{margin-top:5px;min-height:14px}' +
       '}';
     document.head.appendChild(style);
 
