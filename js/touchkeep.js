@@ -101,7 +101,8 @@
     // the menu bar: fixed, so it sits over the game in landscape and in the
     // free band above the game in portrait
     '#keepmenu,#keeptop{position:fixed;z-index:22;display:none;gap:8px;align-items:center;' +
-      'justify-content:center;flex-wrap:wrap;width:max-content;max-width:calc(100vw - 16px);' +
+      'justify-content:center;flex-wrap:wrap;width:max-content;' +
+      'max-width:calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right));' +
       'pointer-events:none;font-family:"Courier New",monospace}' +
     'body.has-touch[data-keepui="panel"] #keepmenu,' +
     'body.has-touch[data-keepui="talk"] #keepmenu,' +

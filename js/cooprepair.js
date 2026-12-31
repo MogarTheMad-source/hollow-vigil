@@ -593,7 +593,7 @@
     const style = document.createElement('style');
     style.textContent =
       '#hv-arm{position:fixed;inset:0;z-index:40;display:none;flex-direction:column;gap:8px;' +
-      'padding:max(8px,env(safe-area-inset-top)) 8px max(8px,env(safe-area-inset-bottom));' +
+      'padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));' +
       'background:rgba(4,6,10,0.96);overflow:hidden;box-sizing:border-box;' +
       'font-family:"Courier New",monospace;color:#c3cad8}' +
       '#hv-arm.show{display:flex}' +

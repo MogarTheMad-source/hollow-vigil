@@ -171,7 +171,8 @@
       // The panel covers the whole screen, not the short game frame, so it
       // fits a phone held upright as well as one on its side.
       '#coop-panel{position:fixed;inset:0;z-index:60;display:none;align-items:center;' +
-      'justify-content:center;padding:10px;box-sizing:border-box;background:rgba(4,6,10,0.9);' +
+      'justify-content:center;padding:max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));' +
+      'box-sizing:border-box;background:rgba(4,6,10,0.9);' +
       'overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}' +
       '#coop-panel.show{display:flex}' +
       '#coop-box{width:min(430px,100%);max-height:100%;overflow-y:auto;-webkit-overflow-scrolling:touch;' +

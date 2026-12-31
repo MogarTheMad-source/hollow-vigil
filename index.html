@@ -20,11 +20,27 @@
     --btn-scale: 1;
     --pad-alpha: 0.55;
     --pad-lift: 0px;
-    --btn: calc(clamp(54px, 16.5vmin, 80px) * var(--btn-scale));
-    --gap: clamp(16px, 4vmin, 24px);
-    --edge: max(12px, env(safe-area-inset-bottom));
-    --side: max(12px, env(safe-area-inset-left));
-    --top: max(8px, env(safe-area-inset-top));
+    /* The real visible screen and its safe-area insets. js/viewfit.js rewrites
+       these in pixels after every resize, so the 16:9 game frame fits inside
+       browser bars, notches, cutouts and rounded corners on every screen. */
+    --sal: env(safe-area-inset-left, 0px);
+    --sar: env(safe-area-inset-right, 0px);
+    --sat: env(safe-area-inset-top, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
+    --vw: 100vw;
+    --vh: 100dvh;
+    --fw: min(calc(100vw - var(--sal) - var(--sar)), calc((100dvh - var(--sat) - var(--sab)) * 16 / 9));
+    --fh: calc(var(--fw) * 9 / 16);
+    --fx: calc(var(--sal) + (100vw - var(--sal) - var(--sar) - var(--fw)) / 2);
+    --fy: calc(var(--sat) + (100dvh - var(--sat) - var(--sab) - var(--fh)) / 2);
+    /* controls sit inside the fitted frame, so the safe area is already
+       outside it: these are plain inner margins */
+    --edge: 12px;
+    --side: 12px;
+    --top: 8px;
+    /* button sizes follow the fitted game frame, not the raw screen */
+    --btn: calc(clamp(54px, calc(var(--fh) * 0.165), 80px) * var(--btn-scale));
+    --gap: clamp(16px, calc(var(--fh) * 0.04), 24px);
   }
 
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -47,18 +63,24 @@
     font-family: "Courier New", monospace;
   }
 
+  /* the app fills only the real visible screen; js/viewfit.js sets --vw/--vh */
   body {
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    inset: auto;
+    left: 0;
+    top: 0;
+    width: var(--vw);
+    height: var(--vh);
     background: radial-gradient(circle at 50% 18%, #191a24 0%, #05060a 66%);
   }
 
+  /* the 16:9 game frame, fitted inside the safe area and never stretched */
   #frame {
-    position: relative;
-    width: min(100vw, calc(100dvh * 16 / 9));
+    position: absolute;
+    left: var(--fx);
+    top: var(--fy);
+    width: var(--fw);
+    height: var(--fh);
     aspect-ratio: 16 / 9;
-    max-height: 100dvh;
     box-shadow: 0 0 0 1px #0b0d13, 0 20px 60px rgba(0, 0, 0, 0.8);
     overflow: hidden;
   }
@@ -98,13 +120,13 @@
   /* movement: two big buttons, bottom-left, with a gap so a thumb cannot
      roll from one into the other */
   .cluster.left {
-    left: max(12px, env(safe-area-inset-left));
+    left: var(--side);
     grid-template-columns: repeat(2, var(--btn));
     column-gap: calc(var(--gap) * 1.15);
   }
   /* actions: three columns, two rows, bottom-right */
   .cluster.right {
-    right: max(12px, env(safe-area-inset-right));
+    right: var(--side);
     grid-template-columns: repeat(3, var(--btn));
     grid-auto-rows: var(--btn);
     column-gap: calc(var(--gap) * 0.9);
@@ -115,8 +137,8 @@
      HUD moves under the top buttons (js/touchhud.js) */
   @media (orientation: portrait) {
     :root {
-      --btn: calc(clamp(44px, 11.5vw, 52px) * var(--btn-scale));
-      --gap: clamp(10px, 2.6vw, 14px);
+      --btn: calc(clamp(44px, calc(var(--fw) * 0.115), 52px) * var(--btn-scale));
+      --gap: clamp(10px, calc(var(--fw) * 0.026), 14px);
     }
   }
 
@@ -184,11 +206,12 @@
      Player 1's pads; in portrait it sits in the empty band under the game,
      so it never covers Player 1's controls or the middle of the action. */
   #p2pad {
-    position: fixed;
+    position: absolute;
     inset: auto;
     z-index: 13;
     display: none;
-    --p2btn: clamp(48px, 14vmin, 64px);
+    --p2btn: clamp(48px, calc(var(--fh) * 0.14), 64px);
+    --p2gap: 14px;
   }
   body.has-touch[data-mode="play"].hv-p2on #p2pad { display: block; }
   body.hv-arm-open #p2pad { display: none !important; }
@@ -236,30 +259,35 @@
 
   @media (orientation: landscape) {
     #p2pad {
-      left: 50%;
-      top: 50%;
-      transform: translate(-50%, -50%);
-      width: min(100vw, calc(100dvh * 16 / 9));
-      height: min(100dvh, calc(100vw * 9 / 16));
+      left: var(--fx);
+      top: var(--fy);
+      width: var(--fw);
+      height: var(--fh);
     }
+    /* Player 2's pads stack directly above Player 1's pads on the same side,
+       with a clear gap so a thumb cannot hit both rows by mistake. */
     #p2pad .p2cluster {
-      bottom: calc(var(--edge) + var(--pad-lift) + var(--btn) * 2 + var(--gap) * 0.9 + 8px);
+      bottom: calc(var(--edge) + var(--pad-lift) + var(--btn) * 2 + var(--gap) * 0.9 + var(--p2gap));
     }
-    #p2pad .p2left { left: max(12px, env(safe-area-inset-left)); }
-    #p2pad .p2right { right: max(12px, env(safe-area-inset-right)); }
+    #p2pad .p2left {
+      left: var(--side);
+      top: auto;
+      bottom: calc(var(--edge) + var(--pad-lift) + var(--btn) + var(--p2gap));
+    }
+    #p2pad .p2right { right: var(--side); }
   }
   @media (orientation: portrait) {
     #p2pad {
-      left: 0;
-      right: 0;
-      bottom: 0;
-      padding: 0 max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
-      --p2btn: clamp(54px, 15vw, 76px);
+      left: var(--fx);
+      top: calc(var(--fy) + var(--fh) + 4px);
+      width: var(--fw);
+      padding: 14px var(--side) 0;
+      --p2btn: clamp(54px, calc(var(--fw) * 0.15), 76px);
     }
     body.has-touch[data-mode="play"].hv-p2on #p2pad {
       display: flex;
       justify-content: space-between;
-      align-items: flex-end;
+      align-items: flex-start;
     }
     #p2pad .p2cluster {
       position: relative;
@@ -278,9 +306,9 @@
     z-index: 14;
     border-radius: 10px;
   }
-  .hud-btn.pause { right: max(10px, env(safe-area-inset-right)); }
-  .hud-btn.menu { right: calc(max(10px, env(safe-area-inset-right)) + 64px); }
-  .hud-btn.spell { right: calc(max(10px, env(safe-area-inset-right)) + 126px); }
+  .hud-btn.pause { right: 10px; }
+  .hud-btn.menu { right: 74px; }
+  .hud-btn.spell { right: 136px; }
 
   body.has-touch[data-mode="play"] .hud-btn.spell,
   body.has-touch[data-mode="play"] .hud-btn.menu,
@@ -360,6 +388,7 @@
   #hint.show { display: block; }
 
 </style>
+<script src="js/viewfit.js"></script>
 </head>
 <body>
   <div id="frame">
