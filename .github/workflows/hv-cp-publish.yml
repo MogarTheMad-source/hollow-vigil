@@ -15,7 +15,8 @@ jobs:
           fetch-depth: 0
       - name: Apply patch
         run: |
-          cat .hv_cp/p0 | base64 -d | gunzip > /tmp/hv.patch
+          set -e
+          base64 -d .hv_cp/p0 | gunzip > /tmp/hv.patch
           git apply /tmp/hv.patch
           rm -rf .hv_cp .github/workflows/hv-cp-publish.yml
           git config user.name "hv-publish"
