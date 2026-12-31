@@ -33,8 +33,13 @@
 
   function fit() {
     var vv = window.visualViewport;
-    var vw = (vv && vv.width) ? vv.width : (window.innerWidth || 1);
-    var vh = (vv && vv.height) ? vv.height : (window.innerHeight || 1);
+    var iw = window.innerWidth || 1;
+    var ih = window.innerHeight || 1;
+    // Use the smaller of the two boxes: some browsers report a visual
+    // viewport a fraction of a pixel wider than the laid-out screen, and a
+    // zoomed or keyboard-shrunk viewport is smaller than innerWidth/Height.
+    var vw = (vv && vv.width) ? Math.min(vv.width, iw) : iw;
+    var vh = (vv && vv.height) ? Math.min(vv.height, ih) : ih;
     if (!(vw > 0) || !(vh > 0)) return;
     var t = inset('--sat');
     var r = inset('--sar');
